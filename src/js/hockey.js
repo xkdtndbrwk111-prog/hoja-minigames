@@ -212,10 +212,12 @@
   }
   function scoreGoal(scorer){
     if(phase!=='playing')return;
-    resetShots();serve=null;resetGoalCamp();
+    const lightning=shot.zig&&shot.zig.attacker===scorer;
+    clearZig();resetShots();serve=null;resetGoalCamp();
     scores[scorer]++;lastScored=scorer;scoreEls[scorer].textContent=String(scores[scorer]);
     const el=scoreEls[scorer];el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop');
     const goalX=scorer===0?W:0;
+    if(lightning){burst(goalX,puck.y,24,['#60caff','#b4edff','#ffffff'],620);sfx('zap',1,1.6);}
     burst(goalX,clamp(puck.y,H/2-GOAL_HALF,H/2+GOAL_HALF),60,[SIDE_COLOR[scorer],'#ffe08a','#ffffff'],640,true);
     rings.push({x:goalX,y:H/2,r:40,grow:900,ttl:.55,life:.55,color:SIDE_GLOW[scorer],w:14});
     flash={color:SIDE_GLOW[scorer],ttl:.28,life:.28};kick(18);
@@ -223,7 +225,7 @@
     addGauge(1-scorer,28);
     if(golden||scores[scorer]>=5){puckHidden=true;finish();return;}
     phase='goal';goalSeconds=1.7;puckHidden=true;syncStrip();
-    setMood(scorer,'happy','해냈다!');
+    setMood(scorer,'happy',lightning?'이 정도는 기본이지… 쿨쿨.':'해냈다!');
     setMood(1-scorer,scores[scorer]%2===0?'angry':'sad',scores[scorer]%2===0?'이번엔 막겠어!':'아깝다!');
     showGoalBanner(scorer);
     if(!matchPointShown&&Math.max(...scores)===4){matchPointShown=true;}
@@ -414,12 +416,39 @@
   const mouthY=()=>H/2+(Math.random()*2-1)*(GOAL_HALF-R*1.4);
   // The mouth is judged where the puck meets the end wall, one radius inside the rink.
   const goalDist=dir=>Math.max(1,dir>0?W-R-puck.x:puck.x-R);
-  function zigAim(){
-    // Bounces unfold into a straight line: aim at the target's mirror image beyond the walls still to come.
-    const z=shot.zig,S=H-2*R,u0=puck.y-R,uT=z.ty-R,n=z.left,s=puck.vy>=0?1:-1;
-    const img=n===0?uT:s>0?(n%2?(n+1)*S-uT:n*S+uT):(n%2?-(n-1)*S-uT:-n*S+uT);
-    puck.vy=(img-u0)/aimTime(goalDist(Math.sign(puck.vx)),Math.abs(puck.vx));
+  // Chiljido only: unfold rail reflections and preserve the direction when capping speed.
+  const ZIG_CAP=1950;
+  function zigSlope(y,ty,n,s,S,R,dist){
+  const u0=y-R,uT=ty-R;
+  const img=n===0?uT:s>0?(n%2?(n+1)*S-uT:n*S+uT):(n%2?-(n-1)*S-uT:-n*S+uT);
+  return (img-u0)/Math.max(1,dist);
+}
+  function zigPlan(y,dist,H,R,half,random){
+  const S=H-2*R,s=y<H/2?1:-1;
+  let n=Math.max(2,Math.min(5,Math.round(dist/S)+2)),ty;
+  const edge=Math.max(0,half-R*1.4)*(.78+.2*random);
+  for(;n>0;n--){
+    ty=H/2+(n%2?s:-s)*edge;
+    if(Math.abs(zigSlope(y,ty,n,s,S,R,dist))<=2.1)break;
   }
+  if(n===0)ty=H/2+(y<H/2?-1:1)*Math.min(edge,Math.abs(y-H/2));
+  return {n:0,ty,left:n,attacker:0};
+}
+  function zigVelocity(vx,slope,limit){
+  const v=Math.min(Math.abs(vx),limit/Math.hypot(1,slope));
+  return {vx:Math.sign(vx)*v,vy:v*slope};
+}
+  function zigReflect(vx,y,vy,z,H,R,dist){
+  z.n++;z.left--;
+  const final=z.left===0;
+  return zigVelocity(vx*1.15*(final?1.2:1),zigSlope(y,z.ty,z.left,Math.sign(vy),H-2*R,R,dist),final?1950:1625);
+}
+  function capZig(){
+    if(!shot.zig)return;
+    const limit=shot.zig.left?1625:ZIG_CAP,speed=Math.hypot(puck.vx,puck.vy);
+    if(speed>limit){puck.vx*=limit/speed;puck.vy*=limit/speed;}
+  }
+  function clearZig(){if(shot.zig){shot.zig=null;trail=trail.filter(t=>!t.zig);}}
 
   /* ---------- Specials ---------- */
   function startSpecial(i){
@@ -467,7 +496,12 @@
       const y1=puck.y+(ty-puck.y)*.25,y2=puck.y+(ty-puck.y)*.75,fit=sg=>Math.min(sg>0?H-R-y1:y1-R,sg>0?y2-R:H-R-y2)*.9,wide=H*.3;
       const a1=fit(1),a2=fit(-1),sign=a1>=wide&&a2>=wide?(Math.random()<.5?1:-1):a1>a2?1:-1;
       shot.curve={t:0,T,base:(ty-puck.y)/T,amp:Math.min(wide,Math.max(0,sign>0?a1:a2)),sign};launch(dir*980,shot.curve.base);}
-    else if(sp.kind==='zig'){const s=puck.y<H/2?1:-1,S=H-2*R;launch(dir*760,s);shot.zig={n:0,ty:mouthY(),left:clamp(Math.round(goalDist(dir)/S),1,4)};zigAim();sfx('zap',1);}
+    else if(sp.kind==='zig'){
+      shot.zig=zigPlan(puck.y,goalDist(dir),H,R,GOAL_HALF,Math.random());shot.zig.attacker=i;
+      const v=zigVelocity(dir*950,zigSlope(puck.y,shot.zig.ty,shot.zig.left,puck.y<H/2?1:-1,H-2*R,R,goalDist(dir)),shot.zig.left?1625:ZIG_CAP);
+      launch(v.vx,v.vy);burst(puck.x,puck.y,18,['#60caff','#ffffff'],420);sfx('zap',1);
+      setMood(i,'angry','잠이 확 깨게 해 주마!');
+    }
     else{
       launch(dir*1120,(mouthY()-puck.y)/aimTime(goalDist(dir),1120));
       if(sp.kind==='shield'){shields[i]=TIMED_SPECIAL_DURATION;sfx('shield',1);}
@@ -554,7 +588,7 @@
       twin={x:puck.x,y:puck.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,ttl:6};
     }
     if(kind==='warp'){
-      const toLeft=puck.x>=W/2;
+      clearZig();const toLeft=puck.x>=W/2;
       puck.x=toLeft?W*.12+Math.random()*W*.3:W*.58+Math.random()*W*.3;puck.y=R+40+Math.random()*(H-2*R-80);
       puck.vx*=.6;puck.vy*=.6;rings.push({x:puck.x,y:puck.y,r:R,grow:220,ttl:.4,life:.4,color:'#ffffff',w:8});
     }
@@ -586,7 +620,7 @@
       const nx=dist>.001?dx/dist:1,ny=dist>.001?dy/dist:0;
       b.x=o.x+nx*(min+.6);b.y=o.y+ny*(min+.6);
       const proj=b.vx*nx+(b.vy-o.vy)*ny;
-      if(proj<0){b.vx=(b.vx-2*proj*nx)*.97;b.vy=(b.vy-2*proj*ny+o.vy*.08)*.97;sfx('rail',.8);burst(b.x,b.y,5,['#ffeeab'],220);}
+      if(proj<0){if(b===puck)clearZig();b.vx=(b.vx-2*proj*nx)*.97;b.vy=(b.vy-2*proj*ny+o.vy*.08)*.97;sfx('rail',.8);burst(b.x,b.y,5,['#ffeeab'],220);}
     }
   }
   function stageStep(dt){
@@ -702,7 +736,7 @@
     const first=lastHitBy!==i;
     if(first){rallyHits++;lastHitBy=i;bestRally=Math.max(bestRally,rallyHits);updateRally();}
     const wasServe=!!serve;serve=null;
-    shot.curve=null;shot.zig=null;shot.cannon=null;
+    shot.curve=null;clearZig();shot.cannon=null;
     const guaranteed=smashSide===i;if(guaranteed)smashSide=-1;
     const isSmash=guaranteed||fwd>=SMASH_SWIPE;
     // Real rebound: a still mallet only blocks, and the power comes from swinging through the puck.
@@ -831,7 +865,7 @@
     }
     // Light air drag: a soft shot slows down enough to be wound up on, a hard one still crosses the rink.
     const drag=Math.pow(iceTime>0?.985:.88,pdt);puck.vx*=drag;puck.vy*=drag;
-    stageStep(dt);
+    stageStep(dt);capZig();
     if(twin&&stepTwin(dt))return;
 
     const speed=Math.hypot(puck.vx,puck.vy);
@@ -841,18 +875,23 @@
       puck.vy=(puck.y===R?1:-1)*Math.abs(puck.vy)*.96;puck.vx*=.985;
       if(shot.curve)shot.curve=null;
       if(shot.zig){
-        const z=shot.zig;z.n++;
-        if(z.left>0){z.left--;puck.vx*=1.07;burst(puck.x,puck.y,10,['#fff27a','#ffffff'],360);sfx('zap',.8,1+z.n*.08);zigAim();}
-        else shot.zig=null;
+        const z=shot.zig;
+        if(z.left>0){
+          const v=zigReflect(puck.vx,puck.y,puck.vy,z,H,R,goalDist(Math.sign(puck.vx)));puck.vx=v.vx;puck.vy=v.vy;
+          const final=z.left===0;
+          burst(puck.x,puck.y,final?24:12,['#60caff','#b4edff','#ffffff'],final?600:360);
+          rings.push({x:puck.x,y:puck.y,r:R,grow:final?350:170,ttl:.28,life:.28,color:final?'#ffffff':'#60caff',w:final?8:4});
+          sfx('zap',.8,1+z.n*.12);if(final){sfx('boom',.55);kick(5);}
+        }else clearZig();
       }else wallFx(puck.x,puck.y,speed);
     }
     const inLeftMouth=Math.abs(puck.y-H/2)<goalHalfFor(0);
     const inRightMouth=Math.abs(puck.y-H/2)<goalHalfFor(1);
     if(puck.x<R&&(!inLeftMouth||shields[0]>0)){
-      if(inLeftMouth)bounceShield(0);else{cancelZoneBoost();puck.x=R;puck.vx=Math.abs(puck.vx)*.96;puck.vy*=.985;wallFx(puck.x,puck.y,speed);}
+      if(inLeftMouth)bounceShield(0);else{clearZig();cancelZoneBoost();puck.x=R;puck.vx=Math.abs(puck.vx)*.96;puck.vy*=.985;wallFx(puck.x,puck.y,speed);}
     }
     if(puck.x>W-R&&(!inRightMouth||shields[1]>0)){
-      if(inRightMouth)bounceShield(1);else{cancelZoneBoost();puck.x=W-R;puck.vx=-Math.abs(puck.vx)*.96;puck.vy*=.985;wallFx(puck.x,puck.y,speed);}
+      if(inRightMouth)bounceShield(1);else{clearZig();cancelZoneBoost();puck.x=W-R;puck.vx=-Math.abs(puck.vx)*.96;puck.vy*=.985;wallFx(puck.x,puck.y,speed);}
     }
     if(puck.x<-R*.4){scoreGoal(1);return;}
     if(puck.x>W+R*.4){scoreGoal(0);return;}
@@ -889,11 +928,12 @@
       }
       if(side!==lastPossSide){lastPossSide=side;possession.warned=false;}
     }
-    if(speed>620)trail.push({x:puck.x,y:puck.y,ttl:.16,c:lastHitBy>=0?SIDE_GLOW[lastHitBy]:'#fff7d4'});
+    if(shot.zig)trail.push({x:puck.x,y:puck.y,ttl:Math.min(.32,.15+shot.zig.n*.035),c:'#60caff',zig:true});
+    else if(speed>620)trail.push({x:puck.x,y:puck.y,ttl:.16,c:lastHitBy>=0?SIDE_GLOW[lastHitBy]:'#fff7d4'});
     if(trail.length>26)trail.splice(0,trail.length-26);
   }
   function ejectPuck(side){
-    const toward=side===0?1:-1;
+    clearZig();const toward=side===0?1:-1;
     puck.x=clamp(puck.x,R+50,W-R-50);puck.y=clamp(puck.y,R+50,H-R-50);
     puck.vx=toward*560;puck.vy=(H/2-puck.y)*.6+(Math.random()-.5)*160;
     puck.stall=0;possession.time=0;possession.warned=false;
@@ -901,7 +941,7 @@
     boosted=false;
   }
   function bounceShield(side){
-    puck.x=side===0?R:W-R;puck.vx=(side===0?1:-1)*Math.max(620,Math.abs(puck.vx));
+    clearZig();puck.x=side===0?R:W-R;puck.vx=(side===0?1:-1)*Math.max(620,Math.abs(puck.vx));
     burst(puck.x,puck.y,18,['#ffe08a','#ffffff'],440);sfx('shield',1);kick(8);
     floatText(puck.x+(side===0?90:-90),puck.y-40,'방패!','#b8860b',32,.8);
   }
@@ -1257,8 +1297,9 @@
     drawStage();
 
     for(const tr of trail){
-      ctx.globalAlpha=Math.max(0,tr.ttl/.18)*.5;ctx.fillStyle=tr.c;
-      ctx.beginPath();ctx.arc(tr.x,tr.y,R*(.45+.5*tr.ttl/.18),0,Math.PI*2);ctx.fill();
+      const t=tr.zig?Math.min(1,tr.ttl/.32):tr.ttl/.18;
+      ctx.globalAlpha=Math.max(0,t)*.5;ctx.fillStyle=tr.c;
+      ctx.beginPath();ctx.arc(tr.x,tr.y,R*(.45+.5*t),0,Math.PI*2);ctx.fill();
     }
     ctx.globalAlpha=1;
 
@@ -1284,6 +1325,12 @@
     if(twin&&!(twin.ttl<1.5&&Math.floor(twin.ttl*8)%2))drawPuck(twin.x,twin.y,lastHitBy);
     if(!puckHidden){
       drawPuck(puck.x,puck.y,lastHitBy);
+      if(shot.zig){
+        ctx.save();if(puckBrightness(puck.x)<1)ctx.filter='brightness(50%)';
+        const a=stageTime*12;ctx.translate(puck.x,puck.y);ctx.rotate(a);ctx.strokeStyle=shot.zig.left?'#60caff':'#e6faff';ctx.lineWidth=3;
+        for(let j=0;j<3;j++){ctx.rotate(Math.PI*2/3);ctx.beginPath();ctx.moveTo(R+3,-7);ctx.lineTo(R+13,-2);ctx.lineTo(R+5,4);ctx.lineTo(R+15,10);ctx.stroke();}
+        ctx.restore();
+      }
       if(smashSide>=0&&!serve){
         ctx.save();ctx.strokeStyle=SIDE_COLOR[smashSide];ctx.lineWidth=3;ctx.globalAlpha=.8;
         ctx.beginPath();ctx.arc(mallets[smashSide].x,mallets[smashSide].y,mallets[smashSide].r+14,0,Math.PI*2);ctx.stroke();ctx.restore();
