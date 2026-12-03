@@ -16,7 +16,7 @@ const setTimeout=f=>{timers.set(++idx,f);return idx},clearTimeout=id=>timers.del
 const hofToast=()=>{},hofSyncDue=()=>{},hofUseRoster=()=>{},hofPick=(n,done)=>done(),
 preference=()=>'',remember=()=>{},sfx=()=>{},$=id=>({hidden:true});`;
 const run=code=>new Function('assert',mocks+'\n'+body+'\n'+String.raw`
-COIN.ready=true;COIN.protocol=3;COIN.classId='A';COIN.on=true;COIN.enabled=true;
+COIN.ready=true;COIN.protocol=3;COIN.classId='A';COIN.on=true;COIN.enabled=true;COIN.students=[{id:'s',balance:100}];
 const deliver=m=>listeners.message({origin:DASHBOARD_ORIGIN,source:window.parent,data:{...m,sessionId:COIN_SESSION}});
 function pay(game='stairs'){
  currentGame=game;coinSpend(['s'],()=>played++,e=>{throw Error(e)});
