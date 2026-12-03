@@ -15,6 +15,12 @@ html=html.replace(anchor,anchor+`
       const all=SH.hits;
       return {answers,upgrade,all,meta:{money:SH.money,earned:SH.earned,offer:SH.co.offer?.id,slots:SH.co.bags.length}};
     },
+    geometry(){
+      const r=shCanvas.getBoundingClientRect(),screen=$('shopScreen').getBoundingClientRect();
+      const dpr=Math.min(window.devicePixelRatio||1,1.5,1600/Math.max(1,screen.width));
+      const h=SH.hits.find(h=>h.key.startsWith('coUpgrade-'));
+      return {width:shCanvas.width,height:shCanvas.height,expectedWidth:Math.round(screen.width*dpr),expectedHeight:Math.round(screen.height*dpr),cssWidth:r.width,cssHeight:r.height,screenHeight:screen.height,worldHeight:SH.H,offer:h?{x:r.left+(h.x+h.w/2)/SH.W*r.width,y:r.top+(h.y+h.h/2)/SH.H*r.height,bitmapBottom:(h.y+h.h)*shCanvas.width/SH.W}:null,money:SH.money,bought:SH.co.bought,price:SH.co.offer?shCoPrice(SH.co.offer):null,earned:SH.earned};
+    },
     buy(){
       SH.money=20000;SH.earned=35000;
       const offer=SH.co.offer,slot=SH.co.offerSlot,before=SH.money,earned=SH.earned;
@@ -55,5 +61,32 @@ const server=http.createServer((q,r)=>{if(q.url.startsWith('/sw.js')){r.statusCo
   const two=await page.evaluate(()=>window.__bakeryUpgradeTest.three());
   assert.equal(two.answers.length,9);assert.ok(two.upgrade,'two-player cooperation gets identical cashier upgrade offer');
   console.log('PASS 2P cooperation has the same 9 calculation choices and upgrade footer');
+  // Same-width, height-only transitions reproduce the refund-ready bar being removed.
+  for(const mode of ['co2','co4']){
+    await page.setViewportSize({width:1366,height:768});
+    await page.evaluate(mode=>{window.__bakeryUpgradeTest.start(mode);document.body.classList.add('hoja-refund-ready')},mode);
+    const matches=()=>{const s=window.__bakeryUpgradeTest.geometry();return s.width===s.expectedWidth&&s.height===s.expectedHeight&&Math.abs(s.cssHeight-s.screenHeight)<1};
+    await page.waitForFunction(matches);
+    const short=await page.evaluate(()=>window.__bakeryUpgradeTest.geometry());
+    await page.evaluate(()=>document.body.classList.remove('hoja-refund-ready'));
+    await page.waitForFunction(()=>{const s=window.__bakeryUpgradeTest.geometry();return s.screenHeight===innerHeight});
+    await page.waitForFunction(matches);
+    await page.evaluate(()=>window.__bakeryUpgradeTest.three());
+    const full=await page.evaluate(()=>window.__bakeryUpgradeTest.geometry());
+    assert.equal(full.width,short.width,'must exercise height-only resize');
+    assert.ok(full.height>short.height,'backing canvas must expand with the screen');
+    assert.ok(full.offer&&full.offer.bitmapBottom<=full.height&&full.offer.y<768,'entire upgrade hitbox must fit the backing bitmap');
+    assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id,full.offer),'shCanvas');
+    await page.mouse.click(full.offer.x,full.offer.y);
+    await page.waitForTimeout(120);
+    await page.mouse.click(full.offer.x,full.offer.y);
+    const paid=await page.evaluate(()=>window.__bakeryUpgradeTest.geometry());
+    assert.equal(paid.money,full.money-full.price,'real pointer purchase deducts exact cost after height change');
+    assert.equal(paid.earned,full.earned);assert.ok(paid.bought);
+    await page.setViewportSize({width:1366,height:700});
+    await page.waitForFunction(()=>window.__bakeryUpgradeTest.geometry().screenHeight===700);
+    await page.waitForFunction(matches);
+    console.log('PASS height-only expansion and contraction, visible offer and actual purchase',mode);
+  }
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
