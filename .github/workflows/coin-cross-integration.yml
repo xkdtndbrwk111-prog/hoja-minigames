@@ -1,0 +1,23 @@
+name: Coin cross repository integration
+on:
+  push:
+    branches: [candidate/coin-nonnegative-20261203]
+    paths: ['.github/workflows/coin-cross-integration.yml','tests/coin-cross-integration.cjs']
+permissions:
+  contents: read
+jobs:
+  cross:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: 1e4f826a9c364d7a7e342259dd3e1206fa9426e8
+          path: board-reviewed
+          persist-credentials: false
+      - name: Test actual coin logic from both reviewed sources
+        run: node tests/coin-cross-integration.cjs board-reviewed/runtime-src/system/coins.js
