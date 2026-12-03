@@ -1,0 +1,33 @@
+name: Remove menu parallax regression
+on:
+  push:
+    branches: [fix/remove-menu-parallax-20261203]
+    paths: ['src/**','build.py','tests/menu-parallax-removal.test.js','.github/workflows/menu-parallax-removal.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Rebuild and verify
+        run: |
+          set -euo pipefail
+          python3 build.py
+          python3 build.py --check
+          node --test tests/*.test.js
+          node --check src/js/menu-background.js
+          git show b62adea2ee061259c8bf5b4fe8c2ef75340188d2:index.html | wc -c
+          wc -c index.html
+      - name: Chrome tournament and menu regression
+        run: node tests/tournament-browser.cjs
+      - name: Commit generated page only to review branch
+        run: |
+          set -euo pipefail
+          git add -- index.html
+          test "$(git diff --cached --name-only)" = index.html
+          git config user.name "hoja-build"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build: remove seasonal menu parallax payload"
+          git push origin HEAD:refs/heads/fix/remove-menu-parallax-20261203

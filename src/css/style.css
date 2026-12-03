@@ -1154,8 +1154,6 @@ html[data-device=tablet] .pa-stage.pa-two,html[data-device=tablet] .pa-tug-row{g
 
 /* Menu background */
 .menu-sky{isolation:isolate}
-#menuBg{position:absolute;z-index:-1;image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated;pointer-events:none;opacity:0;transition:opacity .5s}
-#menuBg.ready{opacity:1}
 .menu-sky .topline{color:#3c4a42;text-shadow:0 0 6px #fbf4df,0 0 2px #fbf4df}
 .menu-sky .menu-mascot{filter:drop-shadow(0 5px 0 rgba(90,80,60,.35))}
 
