@@ -222,6 +222,18 @@
     shFloat(x,y-56,'순서가 틀렸어요! 연속 끊김','#c0321f',34,1.3);
     sfx('boom',.4,1.3);
   }
+  function shDismissCustomer(s,t,x,y){
+    if(SH.phase!=='day'||t.done||!s.tickets.includes(t))return false;
+    t.done=true;t.leave=0;t.happy=false;s.lost++;s.combo=0;
+    if(s.rush>0){s.rush=0;shRushTempo();}
+    if(SH.co){
+      SH.co.bags=SH.co.bags.filter(b=>b.t!==t);
+      if(SH.co.packing?.t===t)SH.co.packing=null;
+    }
+    shSay(t,'gone');sfx('soft',.9,.7);
+    shFloat(x,y-40,'손님 보내기 · 콤보 초기화','#c0321f',30,1.2);
+    return true;
+  }
   // conquer: a sale made by the conquest special, which may take customers out of turn and pays extra.
   function shSale(s,t,bonus,x,y,conquer){
     const base=t.total*shPrice(),tip=Math.round(200*t.kind.tip*t.patience/t.maxP/50)*50;
@@ -380,6 +392,7 @@
   }
   function shCoPay(bag,v,x,y){
     const c=SH.co;
+    if(!c||SH.phase!=='day'||bag.t.done||!c.bags.includes(bag))return;
     if(v!==bag.change){
       // A wrong answer only costs time: nobody should be punished for arithmetic in front of the class.
       bag.shake=.35;sfx('soft',.9);shFloat(x,y-50,'다시 세어 봐요','#b8531f',28,.8);return;
@@ -674,21 +687,38 @@
       }
     }
   }
+  // Compact secondary control at the far left, prominent fulfil control at the far right.
+  // Separate hitboxes by more than twice shHit's 8px touch slop.
+  function shTicketControls(x,y,w,h){
+    const dw=Math.min(74,w*.2),dh=Math.min(42,h*.36),sw=Math.min(168,w*.34),sh=Math.min(70,h*.54);
+    return {dismiss:{x:x+8,y:y+(h-dh)/2,w:dw,h:dh},
+      serve:{x:x+w-8-sw,y:y+(h-sh)/2,w:sw,h:sh}};
+  }
+  function shDrawDismiss(g,s,t,rect,now){
+    const {x,y,w,h}=rect,key='dismiss'+t.id;
+    shRound(g,x,y,w,h,8,'#e7ddd0','#987c69',2);
+    shText(g,'보내기',x+w/2,y+h/2,Math.min(20,h*.52,w*.29),'#795145','"HojaBody",sans-serif');
+    const fl=shFlash(key,now);
+    if(fl>0){g.fillStyle=`rgba(255,255,255,${fl*.4})`;g.beginPath();g.roundRect(x,y,w,h,8);g.fill();}
+    if(SH.phase==='day')shHitAdd(key,x,y,w,h,()=>shDismissCustomer(s,t,x+w/2,y+h/2));
+  }
   function shTicket(g,s,t,x,y,w,h,now,label,ready,fn){
     const sx=t.shake>0?Math.sin(now/18)*7:0,key='t'+t.id,rush=clamp(t.patience/t.maxP,0,1);
-    const rank=shRank(s,t);
-    const mad=t.angry>0;
+    const rank=shRank(s,t),mad=t.angry>0,controls=shTicketControls(x,y,w,h),d=controls.dismiss,p=controls.serve;
     shRound(g,x+sx,y,w,h,14,mad?'#ffe3dc':ready?'#d7f5da':'#fff8e8',mad?'#d8321f':rank===1?'#e0a20c':ready?'#2ea85c':'#7a6a54',mad||rank===1?7:ready?6:3);
-    const im=shFace(t.face,mad?'angry':'neutral');
-    const fs=Math.min(h-10,70);
-    if(im.complete&&im.naturalWidth)g.drawImage(im,x+8+sx,y+(h-fs-14)/2,fs,fs);
-    shItemIcons(g,t.items,x+fs+22+sx,y+h*.36,Math.min(42,h*.42));
-    if(label)shText(g,label,x+w-Math.min(84,w*.2)+sx,y+h*.56,Math.min(30,h*.3),ready?'#167a40':'#9a8a70');
-    if(t.kind.tag)shText(g,t.kind.tag,x+w-Math.min(120,w*.3)+sx,y+h*.2,Math.min(20,h*.2),'#a2552a','"HojaBody",sans-serif');
+    const infoX=d.x+d.w+8,infoW=Math.max(1,p.x-infoX-8),im=shFace(t.face,mad?'angry':'neutral');
+    const fs=Math.min(h*.42,infoW*.3,60),ic=Object.keys(t.items).length;
+    if(im.complete&&im.naturalWidth)g.drawImage(im,infoX+sx,y+h*.32-fs/2,fs,fs);
+    const size=Math.min(42,h*.35,(infoW-fs-4)/Math.max(1,ic*1.5-.5));
+    shItemIcons(g,t.items,infoX+fs+4+sx,y+h*.32,Math.max(8,size));
+    if(t.kind.tag)shText(g,t.kind.tag,infoX+infoW/2+sx,y+h*.72,Math.min(20,h*.17,infoW/Math.max(1,t.kind.tag.length)*1.65),'#a2552a','"HojaBody",sans-serif');
+    shRound(g,p.x,p.y,p.w,p.h,10,ready?'#a8e4ae':'#eee5d3',ready?'#2ea85c':'#b4a58e',ready?4:2);
+    shText(g,label||'준비 중',p.x+p.w/2,p.y+p.h/2,Math.min(30,p.h*.42,p.w*.25),ready?'#167a40':'#9a8a70');
     g.fillStyle='rgba(0,0,0,.14)';g.fillRect(x+10+sx,y+h-14,w-20,8);
     g.fillStyle=s.fx&&s.fx.kind==='calm'?'#4ab8ff':rush<.3?'#e83a24':rush<SH_FAST?'#f2a93b':'#3fbf74';g.fillRect(x+10+sx,y+h-14,(w-20)*rush,8);
-    const fl=shFlash(key,now);if(fl>0){g.fillStyle=`rgba(255,255,255,${fl*.4})`;g.beginPath();g.roundRect(x,y,w,h,14);g.fill();}
-    shHitAdd(key,x,y,w,h,()=>fn(x+w/2,y+h/2));
+    const fl=shFlash(key,now);if(fl>0){g.fillStyle=`rgba(255,255,255,${fl*.4})`;g.beginPath();g.roundRect(p.x,p.y,p.w,p.h,10);g.fill();}
+    if(SH.phase==='day')shHitAdd(key,p.x,p.y,p.w,p.h,()=>fn(p.x+p.w/2,p.y+p.h/2));
+    shDrawDismiss(g,s,t,d,now);
   }
   function shDrawClassicShop(g,s,now){
     const {TZ,H}=SH,pad=14,top=TZ+10,bot=H-72,x0=s.x+pad,w=s.w-2*pad,h=bot-top;
@@ -778,7 +808,7 @@
       for(const t of s.tickets){
         if(t.done)continue;
         const y=ty+t.row*(th+6);
-        if(t.packed){shRound(g,x,y,w,th,12,'#e8e3d6','#a59a85',2);shText(g,'포장 끝 ▶ 계산으로',x+w/2,y+th/2,Math.min(24,th*.28),'#7a6a54','"HojaBody",sans-serif');continue;}
+        if(t.packed){shRound(g,x,y,w,th,12,'#e8e3d6','#a59a85',2);const controls=shTicketControls(x,y,w,th);shText(g,'포장 끝 ▶ 계산으로',x+w*.64,y+th/2,Math.min(24,th*.28,w*.045),'#7a6a54','"HojaBody",sans-serif');shDrawDismiss(g,s,t,controls.dismiss,now);continue;}
         const ready=shCovers(s,t);
         shTicket(g,s,t,x,y,w,th,now,ready?'포장!':'',ready,(cx,cy)=>shCoPack(s,t,cx,cy));
       }
