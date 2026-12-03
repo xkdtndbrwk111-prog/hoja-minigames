@@ -1,0 +1,29 @@
+name: Hoja cannon perfect defense regression
+on:
+  push:
+    branches: [fix/hoja-cannon-perfect-20261203]
+    paths: ['src/js/hockey.js', 'tests/hockey-hoja-cannon.test.js', '.github/workflows/hockey-hoja-cannon.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify source, rebuild and run all game tests
+        run: |
+          set -euo pipefail
+          node --check src/js/hockey.js
+          python3 build.py
+          python3 build.py --check
+          node --test tests/*.test.js
+      - name: Commit generated page to review branch
+        run: |
+          set -euo pipefail
+          git add -- index.html
+          test "$(git diff --cached --name-only)" = index.html
+          git config user.name "hoja-build"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build(hockey): regenerate page for Hoja cannon"
+          git push origin HEAD:refs/heads/fix/hoja-cannon-perfect-20261203

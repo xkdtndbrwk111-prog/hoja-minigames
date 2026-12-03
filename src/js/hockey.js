@@ -36,7 +36,7 @@
     }
   }
   let gauge=[0,0],specialCut={time:0,attacker:-1,aim:null};
-  const CUT_TIME=1.5,CANNON_SPEED=1750,CANNON_PERFECT=38,TIMED_SPECIAL_DURATION=8;
+  const CUT_TIME=1.5,CANNON_SPEED=1750,CANNON_PERFECT=12,TIMED_SPECIAL_DURATION=8;
   const shot={cannon:null,curve:null,zig:null};
   let ghosts=[],shields=[0,0],slowField={side:-1,time:0},conquer={side:-1,time:0},midX=W/2;
   // 광개토대왕's landing: the half-circle in front of the other side's goal becomes his ground,
@@ -520,7 +520,8 @@
     const t=clamp(((m.x-oldX)*sx+(m.y-oldY)*sy)/len2,0,1);
     const cx=oldX+sx*t,cy=oldY+sy*t,dist=Math.hypot(m.x-cx,m.y-cy);
     if(dist>=R+m.r)return false;
-    // First contact always reads near full radius, so judge the block by how far the mallet sits off the line.
+    // Only a precisely centred mallet stops Hoja's cannon; off-centre contact breaks the guard.
+    // Use the perpendicular offset rather than the first-contact distance.
     const offset=Math.abs((m.x-oldX)*sy-(m.y-oldY)*sx)/Math.sqrt(len2);
     if(offset<=CANNON_PERFECT){
       const nx=(cx-m.x)/(dist||1),ny=(cy-m.y)/(dist||1),dirX=c.attacker===0?-1:1;
