@@ -231,7 +231,7 @@
       if(SH.co.packing?.t===t)SH.co.packing=null;
     }
     shSay(t,'gone');sfx('soft',.9,.7);
-    shFloat(x,y-40,'손님 보내기 · 콤보 초기화','#c0321f',30,1.2);
+    shFloat(x,y-40,'손님 쫓아내기 · 콤보 초기화','#c0321f',30,1.2);
     return true;
   }
   // conquer: a sale made by the conquest special, which may take customers out of turn and pays extra.
@@ -697,7 +697,7 @@
   function shDrawDismiss(g,s,t,rect,now){
     const {x,y,w,h}=rect,key='dismiss'+t.id;
     shRound(g,x,y,w,h,8,'#e7ddd0','#987c69',2);
-    shText(g,'보내기',x+w/2,y+h/2,Math.min(20,h*.52,w*.29),'#795145','"HojaBody",sans-serif');
+    shText(g,'쫓아내기',x+w/2,y+h/2,Math.min(18,h*.52,w*.23),'#795145','"HojaBody",sans-serif');
     const fl=shFlash(key,now);
     if(fl>0){g.fillStyle=`rgba(255,255,255,${fl*.4})`;g.beginPath();g.roundRect(x,y,w,h,8);g.fill();}
     if(SH.phase==='day')shHitAdd(key,x,y,w,h,()=>shDismissCustomer(s,t,x+w/2,y+h/2));
