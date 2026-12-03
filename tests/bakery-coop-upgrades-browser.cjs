@@ -64,7 +64,7 @@ const server=http.createServer((q,r)=>{if(q.url.startsWith('/sw.js')){r.statusCo
   // Same-width, height-only transitions reproduce the refund-ready bar being removed.
   for(const mode of ['co2','co4']){
     await page.setViewportSize({width:1366,height:768});
-    await page.evaluate(mode=>{document.body.classList.add('hoja-refund-ready');window.__bakeryUpgradeTest.start(mode)},mode);
+    await page.evaluate(mode=>{window.__bakeryUpgradeTest.start(mode);document.body.classList.add('hoja-refund-ready')},mode);
     const matches=()=>{const s=window.__bakeryUpgradeTest.geometry();return s.width===s.expectedWidth&&s.height===s.expectedHeight&&Math.abs(s.cssHeight-s.screenHeight)<1};
     await page.waitForFunction(matches);
     const short=await page.evaluate(()=>window.__bakeryUpgradeTest.geometry());
