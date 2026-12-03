@@ -1,0 +1,29 @@
+name: Bakery dismiss customer regression
+on:
+  push:
+    branches: [fix/bakery-dismiss-customer-20261203]
+    paths: ['src/js/bakery.js', 'tests/bakery-dismiss.test.js', '.github/workflows/bakery-dismiss.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify source and all games
+        run: |
+          set -euo pipefail
+          node --check src/js/bakery.js
+          python3 build.py
+          python3 build.py --check
+          node --test tests/*.test.js
+      - name: Commit generated page
+        run: |
+          set -euo pipefail
+          git add -- index.html
+          test "$(git diff --cached --name-only)" = index.html
+          git config user.name "hoja-build"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build(bakery): regenerate customer dismissal UI"
+          git push origin HEAD:refs/heads/fix/bakery-dismiss-customer-20261203
