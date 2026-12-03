@@ -4,7 +4,7 @@ const constants=source.match(/const CUT_TIME=.*?;/)[0];
 const code=source.slice(source.indexOf('  function cannonStep('),source.indexOf('  /* ---------- Stage ---------- */'));
 function run(attacker,offset,angle=0,step=16,far=false){
  const dir=attacker===0?1:-1,ux=dir*Math.cos(angle),uy=Math.sin(angle),mx=700,my=350;
- const px=mx-ux*60-uy*offset,py=my-uy*60+ux*offset;
+ const px=mx-ux*50-uy*offset,py=my-uy*50+ux*offset;
  const m={x:mx,y:my,r:42,svy:0},shot={cannon:{attacker,broken:false}};
  const events=[],puck={x:px+ux*step,y:py+uy*step,vx:ux*1750,vy:uy*1750};
  const c=vm.createContext({Math,R:20,shot,mallets:[m,m],puck,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),lastHitBy:-1,rallyHits:0,freeze:0,rings:[],SIDE_COLOR:['a','b'],updateRally(){},burst(){},kick(){},sfx(){},floatText(...a){events.push(a[2])},setMood(){},addGauge(i,n){events.push(n)}});
