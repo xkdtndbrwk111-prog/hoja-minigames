@@ -1,0 +1,17 @@
+name: Coin candidate browser regression
+on:
+  push:
+    branches: [candidate/coin-nonnegative-20261203]
+    paths: ['.github/workflows/coin-candidate-browser.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify generated page
+        run: python3 build.py --check
+      - name: Run real Chrome tournament and coin bridge regression
+        run: node tests/tournament-browser.cjs
