@@ -1219,6 +1219,21 @@
       ctx.beginPath();ctx.arc(m.x,m.y,r+18+a*8,0,Math.PI*2);ctx.stroke();ctx.restore();
     }
   }
+  function drawPuckTrail(){
+    const dark=darkTime>0;
+    if(dark){
+      // Keep every trail pixel out of the dark half, including circles crossing the centre line.
+      ctx.save();ctx.beginPath();ctx.rect(darkSide===0?W/2:0,0,W/2,H);ctx.clip();
+    }
+    for(const tr of trail){
+      if(puckBrightness(tr.x)<1)continue;
+      const t=tr.zig?Math.min(1,tr.ttl/.32):tr.ttl/.18;
+      ctx.globalAlpha=Math.max(0,t)*.5;ctx.fillStyle=tr.c;
+      ctx.beginPath();ctx.arc(tr.x,tr.y,R*(.45+.5*t),0,Math.PI*2);ctx.fill();
+    }
+    if(dark)ctx.restore();
+    ctx.globalAlpha=1;
+  }
   function drawPuck(x,y,owner=-1){
     // Keep real and fake puck pixels, owner rings and opacity identical.
     ctx.save();
@@ -1297,12 +1312,7 @@
     drawGoalCamp();
     drawStage();
 
-    for(const tr of trail){
-      const t=tr.zig?Math.min(1,tr.ttl/.32):tr.ttl/.18;
-      ctx.globalAlpha=Math.max(0,t)*.5;ctx.fillStyle=tr.c;
-      ctx.beginPath();ctx.arc(tr.x,tr.y,R*(.45+.5*t),0,Math.PI*2);ctx.fill();
-    }
-    ctx.globalAlpha=1;
+    drawPuckTrail();
 
     const aim=specialCut.aim&&specialCut.time<=CANNON_TELL&&choices[specialCut.attacker]!=='HOJA'?specialCut.aim:null;
     if(aim){
