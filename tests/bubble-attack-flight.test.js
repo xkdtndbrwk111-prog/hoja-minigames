@@ -16,7 +16,7 @@ test('normal and rotated field coordinates and curve endpoints',()=>{
  assert.ok(Math.abs(vm.runInContext('bFxCurve({x:0,y:0},{x:100,y:0},1).x',c)-100)<1e-6);
 });
 test('visual hooks leave attack accounting and danger portraits wired',()=>{
- assert.match(s,/rival\.pending\+=attack;.*bFxQueue\(f,rival,attack,rocks,attackPops\)/);
+ assert.match(s,/rival\.pending\+=attack;.*bFxQueue\(f,rival,attack,sentRocks,attackPops\)/);
  assert.match(s,/f\.pending--;f\.pendingFX\.shift\(\);bPushRow/);
  assert.match(s,/bFxReset\(\);BB\.phase='over'/);
  assert.match(s,/pointer-events:none;z-index:4/);

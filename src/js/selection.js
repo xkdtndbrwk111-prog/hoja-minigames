@@ -79,8 +79,8 @@
     $('previewLeft').src=portraitFor(0);$('previewRight').src=portraitFor(1);
     $('previewNameLeft').textContent=nameFor(0);$('previewNameRight').textContent=nameFor(1);
     for(let i=0;i<2;i++){
-      const sp=SPECIALS[choices[i]];
-      const skill=$(i?'skillRight':'skillLeft');skill.hidden=currentGame!=='hockey';skill.textContent=sp.name+' · '+sp.short;
+      const sp=currentGame==='bubble'?B_SKILLS[choices[i]]:SPECIALS[choices[i]];
+      const skill=$(i?'skillRight':'skillLeft');skill.hidden=currentGame!=='hockey'&&currentGame!=='bubble';skill.textContent=sp.name+' · '+sp.short;
     }
   }
   function syncSelectionHint(){

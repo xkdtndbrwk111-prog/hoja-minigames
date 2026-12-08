@@ -51,6 +51,8 @@
     const left=BB.fields[0],right=aiLevel?BB.fields[0]:BB.fields[1];
     if(code==='KeyW'){bFire(left);return true;}
     if(code==='ArrowUp'){bFire(right);return true;}
+    if(code==='KeyQ'){if(bIsPocket(left))bSwap(left,'keep');else bSkillActivate(left);return true;}
+    if(code==='Slash'){if(bIsPocket(right))bSwap(right,'keep');else bSkillActivate(right);return true;}
     if(code==='KeyS'){bSwap(left);return true;}
     if(code==='ArrowDown'){bSwap(right);return true;}
     if(['KeyA','KeyD','ArrowLeft','ArrowRight'].includes(code)){

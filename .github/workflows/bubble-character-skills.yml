@@ -1,0 +1,28 @@
+name: Bubble character skills candidate
+on:
+  push:
+    branches: [feat/bubble-character-skills-20261208]
+    paths: ['src/js/**','tests/**','.github/workflows/bubble-character-skills.yml']
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build and test
+        run: |
+          node --check src/js/bubble.js
+          node --check src/js/selection.js
+          node --check src/js/keyboard.js
+          python3 build.py
+          python3 build.py --check
+          node --test tests/*.test.js
+      - name: Save built candidate
+        run: |
+          git add index.html
+          git config user.name "hoja-build"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build(bubble): regenerate character skill candidate"
+          git push origin HEAD:refs/heads/feat/bubble-character-skills-20261208
