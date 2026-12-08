@@ -7826,8 +7826,8 @@ var qrcode = function() {
     $('previewLeft').src=portraitFor(0);$('previewRight').src=portraitFor(1);
     $('previewNameLeft').textContent=nameFor(0);$('previewNameRight').textContent=nameFor(1);
     for(let i=0;i<2;i++){
-      const sp=SPECIALS[choices[i]];
-      const skill=$(i?'skillRight':'skillLeft');skill.hidden=currentGame!=='hockey';skill.textContent=sp.name+' · '+sp.short;
+      const sp=currentGame==='bubble'?B_SKILLS[choices[i]]:SPECIALS[choices[i]];
+      const skill=$(i?'skillRight':'skillLeft');skill.hidden=currentGame!=='hockey'&&currentGame!=='bubble';skill.textContent=sp.name+' · '+sp.short;
     }
   }
   function syncSelectionHint(){
@@ -10550,6 +10550,65 @@ var qrcode = function() {
     return score-(r>=B_DEAD-1?30:0)-r*.4;
   }
 
+  /* ---------- Puzzle Bubble: skills ---------- */
+  const B_SKILLS={
+    HOJA:{kind:'cannon',name:'사랑의 캐논',short:'명중 지점과 주변 폭발 · 바위 파괴',color:'#e65779'},
+    NAHANSANG:{kind:'pocket',name:'급식 주머니',short:'패시브 · 보관 버블 2개',color:'#d4a14d'},
+    SUMAKSAE:{kind:'match',name:'기와 맞춤',short:'주변 일반 버블 최대 2개 색 변환',color:'#55ab83'},
+    CHILJIDO_ELDER:{kind:'lightning',name:'일곱 갈래 번개',short:'연결 버블 최대 7개 제거 · 바위 제외',color:'#4298e8'},
+    MURYEONG_KING:{kind:'shield',name:'왕관 방패',short:'15초간 공격 최대 2줄 방어',color:'#d4a13c'},
+    BANGASAYUSANG:{kind:'time',name:'사유의 시간',short:'12초간 천장 정지 · 강화 조준',color:'#52b7d0'},
+    GWANGGAETO_KING:{kind:'conquer',name:'정복 작전',short:'10초간 제거 성공 2회 추가 공격',color:'#d46840'}
+  };
+  const bSkillState=id=>({id,kind:B_SKILLS[id].kind,gauge:0,armed:false,left:0,uses:0,cut:0,fx:null});
+  const bIsPocket=f=>f.skill?.kind==='pocket';
+  const bSkillReady=f=>!!f.skill&&!bIsPocket(f)&&f.skill.gauge>=100&&!f.skill.armed&&f.skill.left<=0&&!f.shot&&!f.lost;
+  function bSkillCharge(f,removed,dropped){
+    if(!f.skill||bIsPocket(f)||!removed||f.skill.armed||f.skill.left>0)return;
+    const was=f.skill.gauge;f.skill.gauge=Math.min(100,was+Math.min(18,6+removed*2)+Math.min(6,dropped));
+    if(was<100&&f.skill.gauge===100)sfx('charge',.65);
+  }
+  function bShieldBlock(f,n){
+    const k=f.skill;if(k?.kind!=='shield'||k.left<=0||k.uses<=0||n<=0)return 0;
+    const blocked=Math.min(n,k.uses);k.uses-=blocked;if(!k.uses)k.left=0;
+    k.fx={kind:'shield',x:B_W/2,y:B_H,ttl:.65,points:[]};sfx('shield',.8);return blocked;
+  }
+  function bSkillActivate(f){
+    if(BB.phase!=='playing'||!bSkillReady(f))return false;
+    const k=f.skill;k.gauge=0;k.cut=.8;f.trace=null;f.aiChosen=false;
+    if(['cannon','match','lightning'].includes(k.kind))k.armed=true;
+    else if(k.kind==='shield'){k.left=15;k.uses=2;const n=bShieldBlock(f,f.pending);f.pending-=n;f.pendingRocks.splice(0,n);if(n)bFxCancel(f,n,[]);bSyncScores();}
+    else if(k.kind==='time')k.left=12;
+    else if(k.kind==='conquer'){k.left=10;k.uses=2;}
+    sfx('charge',.8);return true;
+  }
+  function bSkillTick(f,dt){
+    const k=f.skill;if(!k)return;k.cut=Math.max(0,k.cut-dt);
+    if(k.fx){k.fx.ttl-=dt;if(k.fx.ttl<=0)k.fx=null;}
+    if(k.left>0){k.left=Math.max(0,k.left-dt);if(!k.left)k.uses=0;}
+  }
+  function bSkillCells(f,r,c,v,kind){
+    if(kind==='cannon')return [[r,c],...bNeighbors(f,r,c)].filter(([a,b])=>bGet(f,a,b));
+    if(kind==='lightning'){
+      const q=[[r,c]],seen=new Set([r+','+c]),out=[];
+      while(q.length&&out.length<7){
+        const [a,b]=q.shift();const val=bGet(f,a,b);if(val<1||val>5)continue;out.push([a,b]);
+        for(const [x,y] of bNeighbors(f,a,b)){const key=x+','+y,w=bGet(f,x,y);if(!seen.has(key)&&w>=1&&w<=5){seen.add(key);q.push([x,y]);}}
+      }return out;
+    }
+    if(kind==='match'){
+      const candidates=bNeighbors(f,r,c).filter(([a,b])=>{const w=bGet(f,a,b);return w>=1&&w<=5&&w!==v;});
+      candidates.sort((a,b)=>bNeighbors(f,b[0],b[1]).filter(([x,y])=>bGet(f,x,y)===v).length-bNeighbors(f,a[0],a[1]).filter(([x,y])=>bGet(f,x,y)===v).length);
+      for(const [a,b] of candidates.slice(0,2))bSet(f,a,b,v);
+      const cl=bCluster(f,r,c);return cl.length>=3?cl:[];
+    }return [];
+  }
+  function bSkillShot(f,r,c,v,kind){
+    const cells=bSkillCells(f,r,c,v,kind);
+    f.skill.fx={kind,x:bX(f,r,c),y:bY(r),ttl:.7,points:cells.map(([a,b])=>[bX(f,a,b),bY(a)])};
+    sfx(kind==='cannon'?'boom':kind==='lightning'?'zap':'item',.8);return cells;
+  }
+
   /* ---------- Puzzle Bubble: match ---------- */
   let bubbleStage='std';
   const BB={on:false,raf:0,phase:'idle',resume:'playing',stage:null,fields:[],countdown:0,cShown:0,token:0,acc:0,lastT:0,sprites:[],dangerSprites:[],faces:[],dangerFaces:[],result:null,time:0,deadline:0,remaining:B_MATCH_MS,clockShown:null,extra:false,verdict:null,pauseAt:0};
@@ -10560,7 +10619,7 @@ var qrcode = function() {
   function bMakeField(i,seed,stage){
     const rng=bRng(seed),rows=[];
     for(let r=0;r<stage.rows;r++)rows.push(bRandomRow(stage,rng,stage.rocks?.08:0));
-    return {i,rows,shift:0,rng:Math.random,stage,angle:0,pid:null,lastMove:0,shot:null,cur:0,next:0,shots:0,pushT:stage.push,slide:0,pending:0,pendingRocks:[],pendingFX:[],score:0,lost:false,
+    return {i,rows,shift:0,rng:Math.random,stage,angle:0,pid:null,lastMove:0,shot:null,cur:0,next:0,keep:0,skill:bSkillState(choices[i]),shots:0,pushT:stage.push,slide:0,pending:0,pendingRocks:[],pendingFX:[],score:0,lost:false,
       pops:[],falls:[],floats:[],trace:null,traceAng:null,aiT:1.2+Math.random()*.4,aiTarget:0,shake:0,flash:0,warned:false,combo:0,swapR:0};
   }
   function bDrawColor(f){
@@ -10690,7 +10749,7 @@ var qrcode = function() {
     bFxReset();BB.token++;
     const st=B_STAGES.find(s=>s.id===bubbleStage)||B_STAGES[0],seed=Math.floor(Math.random()*1e9);
     BB.stage=st;BB.fields=[bMakeField(0,seed,st),bMakeField(1,seed,st)];
-    BB.fields.forEach(f=>{f.cur=bDrawColor(f);f.next=bDrawColor(f);});
+    BB.fields.forEach(f=>{f.cur=bDrawColor(f);f.next=bDrawColor(f);if(bIsPocket(f))f.keep=bDrawColor(f);});
     BB.result=null;BB.time=0;BB.deadline=0;BB.remaining=B_MATCH_MS;BB.clockShown=null;BB.extra=false;BB.verdict=null;BB.pauseAt=0;BB.phase='countdown';BB.countdown=2.4;BB.cShown=0;BB.acc=0;
     $('bOverlay').hidden=true;
     for(let i=0;i<2;i++){
@@ -10707,12 +10766,14 @@ var qrcode = function() {
   function bFire(f){
     if(f.shot||f.lost||BB.phase!=='playing')return;
     const ang=f.angle;
-    f.shot={x:B_W/2,y:B_LY,vx:Math.sin(ang)*B_SPEED,vy:-Math.cos(ang)*B_SPEED,v:f.cur};
-    f.cur=f.next;f.next=bNextBall(f);f.trace=null;sfx('zap',.5,1.25);
+    const kind=f.skill?.armed&&f.cur!==B_BOMB?f.skill.kind:null;if(kind)f.skill.armed=false;
+    f.shot={x:B_W/2,y:B_LY,vx:Math.sin(ang)*B_SPEED,vy:-Math.cos(ang)*B_SPEED,v:f.cur,skill:kind};
+    f.cur=f.next;if(bIsPocket(f)){f.next=f.keep;f.keep=bNextBall(f);}else f.next=bNextBall(f);f.trace=null;sfx('zap',.5,1.25);
   }
-  function bSwap(f){
-    if(f.shot||f.lost||f.cur===f.next||BB.phase!=='playing')return;
-    const a=f.cur;f.cur=f.next;f.next=a;f.swapR=1;f.trace=null;sfx('menu',.7,1.2);
+  function bSwap(f,slot='next'){
+    if(slot!=='next'&&(slot!=='keep'||!bIsPocket(f)))return;
+    if(f.shot||f.lost||f.cur===f[slot]||BB.phase!=='playing')return;
+    const a=f.cur;f.cur=f[slot];f[slot]=a;f.swapR=1;f.trace=null;sfx('menu',.7,1.2);
   }
   function bPopTone(rate){
     // Synthesised: a pop is a very short pitch drop, so no sample file is needed for it.
@@ -10731,10 +10792,11 @@ var qrcode = function() {
       else f.falls.push({x,y,v,vx:(Math.random()-.5)*160,vy:-90-Math.random()*120,rot:0});
     });
   }
-  function bSettle(f,r,c,v){
+  function bSettle(f,r,c,v,skill=null){
     bSet(f,r,c,v);sfx('tap',.55);
     let removed=0,dropped=0;const popStart=f.pops.length;
-    if(v===B_BOMB){
+    if(skill){const cells=bSkillShot(f,r,c,v,skill);removed=cells.length;bRemove(f,cells,'pop');if(skill==='cannon')f.shake=.45;}
+    else if(v===B_BOMB){
       const blast=[[r,c],...bNeighbors(f,r,c)].filter(([a,b])=>bGet(f,a,b));
       for(const [a,b] of [...blast])for(const [x,y] of bNeighbors(f,a,b))if(bGet(f,x,y)&&!blast.some(([p,q])=>p===x&&q===y)&&Math.random()<.45)blast.push([x,y]);
       removed=blast.length;bRemove(f,blast,'pop');sfx('boom',.8);f.shake=.7;
@@ -10748,23 +10810,26 @@ var qrcode = function() {
       for(let k=0;k<Math.min(5,removed);k++)setTimeout(()=>bPopTone(1+k*.16),k*38);
       const total=removed+dropped;
       f.score+=removed*10+dropped*20;
+      if(!skill)bSkillCharge(f,removed,dropped);
       // Big plays push rows onto the opponent; incoming rows get cancelled first, so defence is rewarded too.
       let attack=(total>=7?1+Math.floor((total-7)/6):0)+(dropped>=6?1:0);
       if(f.combo>=2)attack=Math.max(1,attack);
+      if(f.skill?.kind==='conquer'&&f.skill.left>0&&f.skill.uses>0){attack++;f.skill.uses--;f.skill.fx={kind:'conquer',x:B_W/2,y:bY(r),ttl:.55,points:[]};if(!f.skill.uses)f.skill.left=0;}
       const rocks=Math.min(3,Math.max(0,f.combo-2));
       if(f.combo>=2)bFloat(f,B_W/2,bY(Math.max(0,r-1))+65,f.combo>=5?'SUPER COMBO!':f.combo+' COMBO!'+(rocks?' 바위 공격!':''),'#c0532f',48,1.2);
       if(attack>0){
         const can=Math.min(attack,f.pending);f.pending-=can;f.pendingRocks.splice(0,can);bFxCancel(f,can,attackPops);attack-=can;
         if(attack>0){
-          const rival=BB.fields[1-f.i];
+          const rival=BB.fields[1-f.i],blocked=bShieldBlock(rival,attack);attack-=blocked;
+          const sentRocks=blocked?0:rocks;
           while(rival.pendingRocks.length<rival.pending)rival.pendingRocks.push(0);
-          rival.pending+=attack;for(let k=0;k<attack;k++)rival.pendingRocks.push(k===0?rocks:0);bFxQueue(f,rival,attack,rocks,attackPops);
-          bFloat(f,B_W/2,bY(Math.max(0,r-1)),attack+'줄 공격!',SIDE_COLOR[f.i],54,1.1);
-          sfx('smash',.8);bNote(f.i,'happy','받아라!');bNote(1-f.i,'surprised','온다!');
+          if(attack>0){rival.pending+=attack;for(let k=0;k<attack;k++)rival.pendingRocks.push(k===0?sentRocks:0);bFxQueue(f,rival,attack,sentRocks,attackPops);}
+          if(attack>0){bFloat(f,B_W/2,bY(Math.max(0,r-1)),attack+'줄 공격!',SIDE_COLOR[f.i],54,1.1);
+          sfx('smash',.8);bNote(f.i,'happy','받아라!');bNote(1-f.i,'surprised','온다!');}else bFloat(f,B_W/2,bY(Math.max(0,r-1)),'방패에 막혔어!',SIDE_COLOR[f.i],42,.8);
         }else bFloat(f,B_W/2,bY(Math.max(0,r-1)),'방어!',SIDE_COLOR[f.i],48,.9);
       }else if(dropped>=2){bFloat(f,bX(f,r,c),bY(r)-50,dropped+'개 떨어짐!',SIDE_COLOR[f.i],42,.9);}
       if(bLowest(f)<0){
-        f.score+=300;const rival=BB.fields[1-f.i];while(rival.pendingRocks.length<rival.pending)rival.pendingRocks.push(0);rival.pending+=2;rival.pendingRocks.push(0,0);bFxQueue(f,rival,2,0,attackPops,true);bFloat(f,B_W/2,B_LY*.45,'올 클리어!','#c0532f',72,1.5);bFloat(f,B_W/2,B_LY*.45+84,'+300점 · 2줄 공격!','#c0532f',40,1.5);sfx('goal',1);cheer(.8);bNote(f.i,'happy','싹 비웠다!');
+        f.score+=300;const rival=BB.fields[1-f.i],sent=2-bShieldBlock(rival,2);while(rival.pendingRocks.length<rival.pending)rival.pendingRocks.push(0);if(sent===2){rival.pending+=2;rival.pendingRocks.push(0,0);bFxQueue(f,rival,2,0,attackPops,true);}else if(sent===1){rival.pending++;rival.pendingRocks.push(0);bFxQueue(f,rival,1,0,attackPops,true);}bFloat(f,B_W/2,B_LY*.45,'올 클리어!','#c0532f',72,1.5);bFloat(f,B_W/2,B_LY*.45+84,'+300점 · '+sent+'줄 공격!','#c0532f',40,1.5);sfx('goal',1);cheer(.8);bNote(f.i,'happy','싹 비웠다!');
         const rng=Math.random;for(let k=0;k<3;k++)f.rows.unshift(bRandomRow(f.stage,rng,0)),f.shift^=1;
       }
     }else f.combo=0;
@@ -10774,6 +10839,7 @@ var qrcode = function() {
     bCheckLoss(f);
     if(f.cur!==B_BOMB&&bPresentColors(f).length&&!bPresentColors(f).includes(f.cur))f.cur=bDrawColor(f);
     if(f.next!==B_BOMB&&bPresentColors(f).length&&!bPresentColors(f).includes(f.next))f.next=bDrawColor(f);
+    if(bIsPocket(f)&&f.keep!==B_BOMB&&bPresentColors(f).length&&!bPresentColors(f).includes(f.keep))f.keep=bDrawColor(f);
   }
   function bPushRow(f,hostile,rocks=0){
     const row=bRandomRow(f.stage,Math.random,f.stage.rocks?.08:0);
@@ -10836,6 +10902,11 @@ var qrcode = function() {
       sound,
     ]);
   }
+  function bEvaluateSkill(f,cell,v,kind){
+    const trial={...f,rows:f.rows.map(row=>row.slice())},[r,c]=cell;bSet(trial,r,c,v);
+    const cells=bSkillCells(trial,r,c,v,kind);for(const [a,b] of cells)trial.rows[a][b]=0;
+    return cells.length*10+bFloating(trial).length*14-r*.4;
+  }
   /* ---------- Puzzle Bubble: computer ---------- */
   const B_AI=[null,{think:3,jitter:.14,noise:28,turn:1.4},{think:1.9,jitter:.05,noise:8,turn:3},{think:1,jitter:.01,noise:1,turn:6}];
   function bAiStep(f,dt){
@@ -10844,15 +10915,17 @@ var qrcode = function() {
     f.aiT-=dt;
     if(f.aiT>0||f.shot)return;
     if(!f.aiChosen){
+      if(bSkillReady(f)){const k=f.skill.kind;if(k!=='shield'||f.pending>0||bLowest(f)>=B_DEAD-3)bSkillActivate(f);}
       let best=-Infinity,pick=0;
-      for(const v of (f.next!==f.cur?[f.cur,f.next]:[f.cur])){
+      for(const v of new Set(bIsPocket(f)?[f.cur,f.next,f.keep]:[f.cur,f.next])){
         for(let a=-B_MAXANG;a<=B_MAXANG;a+=.035){
           const t=bTrace(f,a);if(!t.cell)continue;
-          const s=bEvaluate(f,t.cell,v)+Math.random()*lv.noise;
+          const kind=f.skill?.armed&&v!==B_BOMB?f.skill.kind:null;
+          const s=(kind?bEvaluateSkill(f,t.cell,v,kind):bEvaluate(f,t.cell,v))+Math.random()*lv.noise;
           if(s>best){best=s;pick={a,v};}
         }
       }
-      if(pick&&pick.v!==f.cur)bSwap(f);
+      if(pick&&pick.v!==f.cur)bSwap(f,pick.v===f.next?'next':'keep');
       f.aiTarget=clamp((pick?pick.a:0)+(Math.random()*2-1)*lv.jitter,-B_MAXANG,B_MAXANG);
       f.aiChosen=true;f.aiT=Math.min(.55,lv.think*.3);
       return;
@@ -10862,8 +10935,9 @@ var qrcode = function() {
   /* ---------- Puzzle Bubble: simulation ---------- */
   function bStepField(f,dt){
     if(f.slide>0)f.slide=Math.max(0,f.slide-dt*B_H*3.2);
-    f.pushT-=dt;
-    if(f.pushT<=0&&!f.shot){
+    const stopped=f.skill?.kind==='time'&&f.skill.left>0;bSkillTick(f,dt);
+    if(!stopped)f.pushT-=dt;
+    if(!stopped&&f.pushT<=0&&!f.shot){
       f.pushT=Math.max(f.stage.push*.6,f.stage.push-BB.time*.04);
       bPushRow(f,false);bCheckLoss(f);if(BB.phase!=='playing')return;
     }
@@ -10884,7 +10958,7 @@ var qrcode = function() {
       }
       if(hit){
         const cell=bPlaceSnap(f,s.x,s.y);f.shot=null;f.trace=null;
-        if(cell)bSettle(f,cell[0],cell[1],s.v);
+        if(cell)bSettle(f,cell[0],cell[1],s.v,s.skill);
         return;
       }
     }
@@ -10919,6 +10993,7 @@ var qrcode = function() {
     f.lastMove=performance.now();f.trace=null;
   }
   const bInNext=p=>Math.hypot(p.x-(B_W/2+B_D*2.1),p.y-(B_LY+B_D*.08))<B_D*.78;
+  const bInSkill=p=>Math.abs(p.x-(B_W/2-B_D*2.1))<B_D*.94&&Math.abs(p.y-(B_LY+B_D*.08))<B_D*.94;
   bCanvases.forEach((cv,i)=>{
     cv.addEventListener('pointerdown',e=>{
       if(!BB.on||(BB.phase!=='playing'&&BB.phase!=='countdown')||bIsAI(i))return;
@@ -10926,6 +11001,7 @@ var qrcode = function() {
       e.preventDefault();
       const f=BB.fields[i],p=bLocal(i,e);
       if(bInNext(p)){bSwap(f);return;}
+      if(bInSkill(p)){if(bIsPocket(f))bSwap(f,'keep');else bSkillActivate(f);return;}
       if(f.pid!==null&&performance.now()-f.lastMove<160)return;
       f.pid=e.pointerId;bAimAt(f,p);
       try{cv.setPointerCapture(e.pointerId);}catch{}
@@ -10981,6 +11057,39 @@ var qrcode = function() {
     g.font=`${size}px "HojaTitle",sans-serif`;g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';
     g.lineWidth=size*.22;g.strokeStyle='rgba(255,255,255,.96)';g.strokeText(str,x,y);g.fillStyle=color;g.fillText(str,x,y);
   }
+  function bSkillMark(g,f,x,y){
+    const sp=B_SKILLS[f.skill.id];g.save();g.strokeStyle=sp.color;g.lineWidth=8;g.beginPath();g.arc(x,y,B_R+5,0,Math.PI*2);g.stroke();
+    g.fillStyle='#fff';g.font='bold 36px HojaTitle,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(f.skill.kind==='cannon'?'♥':f.skill.kind==='lightning'?'ϟ':'✦',x,y);g.restore();
+  }
+  function bDrawSkill(g,f,now,danger){
+    const k=f.skill;if(!k)return;const sp=B_SKILLS[k.id],x=B_W/2-B_D*2.1,y=B_LY+B_D*.08;
+    g.save();
+    if(bIsPocket(f)){
+      g.fillStyle='rgba(255,255,255,.72)';g.beginPath();g.arc(x,y,B_D*.66,0,Math.PI*2);g.fill();g.strokeStyle='#4b3e35';g.lineWidth=4;g.stroke();
+      bDrawBall(g,f.keep,x,y,.78,1,danger);
+      g.fillStyle='#3b3229';g.font='22px HojaBody,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('급식 주머니',x,y+B_D*.82);g.restore();return;
+    }
+    const ready=bSkillReady(f);
+    if(k.left>0){g.strokeStyle=sp.color;g.globalAlpha=.85;g.lineWidth=8;g.strokeRect(5,5,B_W-10,B_FH-10);g.globalAlpha=1;}
+    if(k.fx){
+      const e=k.fx,p=1-Math.max(0,e.ttl/.7);g.globalAlpha=Math.max(0,1-p);g.strokeStyle=sp.color;g.lineWidth=8;
+      if(e.kind==='lightning'){g.beginPath();g.moveTo(e.x,e.y-f.slide);for(const [a,b] of e.points)g.lineTo(a,b-f.slide);g.stroke();}
+      else{g.beginPath();g.arc(e.x,e.y-f.slide,B_D*(.6+2*p),0,Math.PI*2);g.stroke();}
+      g.globalAlpha=1;
+    }
+    g.fillStyle=ready?sp.color:'rgba(255,255,255,.78)';g.strokeStyle=sp.color;g.lineWidth=5;
+    g.beginPath();g.roundRect(x-72,y-36,144,70,12);g.fill();g.stroke();
+    g.fillStyle=ready?'#fff':'#3b3229';g.textAlign='center';g.textBaseline='middle';g.font='bold 28px HojaTitle,sans-serif';
+    const status=k.armed?'장전!':k.left>0?Math.ceil(k.left)+'초'+(k.uses?' · '+k.uses+'회':''):ready?'필살기!':'기세 '+k.gauge+'%';
+    g.fillText(status,x,y,135);
+    g.fillStyle='rgba(59,50,41,.22)';g.fillRect(x-70,y+42,140,10);g.fillStyle=sp.color;g.fillRect(x-70,y+42,140*k.gauge/100,10);
+    if(k.cut>0){
+      const im=$('bPortrait'+f.i);g.globalAlpha=Math.min(1,k.cut*8);
+      if(im&&im.complete&&im.naturalWidth)g.drawImage(im,x-67,y-33,46,46);
+      g.fillStyle=sp.color;g.fillRect(x-73,y-43,146,18);
+      g.fillStyle='#fff';g.font='bold 18px HojaTitle,sans-serif';g.fillText(sp.name,x,y-34,142);g.globalAlpha=1;
+    }g.restore();
+  }
   function bDrawField(f,now,dt){
     const g=bCtx[f.i],cv=bCanvases[f.i],k=cv.width/B_W;
     const sh=f.shake>.01&&!reducedMotion?(Math.random()-.5)*f.shake*16:0;
@@ -11016,7 +11125,7 @@ var qrcode = function() {
     // Aim guide and landing spot
     if(!f.lost&&BB.phase!=='over'&&!f.shot&&(f.pid!==null||BB.phase==='countdown'||!bIsAI(f.i))&&!bIsAI(f.i)){
       if(f.traceAng!==f.angle||!f.trace){f.trace=bTrace(f,f.angle);f.traceAng=f.angle;}
-      const t=f.trace,alpha=f.pid!==null?1:.4;
+      const t=f.trace,precise=f.skill?.kind==='time'&&f.skill.left>0,alpha=f.pid!==null||precise?1:.4;
       g.save();g.globalAlpha=alpha;g.fillStyle=f.i===0?'#0f4b45':'#a84e36';
       let carry=(now/28)%44;
       for(let n=1;n<t.pts.length;n++){
@@ -11024,20 +11133,20 @@ var qrcode = function() {
         let d=carry;while(d<L){const q=d/L;g.beginPath();g.arc(ax+(bx-ax)*q,ay+(by-ay)*q,7,0,Math.PI*2);g.fill();d+=44;}
         carry=d-L;
       }
-      if(t.cell&&f.pid!==null){
+      if(t.cell&&(f.pid!==null||precise)){
         const x=bX(f,t.cell[0],t.cell[1]),y=bY(t.cell[0]);
         g.lineWidth=6;g.strokeStyle=f.cur<=5?B_TINT[f.cur-1]:'#ffd25a';g.setLineDash([12,9]);g.beginPath();g.arc(x,y,B_R-4,0,Math.PI*2);g.stroke();
       }
       g.restore();
     }
-    if(f.shot)bDrawBall(g,f.shot.v,f.shot.x,f.shot.y,1,1,danger);
+    if(f.shot){bDrawBall(g,f.shot.v,f.shot.x,f.shot.y,1,1,danger);if(f.shot.skill)bSkillMark(g,f,f.shot.x,f.shot.y);}
     // Launcher
     g.save();g.translate(B_W/2,B_LY);
     const base=g.createRadialGradient(0,0,10,0,0,B_D*.95);base.addColorStop(0,f.i===0?'#2f9c8c':'#e0694f');base.addColorStop(1,f.i===0?'#14574f':'#94402d');
     g.fillStyle=base;g.beginPath();g.arc(0,0,B_D*.82,0,Math.PI*2);g.fill();g.lineWidth=6;g.strokeStyle='rgba(255,255,255,.7)';g.stroke();
     g.rotate(f.angle);g.fillStyle='#f3e5c0';g.strokeStyle='#4b3e35';g.lineWidth=5;g.beginPath();g.moveTo(-20,-B_D*.72);g.lineTo(0,-B_D*1.08);g.lineTo(20,-B_D*.72);g.closePath();g.fill();g.stroke();
     g.restore();
-    if(!f.shot&&!f.lost)bDrawBall(g,f.cur,B_W/2,B_LY,1,1,danger);
+    if(!f.shot&&!f.lost){bDrawBall(g,f.cur,B_W/2,B_LY,1,1,danger);if(f.skill?.armed&&f.cur!==B_BOMB)bSkillMark(g,f,B_W/2,B_LY);}
     // Next bubble: also the swap button
     const nx=B_W/2+B_D*2.1,ny=B_LY+B_D*.08;
     g.fillStyle='rgba(255,255,255,.72)';g.beginPath();g.arc(nx,ny,B_D*.66,0,Math.PI*2);g.fill();g.lineWidth=4;g.strokeStyle='#4b3e35';g.stroke();
@@ -11046,8 +11155,9 @@ var qrcode = function() {
     if(!bIsAI(f.i)){
       g.font='22px "HojaBody",sans-serif';g.fillStyle='#3b3229';g.textAlign='center';g.textBaseline='middle';
       g.fillText('눌러서 바꾸기',nx,ny+B_D*.82);
-      g.fillText('끌어서 조준, 떼면 발사',B_W/2-B_D*2.1,B_LY+B_D*.08);
+      // The skill or second reserve occupies the existing left control zone.
     }
+    bDrawSkill(g,f,now,danger);
     if(f.pending>0){
       g.fillStyle='#c0392b';g.font='30px "HojaTitle",sans-serif';g.textAlign='center';
       g.fillText('▼'.repeat(Math.min(6,f.pending)),B_W/2,deadY+34);
@@ -14317,6 +14427,8 @@ return {enter,scene,key,openMenu,home,get on(){return on;},debug:{G,step,render,
     const left=BB.fields[0],right=aiLevel?BB.fields[0]:BB.fields[1];
     if(code==='KeyW'){bFire(left);return true;}
     if(code==='ArrowUp'){bFire(right);return true;}
+    if(code==='KeyQ'){if(bIsPocket(left))bSwap(left,'keep');else bSkillActivate(left);return true;}
+    if(code==='Slash'){if(bIsPocket(right))bSwap(right,'keep');else bSkillActivate(right);return true;}
     if(code==='KeyS'){bSwap(left);return true;}
     if(code==='ArrowDown'){bSwap(right);return true;}
     if(['KeyA','KeyD','ArrowLeft','ArrowRight'].includes(code)){
