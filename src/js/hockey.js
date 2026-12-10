@@ -36,7 +36,7 @@
     }
   }
   let gauge=[0,0],specialCut={time:0,attacker:-1,aim:null};
-  const CUT_TIME=1.5,CANNON_SPEED=1750,CANNON_PERFECT=13,TIMED_SPECIAL_DURATION=8;
+  const CUT_TIME=1.5,CANNON_SPEED=1750,CANNON_PERFECT=14,TIMED_SPECIAL_DURATION=8;
   const shot={cannon:null,curve:null,zig:null};
   let ghosts=[],shields=[0,0],slowField={side:-1,time:0},conquer={side:-1,time:0},midX=W/2;
   // 광개토대왕's landing: the half-circle in front of the other side's goal becomes his ground,

@@ -1,7 +1,7 @@
 name: Hoja cannon perfect defense regression
 on:
   push:
-    branches: [fix/hoja-cannon-soft-nerf-20261208]
+    branches: [fix/hoja-cannon-soft-nerf-20261210]
     paths: ['src/js/hockey.js', 'tests/hockey-hoja-cannon.test.js', '.github/workflows/hockey-hoja-cannon.yml']
 permissions:
   contents: write
@@ -26,4 +26,4 @@ jobs:
           git config user.name "hoja-build"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "build(hockey): regenerate page for Hoja cannon"
-          git push origin HEAD:refs/heads/fix/hoja-cannon-soft-nerf-20261208
+          git push origin HEAD:refs/heads/fix/hoja-cannon-soft-nerf-20261210
