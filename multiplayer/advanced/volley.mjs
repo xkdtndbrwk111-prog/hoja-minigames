@@ -11,7 +11,8 @@ const VB_STAGES=[
 export {VB_STAGES};
 export function createVolley(stageId='std',seed=1){
  const stage=VB_STAGES.find(s=>s.id===stageId);if(!stage)throw Error('stage');
- const aiLevel=0,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),noop=()=>{},sfx=noop,cheer=noop,vbFloat=noop,vbSpark=noop,roundBegin=noop,sxPlay=noop,sxCue=noop,vbAi=noop;
+ let eventId=0;const events=[];const emit=(name,gain=1,rate=1)=>{events.push({id:++eventId,name,gain,rate});if(events.length>32)events.shift();};
+ const aiLevel=0,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),noop=()=>{},sfx=emit,cheer=noop,vbFloat=noop,vbSpark=noop,roundBegin=noop,sxPlay=noop,sxCue=noop,vbAi=noop;
  const SIDE_GLOW=['#7ff0da','#ffb59c'],SIDE_COLOR=SIDE_GLOW,SPECIALS={HOJA:{name:'호자'},NAHANSANG:{name:'나한상'}},choices=['HOJA','NAHANSANG'],vbCutEl={hidden:true};
  const VB_PR=84,VB_SPEED=640,VB_JUMP=1180,VB_PG=2350,VB={phase:'idle',stage,W:1920,H:1080,GY:760,players:[],scores:[0,0],gauge:[0,0],cut:null,server:rng(seed)()<.5?0:1,timer:0,freeze:0,shake:0,trail:[],touches:0,rallies:[],cShown:0,winner:-1};
  const vbNetX=()=>VB.W/2;
@@ -158,5 +159,5 @@ export function createVolley(stageId='std',seed=1){
   
  VB.players=[vbPlayer(0),vbPlayer(1)];vbServe(2.4);VB.phase='countdown';
  return {get finished(){return VB.winner>=0;},input(side,{left=false,right=false,jump=false}){if(![0,1].includes(side))throw Error('side');const p=VB.players[side];p.left=left===true;p.right=right===true;if(jump===true)vbJumpPress(p);},
- step(){vbStep(1/120);},snapshot(){return structuredClone({phase:VB.phase,stage:VB.stage.id,W:VB.W,H:VB.H,GY:VB.GY,players:VB.players,ball:VB.ball,scores:VB.scores,gauge:VB.gauge,cut:VB.cut,timer:VB.timer,freeze:VB.freeze,server:VB.server,winner:VB.winner,touches:VB.touches});}};
+ step(){vbStep(1/120);},snapshot(){return structuredClone({phase:VB.phase,stage:VB.stage.id,W:VB.W,H:VB.H,GY:VB.GY,players:VB.players,ball:VB.ball,scores:VB.scores,gauge:VB.gauge,cut:VB.cut,timer:VB.timer,freeze:VB.freeze,server:VB.server,winner:VB.winner,touches:VB.touches,events});}};
 }

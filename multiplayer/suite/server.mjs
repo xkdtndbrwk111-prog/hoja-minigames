@@ -1,10 +1,11 @@
+import {serveAsset} from '../advanced/assets-server.mjs';
 import http from 'node:http';import {randomBytes,timingSafeEqual} from 'node:crypto';import {readFile} from 'node:fs/promises';import {fileURLToPath} from 'node:url';import {SuiteRoom,CATALOG} from './room.mjs';
 const room=new SuiteRoom({game:process.env.HOJA_GAME||'gomoku',stage:process.env.HOJA_STAGE||'std',capacity:Number(process.env.HOJA_CAPACITY||30)}),admin=randomBytes(24).toString('hex');
-const statics=new Map([['/','./index.html'],['/player.mjs','./player.mjs'],['/style.css','./style.css']]);
+const statics=new Map([['/art-client.mjs','../advanced/art-client.mjs'],['/','./index.html'],['/player.mjs','./player.mjs'],['/style.css','./style.css']]);
 const reply=(r,n,x)=>{r.writeHead(n,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});r.end(JSON.stringify(x));};
 const same=(a,b)=>a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const server=http.createServer(async(req,res)=>{try{
- const path=new URL(req.url,'http://localhost').pathname;
+ const path=new URL(req.url,'http://localhost').pathname;if(req.method==='GET'&&await serveAsset(path,res))return;
  if(req.method==='GET'&&statics.has(path)){const f=statics.get(path),body=await readFile(fileURLToPath(new URL(f,import.meta.url)));res.writeHead(200,{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",'X-Content-Type-Options':'nosniff'});return res.end(body);}
  if(req.method==='GET'&&path==='/api/catalog')return reply(res,200,{roomId:room.roomId,game:room.game,stage:room.stage,catalog:CATALOG});
  if(req.method!=='POST'||!['/api/join','/api/ready','/api/view','/api/move','/api/start'].includes(path))return reply(res,404,{error:'not found'});
