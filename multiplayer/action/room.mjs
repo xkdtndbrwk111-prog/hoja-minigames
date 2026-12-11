@@ -1,3 +1,4 @@
+import {scoreHud} from '../platform/score-hud.mjs';
 import {randomBytes,randomInt} from 'node:crypto';import {ACTION_GAMES,HZ} from './physics.mjs';
 export class ActionRoom {
  constructor({game='mole',capacity=30,clock=Date.now,seed=randomInt(2**32)}={}){
@@ -20,5 +21,5 @@ export class ActionRoom {
   if(this.game==='bricks'&&s.done&&s.tick!==this.duration*HZ&&!s.clear)throw Error('invalid clear');
   Object.assign(p,{seq:s.seq,tick:s.tick,score:s.score,clear:s.clear,seen:t});if(s.done)p.terminal='complete';this.settle(t);
  }
- view(key){const p=this.get(key),now=this.clock();this.settle(now);const a=[...this.players.values()];return {game:this.game,id:p.id,seed:this.seed,startAt:this.startAt,duration:this.duration,now,total:a.length,ready:a.filter(x=>x.ready).length,selfReady:p.ready,selfTerminal:p.terminal,leaders:a.map(x=>({id:x.id,score:x.score,done:x.terminal==='complete',stale:this.startAt!==null&&now>this.startAt+3000&&(x.seen===null||now-x.seen>3000)})).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id)).slice(0,10),final:structuredClone(this.final)};}
+ view(key){const p=this.get(key),now=this.clock();this.settle(now);const a=[...this.players.values()];return {game:this.game,id:p.id,seed:this.seed,startAt:this.startAt,duration:this.duration,now,total:a.length,ready:a.filter(x=>x.ready).length,selfReady:p.ready,selfTerminal:p.terminal,leaders:a.map(x=>({id:x.id,score:x.score,done:x.terminal==='complete',stale:this.startAt!==null&&now>this.startAt+3000&&(x.seen===null||now-x.seen>3000)})).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id)).slice(0,10),scoreHud:this.startAt!==null&&now>=this.startAt?scoreHud(this.final?this.final.rows:a.map(x=>({id:x.id,score:x.score,done:!!x.terminal,stale:!x.terminal&&now>this.startAt+3000&&(x.seen===null||now-x.seen>3000)})),p.id,{final:!!this.final}):null,final:structuredClone(this.final)};}
 }

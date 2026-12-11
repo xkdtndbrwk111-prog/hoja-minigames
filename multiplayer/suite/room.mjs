@@ -1,3 +1,4 @@
+import {scoreHud} from '../platform/score-hud.mjs';
 import {randomBytes,randomInt} from 'node:crypto';import {BOARD_GAMES,BoardMatch} from './board-rules.mjs';import {RACE_GAMES,RaceMatch} from './race-rules.mjs';import {SHARED_GAMES,SharedMatch} from './shared-rules.mjs';
 export const CATALOG=Object.freeze(Object.fromEntries([...Object.entries(BOARD_GAMES).map(([id,g])=>[id,{name:g.name,type:'board',stages:g.stages.map(({id,name})=>({id,name}))}]),...Object.entries(RACE_GAMES).map(([id,g])=>[id,{name:g.name,type:'race',stages:g.stages.map(({id,name})=>({id,name}))}]),...Object.entries(SHARED_GAMES).map(([id,g])=>[id,{name:g.name,type:'shared',stages:g.stages.map(({id,name})=>({id,name}))}])]));
 const token=()=>randomBytes(24).toString('hex');
@@ -14,7 +15,8 @@ export class SuiteRoom{
  tick(now){if(!this.match||now<this.startAt)return;if(this.type==='race')this.match.settle(now);else if(this.type==='shared')this.match.tick(now);else{this.match.tick(now);if(!this.match.result&&now>=this.endAt){this.match.finish(0,'test-time-limit');this.match.revision++;}}}
  view(key){const p=this.get(key),now=this.clock();this.tick(now);const ready=[...this.players.values()].filter(x=>x.ready).length;
   const state=this.match&&now>=this.startAt?(this.type==='race'?this.match.view(p.seat,now):this.match.view(now)):null;
-  return {roomId:this.roomId,game:this.game,stage:this.stage,type:this.type,seat:p.seat,now,startAt:this.startAt,ready,total:this.players.size,capacity:this.capacity,selfReady:p.ready,seq:p.seq,state};
+  const scores=this.type==='race'&&state?(this.match.result?this.match.result.rows:[...this.match.players.values()].map(q=>({id:q.id,score:q.score,done:q.done}))):null;
+  return {roomId:this.roomId,game:this.game,stage:this.stage,type:this.type,seat:p.seat,now,startAt:this.startAt,ready,total:this.players.size,capacity:this.capacity,selfReady:p.ready,seq:p.seq,state,scoreHud:scores?scoreHud(scores,p.seat,{final:!!this.match.result}):null};
  }
  move(key,cmd){
   const p=this.get(key),now=this.clock();this.tick(now);

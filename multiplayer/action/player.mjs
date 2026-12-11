@@ -1,6 +1,8 @@
+import {mountScoreHud} from './score-hud-client.mjs';
 import {drawPic,face,unlock,sound,preload,playMood,stopMusic} from './art-client.mjs';
 import {ACTION_GAMES,W,H,HZ,createAction,stepAction,actionSnapshot} from './action/physics.mjs';
 const $=id=>document.getElementById(id),c=$('field'),g=c.getContext('2d');
+const updateScoreHud=mountScoreHud(document.querySelector('header'));
 preload(['HOJA','NAHANSANG']);let prevScore=0,prevDone=false;
 let key=null,id=null,w=null,view=null,seq=0,busy=false,offset=0,readyIntent=false,abandoned=false,connected=false,timer=null,actions=[],held=new Set(),pointer=null,last=null;
 let viewport={scale:1,left:0,top:0,w:W,h:H};
@@ -10,7 +12,7 @@ $('join').onclick=async()=>{unlock();if(busy||key)return;busy=true;$('join').dis
 $('ready').onclick=()=>{readyIntent=true;$('ready').disabled=true;c.focus();network();};
 async function network(){if(!key||busy)return;busy=true;try{if(readyIntent){view=await api('ready');readyIntent=false;}
  const state=w&&!abandoned&&!view?.selfTerminal&&Date.now()+offset>=view?.startAt?{...actionSnapshot(w),seq:seq++}:null;
- view=await api('sync',{state,abandon:abandoned});connected=true;$('title').textContent=ACTION_GAMES[view.game].name+' · 멀티 시험';
+ view=await api('sync',{state,abandon:abandoned});updateScoreHud(view.scoreHud);connected=true;$('title').textContent=ACTION_GAMES[view.game].name+' · 멀티 시험';
  if(view.startAt!==null&&!w){w=createAction(view.game,view.seed);playMood('action');}if(view.final){clearInterval(timer);timer=null;}
  }catch{connected=false;}finally{busy=false;}}
 function pos(e){const r=c.getBoundingClientRect();return {x:clamp((e.clientX-r.left-viewport.left)/(viewport.w*viewport.scale),0,1),y:clamp((e.clientY-r.top-viewport.top)/(viewport.h*viewport.scale),0,1)};}

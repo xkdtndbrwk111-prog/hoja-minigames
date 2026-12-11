@@ -1,5 +1,7 @@
+import {mountScoreHud} from './score-hud-client.mjs';
 import {unlock,playMood,stopMusic,sound} from './art-client.mjs';
 const $=id=>document.getElementById(id),field=$('field'),hud=$('hud'),status=$('status');
+const updateScoreHud=mountScoreHud(document.querySelector('header'));
 let musicStarted=false,musicEnded=false;
 let catalog,key=null,view=null,busy=false,pending=null,offset=0,renderKey='',germFrom=null,lastCanvas=null,clockFrame=0,readyIntent=false,stablePaint=null;
 const el=(tag,txt='',cls='')=>{const e=document.createElement(tag);e.textContent=txt;e.className=cls;return e;};
@@ -32,7 +34,7 @@ function race(s){const disabled=s.done||s.locked||s.result;field.append(el('stro
  else if(s.game==='stairs'){field.append(el('div',s.path.map(x=>x===1?'→':'←').join(' '),'question'));choices([['직진','forward'],['방향 전환','turn']],disabled||s.stunned);}
  else if(s.game==='archery'){const c=canvas('target',500,500);lastCanvas={c,s};c.onclick=()=>{if(!disabled)move('shoot');};choices([['발사','shoot']],disabled);field.append(el('p','남은 화살 '+s.left));}
  else if(s.game==='stack'){const c=canvas('stack',500,400);lastCanvas={c,s};c.onclick=()=>{if(!disabled)move('drop');};choices([['블록 놓기','drop']],disabled);}
- field.append(el('p',s.leaders.map(x=>x.id+'번 '+x.score).join(' · '),'rank'));
+ // score comparison lives in the common HUD
 }
 function updatePaint(c,s){const g=c.getContext('2d');s.cells.forEach((v,i)=>{g.fillStyle=v===1?'#338b7e':v===2?'#d96a51':'#ede1c5';g.fillRect(i%24*30,Math.floor(i/24)*30,29,29);});}
 function shared(s){const disabled=!!s.result||s.paused;if(s.game==='paint'){const c=canvas('paint',720,360);stablePaint=c;updatePaint(c,s);let active=null,last=-1;const paint=e=>{if(!view?.state||view.state.result)return;const r=c.getBoundingClientRect(),x=Math.max(0,Math.min(23,Math.floor((e.clientX-r.left)/r.width*24))),y=Math.max(0,Math.min(11,Math.floor((e.clientY-r.top)/r.height*12))),v=y*24+x;if(v!==last&&!pending){last=v;move(v);}};c.onpointerdown=e=>{if(!disabled&&active===null){active=e.pointerId;last=-1;try{c.setPointerCapture(e.pointerId);}catch{}paint(e);}};c.onpointermove=e=>{if(active===e.pointerId)paint(e);};c.onpointerup=c.onpointercancel=e=>{if(active===e.pointerId)active=null;};}
@@ -41,7 +43,7 @@ function shared(s){const disabled=!!s.result||s.paused;if(s.game==='paint'){cons
  else if(s.game==='tron'){const c=canvas('tron',640,340),g=c.getContext('2d');g.fillStyle='#eee1c6';g.fillRect(0,0,640,340);s.grid.forEach((v,i)=>{if(v){g.fillStyle=v===1?'#338b7e':'#d96a51';g.fillRect(i%64*10,Math.floor(i/64)*10,10,10);}});choices([['↺ 왼쪽',-1],['↻ 오른쪽',1]],disabled);}
 }
 function render(){
- if(!view)return;$('join').disabled=true;$('ready').disabled=readyIntent||view.selfReady||view.startAt!==null;
+ if(!view)return;updateScoreHud(view.scoreHud);$('join').disabled=true;$('ready').disabled=readyIntent||view.selfReady||view.startAt!==null;
  const s=view.state;if(view.startAt!==null&&!musicStarted){musicStarted=true;playMood(view.type==='board'?'calm':'action');}if((s?.result||s?.done)&&!musicEnded){musicEnded=true;stopMusic();sound('goal');}hud.textContent=view.seat+'번 · '+(s?(s.score!==undefined?s.score+'점':(s.scores||[]).join(' : ')):'준비 '+view.ready+'/'+view.total);
  if(!s){const text=view.startAt===null?'준비 '+view.ready+'/'+view.total:Math.max(0,Math.ceil((view.startAt-Date.now()-offset)/1000))+'초 후 시작';status.textContent=text;if(renderKey!==text){field.replaceChildren(el('h2',text));renderKey=text;}return;}
  status.textContent=s.result?'최종 결과':s.done?'내 경기 종료 · 친구를 기다려요':'경기 진행 중';
