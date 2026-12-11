@@ -14,7 +14,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(path==='/api/join')return respond(res,200,room.join());
  if(path==='/api/start'){if(key!==admin)return respond(res,403,{error:'forbidden'});room.start();return respond(res,200,{startAt:room.startAt});}
  if(path==='/api/ready'){room.ready(key);return respond(res,200,{});}
- if(body.state)room.update(key,body.state);return respond(res,200,room.view(key,true));
+ if(body.abandon===true)room.abandon(key);else if(body.state)room.update(key,body.state);return respond(res,200,room.view(key,true));
  }catch(e){respond(res,400,{error:String(e.message).slice(0,100)});}});
 const host=process.env.HOJA_HOST||'127.0.0.1',port=Number(process.env.PORT||8787);
 server.listen(port,host,()=>{console.log('TEST ONLY http://'+host+':'+port);console.log('Start after all ready: curl -X POST -H "Content-Type: application/json" -H "Authorization: Bearer '+admin+'" -d "{}" http://127.0.0.1:'+port+'/api/start');});
