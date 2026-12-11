@@ -15,8 +15,9 @@ export class Room{
   if(p.dead||s.tick<p.tick||s.score<p.score)throw Error('regression');
   Object.assign(p,{seq:s.seq,tick:s.tick,y:s.y,vy:s.vy,score:s.score,dead:s.dead,seen:now});
  }
- view(key){const self=this.get(key),now=this.clock();const rows=[...this.players.values()].map(({id,tick,y,vy,score,dead,seen,ready})=>({id,tick,y,vy,score,dead,ready,stale:seen===null?this.startAt!==null&&now>this.startAt+3000:now-seen>3000}));
+ view(key,compact=false){const self=this.get(key),now=this.clock();const rows=[...this.players.values()].map(({id,tick,y,vy,score,dead,seen,ready})=>({id,tick,y,vy,score,dead,ready,stale:seen===null?this.startAt!==null&&now>this.startAt+3000:now-seen>3000}));
   const rank=[...rows].sort((a,b)=>b.score-a.score||b.tick-a.tick||a.id.localeCompare(b.id));
-  return {now,startAt:this.startAt,seed:this.seed,duration:this.duration,self:self.id,total:rows.length,ready:rows.filter(p=>p.ready).length,alive:rows.filter(p=>!p.dead&&!p.stale).length,unknown:rows.filter(p=>!p.dead&&p.stale).length,rank:rank.findIndex(p=>p.id===self.id)+1,rows};
+  const displayRows=compact?rows.filter(p=>p.id!==self.id&&!p.dead&&!p.stale&&Math.abs(p.tick-self.tick)<=120).sort((a,b)=>Math.abs(a.y-self.y)-Math.abs(b.y-self.y)||a.id.localeCompare(b.id)).slice(0,15).map(({id,tick,y,vy})=>({id,tick,y,vy})):rows;
+  return {now,startAt:this.startAt,seed:this.seed,duration:this.duration,self:self.id,total:rows.length,ready:rows.filter(p=>p.ready).length,alive:rows.filter(p=>!p.dead&&!p.stale).length,unknown:rows.filter(p=>!p.dead&&p.stale).length,rank:rank.findIndex(p=>p.id===self.id)+1,rows:displayRows};
  }
 }

@@ -1,7 +1,7 @@
 import http from 'node:http';import {readFile} from 'node:fs/promises';import {resolve,dirname} from 'node:path';import {fileURLToPath} from 'node:url';import {randomBytes} from 'node:crypto';import {Room} from './room.mjs';
 const root=dirname(fileURLToPath(import.meta.url)),room=new Room({capacity:Number(process.env.HOJA_CAPACITY||30)}),admin=randomBytes(24).toString('hex');
 const assets=['images/party-page1/sky.webp','images/party-page1/ground.webp','images/party-page1/rockDown.webp','images/party-page1/rockUp.webp','images/core/portraits/hoja_02_surprised.webp'];
-const allowed=new Map([['/','index.html'],['/client.mjs','client.mjs'],['/physics.mjs','physics.mjs'],...assets.map(p=>['/assets/'+p,'../src/assets/'+p])]);
+const allowed=new Map([['/','index.html'],['/client.mjs','client.mjs'],['/physics.mjs','physics.mjs'],['/ghost-buffer.mjs','ghost-buffer.mjs'],...assets.map(p=>['/assets/'+p,'../src/assets/'+p])]);
 const respond=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));};
 const server=http.createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname;
@@ -14,7 +14,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(path==='/api/join')return respond(res,200,room.join());
  if(path==='/api/start'){if(key!==admin)return respond(res,403,{error:'forbidden'});room.start();return respond(res,200,{startAt:room.startAt});}
  if(path==='/api/ready'){room.ready(key);return respond(res,200,{});}
- if(body.state)room.update(key,body.state);return respond(res,200,room.view(key));
+ if(body.state)room.update(key,body.state);return respond(res,200,room.view(key,true));
  }catch(e){respond(res,400,{error:String(e.message).slice(0,100)});}});
 const host=process.env.HOJA_HOST||'127.0.0.1',port=Number(process.env.PORT||8787);
 server.listen(port,host,()=>{console.log('TEST ONLY http://'+host+':'+port);console.log('Start after all ready: curl -X POST -H "Content-Type: application/json" -H "Authorization: Bearer '+admin+'" -d "{}" http://127.0.0.1:'+port+'/api/start');});

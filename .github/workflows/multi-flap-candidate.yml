@@ -16,3 +16,4 @@ jobs:
       - run: node --test multiplayer/*.test.mjs
       - run: node --check multiplayer/client.mjs && node --check multiplayer/server.mjs
       - run: node multiplayer/camera-browser.mjs
+      - run: node multiplayer/load-loopback.mjs
