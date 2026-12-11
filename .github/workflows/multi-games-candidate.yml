@@ -17,3 +17,4 @@ jobs:
       - run: node multiplayer/suite/browser-smoke.mjs
       - run: node multiplayer/camera-browser.mjs
       - run: node multiplayer/load-loopback.mjs
+      - run: node --check multiplayer/action/server.mjs && node --check multiplayer/action/player.mjs
