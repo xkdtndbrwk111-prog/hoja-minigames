@@ -1,10 +1,12 @@
+import {spectatorService} from './platform/spectator-service.mjs';import {localObservation} from './platform/observation.mjs';
 import http from 'node:http';import {readFile} from 'node:fs/promises';import {resolve,dirname} from 'node:path';import {fileURLToPath} from 'node:url';import {randomBytes} from 'node:crypto';import {Room} from './room.mjs';
 const root=dirname(fileURLToPath(import.meta.url)),room=new Room({capacity:Number(process.env.HOJA_CAPACITY||30)}),admin=randomBytes(24).toString('hex');
 const assets=['images/party-page1/sky.webp','images/party-page1/ground.webp','images/party-page1/rockDown.webp','images/party-page1/rockUp.webp','images/core/portraits/hoja_02_surprised.webp'];
 const allowed=new Map([['/','index.html'],['/client.mjs','client.mjs'],['/physics.mjs','physics.mjs'],['/ghost-buffer.mjs','ghost-buffer.mjs'],...assets.map(p=>['/assets/'+p,'../src/assets/'+p])]);
 const respond=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));};
+const spectator=spectatorService({admin,observe:()=>[localObservation(room)]});
 const server=http.createServer(async(req,res)=>{try{
- const path=new URL(req.url,'http://localhost').pathname;
+ const path=new URL(req.url,'http://localhost').pathname;if(await spectator.handle(req,res,path))return;
  if(req.method==='GET'&&allowed.has(path)){const f=allowed.get(path),data=await readFile(resolve(root,f));res.writeHead(200,{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.mjs')?'text/javascript; charset=utf-8':'image/webp','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"});return res.end(data);}
  if(req.method!=='POST'||!['/api/join','/api/ready','/api/sync','/api/start'].includes(path))return respond(res,404,{error:'not found'});
  if(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host)return respond(res,403,{error:'origin'});
