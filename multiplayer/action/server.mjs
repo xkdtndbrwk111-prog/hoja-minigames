@@ -2,7 +2,7 @@ import {spectatorService} from '../platform/spectator-service.mjs';import {local
 import {serveAsset} from '../advanced/assets-server.mjs';
 import http from 'node:http';import {randomBytes} from 'node:crypto';import {readFile} from 'node:fs/promises';import {ActionRoom} from './room.mjs';
 const room=new ActionRoom({game:process.env.HOJA_GAME||'mole',capacity:Number(process.env.HOJA_CAPACITY||30)}),admin=randomBytes(24).toString('hex');
-const staticPaths=new Map([['/score-hud-client.mjs','../platform/score-hud-client.mjs'],['/score-hud.css','../platform/score-hud.css'],['/art-client.mjs','../advanced/art-client.mjs'],['/','./index.html'],['/player.mjs','./player.mjs'],['/action/physics.mjs','./physics.mjs'],['/action/jump-original.mjs','./jump-original.mjs'],['/physics.mjs','../physics.mjs']]);
+const staticPaths=new Map([['/hud-renderer.mjs','../platform/hud-renderer.mjs'],['/hud-model.mjs','../platform/hud-model.mjs'],['/hud.css','../platform/hud.css'],['/score-hud-client.mjs','../platform/score-hud-client.mjs'],['/score-hud.css','../platform/score-hud.css'],['/art-client.mjs','../advanced/art-client.mjs'],['/','./index.html'],['/player.mjs','./player.mjs'],['/action/physics.mjs','./physics.mjs'],['/action/jump-original.mjs','./jump-original.mjs'],['/physics.mjs','../physics.mjs']]);
 const json=(r,n,x)=>{r.writeHead(n,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});r.end(JSON.stringify(x));};
 const spectator=spectatorService({admin,observe:()=>[localObservation(room)]});
 const server=http.createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname;if(await spectator.handle(req,res,path))return;if(req.method==='GET'&&await serveAsset(path,res))return;

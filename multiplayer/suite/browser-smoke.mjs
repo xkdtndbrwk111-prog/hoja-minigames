@@ -27,7 +27,7 @@ async function game(game,stage,port,check){
 try{
  await until(async()=> (await wd('/status')).ready);await browser();await browser();
  await game('gomoku','std',17901,async({a,b,req,key,base})=>{
-  await exec(a,'document.querySelector(".grid button").click()');
+  await until(async()=>await exec(a,'return document.querySelector(".hoja-hud-duel:not([hidden])")?.textContent.includes("0")'));await exec(a,'document.querySelector(".grid button").click()');
   await until(async()=> (await req('view',await key(a))).state.board[0]===1);
   await until(async()=> await exec(b,'return document.querySelectorAll(".grid .p1").length===1'));
   await exec(b,'document.querySelectorAll(".grid button")[1].focus();document.querySelectorAll(".grid button")[1].click()');
@@ -36,7 +36,7 @@ try{
  });
  await game('calc','add',17902,async({a,b,req,key})=>{
   const k=await key(a),v=await req('view',k),[x,y]=v.state.question.text.split(' + ').map(Number),answer=String(x+y);
-  await exec(a,'[...document.querySelectorAll(".choices button")].find(b=>b.textContent==='+JSON.stringify(answer)+').click()');await until(async()=> (await req('view',k)).state.score===1);assert.equal((await req('view',await key(b))).state.score,0);
+  await exec(a,'[...document.querySelectorAll(".choices button")].find(b=>b.textContent==='+JSON.stringify(answer)+').click()');await until(async()=> (await req('view',k)).state.score===1);assert.equal((await req('view',await key(b))).state.score,0);await until(async()=>await exec(a,'return document.querySelector(".hoja-hud-score:not([hidden]) .own strong")?.textContent==="1점"'));
  });
  await game('paint','s20',17903,async({a,b,req,key})=>{
   const k=await key(a),other=await key(b);await exec(a,'const c=document.querySelector("canvas");const r=c.getBoundingClientRect();c.dispatchEvent(new PointerEvent("pointerdown",{pointerId:1,clientX:r.left+r.width*.5,clientY:r.top+r.height*.5,bubbles:true}));');
