@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {camera,W,H,world,step,snapshot} from './physics.mjs';
+const sizes=[[1920,1080],[1024,768],[2400,1080],[390,844],[768,1024],[320,180]];
+test('all aspect ratios keep horizontal anchor centered, entire world height and minimum view',()=>{for(const [w,h] of sizes){const c=camera(w,h);assert.ok(Math.abs((W*.24-c.left)*c.scale-w/2)<1e-8);assert.ok(Math.abs((H/2-c.top)*c.scale-h/2)<1e-8);assert.ok(c.width>=720-1e-8);assert.ok(c.height>=H-1e-8);assert.ok(Math.abs(c.width*c.scale-w)<1e-8);assert.ok(Math.abs(c.height*c.scale-h)<1e-8);}});
+test('camera does not change the world or trajectory, even when rotated',()=>{const a=world(91),b=world(91);for(let n=0;n<7200;n++){camera(...sizes[n%sizes.length]);const flap=a.y>.58&&a.vy>0;step(a,flap);step(b,flap);assert.deepEqual(snapshot(a),snapshot(b));assert.deepEqual(a.pipes,b.pipes);if(a.dead)break;}assert.throws(()=>camera(0,100));});

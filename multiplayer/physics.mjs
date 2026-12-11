@@ -21,3 +21,12 @@ export function step(w,flap=false){
 export function inputKey(e){return !e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&['Space','KeyW','ArrowUp'].includes(e.code);}
 export function snapshot(w){return {tick:w.tick,y:Math.max(0,Math.min(1,w.y)),vy:w.vy,score:w.score,dead:w.dead};}
 export function ghosts(rows,self,limit=15){return rows.filter(p=>p.id!==self.id&&!p.dead&&Math.abs(p.tick-self.tick)<=120).sort((a,b)=>Math.abs(a.y-self.y)-Math.abs(b.y-self.y)||a.id.localeCompare(b.id)).slice(0,limit);}
+
+// Render-only camera. Preserve the full gameplay height and a minimum 4:3 view.
+// Narrow portrait screens use extra vertical space outside the lethal world.
+export function camera(width,height){
+ if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)throw Error('invalid viewport');
+ const scale=Math.min(height/H,width/(H*4/3));
+ const visibleW=width/scale,visibleH=height/scale;
+ return {scale,left:W*.24-visibleW/2,top:H/2-visibleH/2,width:visibleW,height:visibleH};
+}
