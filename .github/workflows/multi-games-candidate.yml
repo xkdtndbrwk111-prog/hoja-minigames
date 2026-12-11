@@ -13,3 +13,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test multiplayer/*.test.mjs multiplayer/suite/*.test.mjs
+      - run: node --check multiplayer/suite/player.mjs && node --check multiplayer/suite/server.mjs && node --check multiplayer/client.mjs && node --check multiplayer/server.mjs
+      - run: node multiplayer/suite/browser-smoke.mjs
+      - run: node multiplayer/camera-browser.mjs
+      - run: node multiplayer/load-loopback.mjs
