@@ -1,9 +1,5 @@
   /* ---------- Audio: everything embedded, decoded once, played through Web Audio for low latency. ---------- */
-  const SFX_FILES={
-    coin:['coin0','coin1'],wood:['wood0','wood1'],flip:['flip0','flip1','flip2'],hit:['hit0','hit1','hit2'],tap:['tap0','tap1'],smash:['smash0','smash1'],rail:['rail0'],soft:['soft'],
-    goal:['bell'],menu:['click'],glass:['glass'],charge:['force0'],shield:['force1'],shot:['laserL'],
-    item:['retro'],zap:['laserS'],boom:['crunch'],low:['low']
-  };
+  // SFX_FILES from shared/audio-config.mjs
   let soundMode=preference('soundmode','all'),ac=null,sfxBus=null,bgmBus=null,buffers={},decoding=false;
   let bgmNode=null,bgmGainNode=null,bgmName=null,wantBgm=null,lastSoundAt={};
   function b64buf(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u.buffer;}
@@ -87,7 +83,7 @@
     if(opts.duration){g.gain.setValueAtTime(opts.gain||1,t+opts.duration-1.2);g.gain.linearRampToValueAtTime(.0001,t+opts.duration);s.stop(t+opts.duration+.05);}
   }
   // Songs are shared by mood rather than owned by a game, and each new match takes the next one in its pool.
-  const BGM_POOLS={action:['battle','menu'],calm:['think','menu'],bright:['menu','battle']};
+  // BGM_POOLS from shared/audio-config.mjs
   const bgmTurn={action:0,calm:0,bright:0};
   function playMood(mood){
     const pool=BGM_POOLS[mood],name=pool[bgmTurn[mood]++%pool.length];

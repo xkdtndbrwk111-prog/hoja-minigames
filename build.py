@@ -68,7 +68,9 @@ def embed(text):
 
 def build():
     page = read('index.template.html')
-    main = ''.join(read(p) for p in MAIN_JS)
+    shared = ['shared/audio-config.mjs', 'shared/volley-config.mjs']
+    main = ''.join(re.sub(r'^export (?=const )', '', read(p), flags=re.M) + '\n' for p in shared)
+    main += ''.join(read(p) for p in MAIN_JS)
     page = re.sub(r'@@INCLUDE:([^@\s]+)@@', lambda m: read(m.group(1)), page)
     page = page.replace('@@MAIN_JS@@', main)
     page = embed(page)

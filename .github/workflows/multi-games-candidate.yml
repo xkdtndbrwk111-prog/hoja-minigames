@@ -31,3 +31,16 @@ jobs:
         working-directory: multiplayer/realtime-probe
       - run: node browser-smoke.mjs
         working-directory: multiplayer/realtime-probe
+  single-source-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 build.py && python3 build.py --check
+      - run: python3 -c "import re;from pathlib import Path;s=Path('index.html').read_text();Path('/tmp/hoja-single.js').write_text(re.findall(r'<script>(.*?)</script>',s,re.S)[-1])" && node --check /tmp/hoja-single.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: single-mode-candidate
+          path: index.html

@@ -1,12 +1,6 @@
 // Original volleyball rules, 120 Hz headless physics, presentation hooks suppressed.
 import {rng} from '../physics.mjs';
-const VB_STAGES=[
-    {id:'std',name:'기본',desc:'7점 먼저 내면 승리',target:7,br:50,g:1500,speed:1,net:300},
-    {id:'big',name:'큰 공',desc:'크고 천천히 떨어지는 공 · 저학년에게 좋아요',target:7,br:68,g:1050,speed:.85,net:280},
-    {id:'fast',name:'빠른 공',desc:'공이 빠르게 오가요',target:7,br:46,g:1900,speed:1.2,net:300},
-    {id:'net',name:'높은 네트',desc:'네트가 높아 강타가 어려워요',target:7,br:50,g:1500,speed:1,net:400},
-    {id:'long',name:'11점 승부',desc:'11점 먼저 내면 승리',target:11,br:50,g:1500,speed:1,net:300},
-  ];
+import {VB_STAGES,VB_PR,VB_SPEED,VB_JUMP,VB_PG} from '../../src/shared/volley-config.mjs';
   
 export {VB_STAGES};
 export function createVolley(stageId='std',seed=1){
@@ -14,7 +8,7 @@ export function createVolley(stageId='std',seed=1){
  let eventId=0;const events=[];const emit=(name,gain=1,rate=1)=>{events.push({id:++eventId,name,gain,rate});if(events.length>32)events.shift();};
  const aiLevel=0,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),noop=()=>{},sfx=emit,cheer=noop,vbFloat=noop,vbSpark=noop,roundBegin=noop,sxPlay=noop,sxCue=noop,vbAi=noop;
  const SIDE_GLOW=['#7ff0da','#ffb59c'],SIDE_COLOR=SIDE_GLOW,SPECIALS={HOJA:{name:'호자'},NAHANSANG:{name:'나한상'}},choices=['HOJA','NAHANSANG'],vbCutEl={hidden:true};
- const VB_PR=84,VB_SPEED=640,VB_JUMP=1180,VB_PG=2350,VB={phase:'idle',stage,W:1920,H:1080,GY:760,players:[],scores:[0,0],gauge:[0,0],cut:null,server:rng(seed)()<.5?0:1,timer:0,freeze:0,shake:0,trail:[],touches:0,rallies:[],cShown:0,winner:-1};
+ const VB={phase:'idle',stage,W:1920,H:1080,GY:760,players:[],scores:[0,0],gauge:[0,0],cut:null,server:rng(seed)()<.5?0:1,timer:0,freeze:0,shake:0,trail:[],touches:0,rallies:[],cShown:0,winner:-1};
  const vbNetX=()=>VB.W/2;
   function vbPlayer(side){
     return {side,x:side===0?VB.W*.22:VB.W*.78,y:VB.GY-VB_PR,vx:0,vy:0,left:false,right:false,armed:0,cool:0,air:false,land:0,mood:'neutral',moodT:0,tx:0,err:0};

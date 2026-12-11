@@ -1,4 +1,6 @@
+import {unlock,playMood,stopMusic,sound} from './art-client.mjs';
 const $=id=>document.getElementById(id),field=$('field'),hud=$('hud'),status=$('status');
+let musicStarted=false,musicEnded=false;
 let catalog,key=null,view=null,busy=false,pending=null,offset=0,renderKey='',germFrom=null,lastCanvas=null,clockFrame=0,readyIntent=false,stablePaint=null;
 const el=(tag,txt='',cls='')=>{const e=document.createElement(tag);e.textContent=txt;e.className=cls;return e;};
 const stKey='hoja-suite-seat-v1';
@@ -8,7 +10,7 @@ function saveKey(){try{sessionStorage.setItem(stKey,JSON.stringify({key,roomId:c
 function clearKey(){try{sessionStorage.removeItem(stKey);}catch{}}
 async function poll(){if(!key||busy)return;busy=true;try{if(readyIntent){view=await api('ready');readyIntent=false;}if(pending){try{view=await api('move',pending);pending=null;}catch(e){if(e.rejected){pending=null;}else throw e;}}view=await api('view');render();}catch(e){if(e.rejected&&e.message==='unauthorized'){key=null;view=null;pending=null;readyIntent=false;clearKey();$('join').disabled=false;$('ready').disabled=true;status.textContent='이전 방이 종료됐어요. 다시 입장하세요.';}else status.textContent='연결 끊김 · 같은 탭에서 재접속 중';}finally{busy=false;}}
 async function move(value){if(!view?.state||pending)return;const s=view.state;pending={seq:view.seq+1,revision:s.revision,action:{value,round:s.round}};if(busy)return;busy=true;try{view=await api('move',pending);pending=null;render();}catch(e){if(e.rejected){pending=null;status.textContent='이미 처리되었거나 사용할 수 없는 행동';}else status.textContent='응답 대기 · 같은 요청으로 재시도';}finally{busy=false;}}
-$('join').onclick=async()=>{if(busy)return;busy=true;try{const a=await api('join');key=a.key;saveKey();view=await api('view');render();}catch(e){status.textContent=e.message;}finally{busy=false;}};
+$('join').onclick=async()=>{unlock();if(busy)return;busy=true;try{const a=await api('join');key=a.key;saveKey();view=await api('view');render();}catch(e){status.textContent=e.message;}finally{busy=false;}};
 $('ready').onclick=()=>{readyIntent=true;$('ready').disabled=true;status.textContent='준비 요청 중';poll();};
 function grid(n,cls=''){const g=el('div','','grid '+cls);g.style.setProperty('--n',n);return g;}
 function cell(text,v,disabled,owner=0){return button(text,()=>move(v),disabled,'cell'+(owner>0?' p'+owner:owner<0?' hole':''));}
@@ -40,7 +42,7 @@ function shared(s){const disabled=!!s.result||s.paused;if(s.game==='paint'){cons
 }
 function render(){
  if(!view)return;$('join').disabled=true;$('ready').disabled=readyIntent||view.selfReady||view.startAt!==null;
- const s=view.state;hud.textContent=view.seat+'번 · '+(s?(s.score!==undefined?s.score+'점':(s.scores||[]).join(' : ')):'준비 '+view.ready+'/'+view.total);
+ const s=view.state;if(view.startAt!==null&&!musicStarted){musicStarted=true;playMood(view.type==='board'?'calm':'action');}if((s?.result||s?.done)&&!musicEnded){musicEnded=true;stopMusic();sound('goal');}hud.textContent=view.seat+'번 · '+(s?(s.score!==undefined?s.score+'점':(s.scores||[]).join(' : ')):'준비 '+view.ready+'/'+view.total);
  if(!s){const text=view.startAt===null?'준비 '+view.ready+'/'+view.total:Math.max(0,Math.ceil((view.startAt-Date.now()-offset)/1000))+'초 후 시작';status.textContent=text;if(renderKey!==text){field.replaceChildren(el('h2',text));renderKey=text;}return;}
  status.textContent=s.result?'최종 결과':s.done?'내 경기 종료 · 친구를 기다려요':'경기 진행 중';
  const sig=JSON.stringify({...s,now:undefined,lockedUntil:s.lockedUntil});if(sig===renderKey)return;renderKey=sig;if(s.game==='paint'&&stablePaint?.isConnected&&!s.result){updatePaint(stablePaint,s);return;}stablePaint=null;lastCanvas=null;field.replaceChildren();if(result(s))return;if(view.type==='board')board(s);else if(view.type==='race')race(s);else shared(s);

@@ -1,4 +1,4 @@
-import {drawPic,face,unlock,sound,preload} from './art-client.mjs';
+import {drawPic,face,unlock,sound,preload,playMood,stopMusic} from './art-client.mjs';
 import {ACTION_GAMES,W,H,HZ,createAction,stepAction,actionSnapshot} from './action/physics.mjs';
 const $=id=>document.getElementById(id),c=$('field'),g=c.getContext('2d');
 preload(['HOJA','NAHANSANG']);let prevScore=0,prevDone=false;
@@ -11,7 +11,7 @@ $('ready').onclick=()=>{readyIntent=true;$('ready').disabled=true;c.focus();netw
 async function network(){if(!key||busy)return;busy=true;try{if(readyIntent){view=await api('ready');readyIntent=false;}
  const state=w&&!abandoned&&!view?.selfTerminal&&Date.now()+offset>=view?.startAt?{...actionSnapshot(w),seq:seq++}:null;
  view=await api('sync',{state,abandon:abandoned});connected=true;$('title').textContent=ACTION_GAMES[view.game].name+' · 멀티 시험';
- if(view.startAt!==null&&!w)w=createAction(view.game,view.seed);if(view.final){clearInterval(timer);timer=null;}
+ if(view.startAt!==null&&!w){w=createAction(view.game,view.seed);playMood('action');}if(view.final){clearInterval(timer);timer=null;}
  }catch{connected=false;}finally{busy=false;}}
 function pos(e){const r=c.getBoundingClientRect();return {x:clamp((e.clientX-r.left-viewport.left)/(viewport.w*viewport.scale),0,1),y:clamp((e.clientY-r.top-viewport.top)/(viewport.h*viewport.scale),0,1)};}
 function live(){return w&&!w.done&&!abandoned&&!view?.final&&Date.now()+offset>=view.startAt;}
@@ -39,5 +39,5 @@ function draw(){
 function frame(){if(w&&view&&!view.final&&!abandoned&&!w.done){const target=Math.min(view.duration*HZ,Math.max(0,Math.floor((Date.now()+offset-view.startAt)*HZ/1000)));if(target-w.tick>120&&!document.hidden){abandoned=true;actions=[];}else{for(let i=0;i<120&&w.tick<target&&!w.done;i++){if(['bricks','dodge'].includes(w.game)){const dx=(held.has('ArrowRight')||held.has('KeyD')?1:0)-(held.has('ArrowLeft')||held.has('KeyA')?1:0);if(dx)push({type:'move',value:w.x+dx/60*.9});}stepAction(w,actions.splice(0,32));}}}
  if(view){$('hud').textContent=(id||'')+'번 · '+(w?w.score+'점':'준비 '+view.ready+'/'+view.total);if(view.final){const p=view.final.rows.find(p=>p.id===id);$('status').textContent=p?.rank?p.rank+'위 · '+p.score+'점 · 최종 결과':'미완료 · 순위 제외';$('hud').textContent=view.final.rows.slice(0,5).map(x=>x.rank?x.rank+'위 '+x.id+'번 '+x.score:x.id+'번 미완료').join(' · ');}
  else if(abandoned)$('status').textContent='기기 지연으로 중단';else if(w?.done)$('status').textContent='내 경기 완료 · 결과 대기';else if(view.startAt===null)$('status').textContent='준비 '+view.ready+'/'+view.total;else if(Date.now()+offset<view.startAt)$('status').textContent=Math.ceil((view.startAt-Date.now()-offset)/1000)+'초 후 시작';else $('status').textContent=(connected?'진행 중':'연결 끊김 · 내 게임 계속')+' · '+Math.max(0,Math.ceil(view.duration-(Date.now()+offset-view.startAt)/1000))+'초';}
- if(w&&w.score!==prevScore){sound(w.score>prevScore?'coin':'low',.55);prevScore=w.score;}if(w?.done&&!prevDone){prevDone=true;sound('goal');}draw();requestAnimationFrame(frame);}
+ if(w&&w.score!==prevScore){sound(w.score>prevScore?'coin':'low',.55);prevScore=w.score;}if(w?.done&&!prevDone){prevDone=true;stopMusic();sound('goal');}draw();requestAnimationFrame(frame);}
 requestAnimationFrame(frame);
