@@ -39,8 +39,8 @@ try{
   await exec(a,'[...document.querySelectorAll(".choices button")].find(b=>b.textContent==='+JSON.stringify(answer)+').click()');await until(async()=> (await req('view',k)).state.score===1);assert.equal((await req('view',await key(b))).state.score,0);
  });
  await game('paint','s20',17903,async({a,b,req,key})=>{
-  const k=await key(a),other=await key(b);await exec(a,'const c=document.querySelector("canvas");const r=c.getBoundingClientRect();c.dispatchEvent(new PointerEvent("pointerdown",{pointerId:1,clientX:r.left+r.width*.5,clientY:r.top+r.height*.5,bubbles:true}));'); // synthetic pointer capture may throw, use direct real API to validate shared state if pointer event is synthetic
-  const v=await req('view',k);if(v.state.scores[0]===0)await req('move',k,{seq:v.seq+1,action:{value:25}});
+  const k=await key(a),other=await key(b);await exec(a,'const c=document.querySelector("canvas");const r=c.getBoundingClientRect();c.dispatchEvent(new PointerEvent("pointerdown",{pointerId:1,clientX:r.left+r.width*.5,clientY:r.top+r.height*.5,bubbles:true}));');
+  await until(async()=> (await req('view',k)).state.scores[0]>0);
   await until(async()=> (await req('view',other)).state.scores[0]>0);
   assert.ok(await exec(b,'return !!document.querySelector("canvas")'));
  });
