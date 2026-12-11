@@ -15,3 +15,4 @@ jobs:
           node-version: '22'
       - run: node --test multiplayer/*.test.mjs
       - run: node --check multiplayer/client.mjs && node --check multiplayer/server.mjs
+      - run: node multiplayer/camera-browser.mjs
