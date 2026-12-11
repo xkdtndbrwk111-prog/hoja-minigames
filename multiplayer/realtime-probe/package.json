@@ -1,0 +1,12 @@
+{
+  "name": "hoja-realtime-probe",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ws": "8.18.3"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test probe.test.mjs"
+  }
+}

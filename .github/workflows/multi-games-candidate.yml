@@ -18,3 +18,14 @@ jobs:
       - run: node multiplayer/camera-browser.mjs
       - run: node multiplayer/load-loopback.mjs
       - run: node --check multiplayer/action/server.mjs && node --check multiplayer/action/player.mjs
+  realtime-probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+        working-directory: multiplayer/realtime-probe
+      - run: npm test && node --check player.mjs
+        working-directory: multiplayer/realtime-probe
