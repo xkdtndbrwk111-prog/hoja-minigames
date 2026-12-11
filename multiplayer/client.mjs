@@ -1,0 +1,36 @@
+import {W,H,HZ,world,step,inputKey,snapshot,ghosts} from './physics.mjs';
+const $=id=>document.getElementById(id),canvas=$('field'),g=canvas.getContext('2d'),status=$('status'),hud=$('hud');
+const asset=(path)=>{const i=new Image();i.src='/assets/'+path;return i;};
+const sky=asset('images/party-page1/sky.webp'),ground=asset('images/party-page1/ground.webp'),top=asset('images/party-page1/rockDown.webp'),bottom=asset('images/party-page1/rockUp.webp'),hero=asset('images/core/portraits/hoja_02_surprised.webp');
+let key=null,id=null,view=null,w=null,seq=0,offset=0,queued=false,lastSend=0,busy=false,connected=false,finished=false,reportedDead=false,loopStarted=false;
+async function api(path,body){const headers={'Content-Type':'application/json'};if(key)headers.Authorization='Bearer '+key;const r=await fetch('/api/'+path,{method:'POST',headers,body:JSON.stringify(body||{}),cache:'no-store',signal:AbortSignal.timeout?AbortSignal.timeout(3000):undefined});if(!r.ok)throw Error('연결 오류 '+r.status);return r.json();}
+$('join').onclick=async()=>{try{$('join').disabled=true;const a=await api('join');key=a.key;id=a.id;$('ready').disabled=false;status.textContent=id+'번 입장 · 준비를 눌러 주세요.';if(!loopStarted){loopStarted=true;setInterval(network,200);}}catch(e){status.textContent=e.message;$('join').disabled=false;}};
+$('ready').onclick=async()=>{try{await api('ready');$('ready').disabled=true;canvas.focus();status.textContent='다른 친구를 기다리는 중';}catch(e){status.textContent=e.message;}};
+async function network(){
+ if(!key||busy)return;busy=true;const begin=Date.now();
+ try{const send=w&&!reportedDead&&view&&Date.now()+offset>=view.startAt?{...snapshot(w),seq:seq++}:null;
+ const v=await api('sync',{state:send});const end=Date.now();offset=v.now-(begin+end)/2;view=v;connected=true;if(send?.dead)reportedDead=true;
+ if(v.startAt!==null&&!w)w=world(v.seed);
+ }catch{connected=false;}finally{busy=false;}
+}
+function flap(){if(w&&!w.dead&&!finished&&view&&Date.now()+offset>=view.startAt)queued=true;}
+canvas.addEventListener('pointerdown',e=>{if(!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();canvas.focus();flap();});
+window.addEventListener('keydown',e=>{if(document.activeElement!==canvas)return;if(inputKey(e)){e.preventDefault();flap();}else if(e.repeat&&['Space','KeyW','ArrowUp'].includes(e.code))e.preventDefault();});
+const draw=(img,x,y,width,height)=>{if(img.complete&&img.naturalWidth)g.drawImage(img,x,y,width,height);};
+function tile(img,h,off,y){if(!img.complete||!img.naturalWidth)return;const sw=h*img.naturalWidth/img.naturalHeight;for(let x=-(off%sw);x<W;x+=sw)draw(img,x,y,sw,h);}
+function bird(y,vy,alpha,label){const size=Math.min(H*.13,W*.14);g.save();g.globalAlpha=alpha;g.translate(W*.24,Math.max(0,Math.min(1,y))*H);g.rotate(Math.max(-.5,Math.min(.9,vy*.7)));draw(hero,-size/2,-size/2,size,size);g.restore();if(label){g.save();g.globalAlpha=alpha;g.font='bold 18px sans-serif';g.fillStyle='#293e42';g.textAlign='center';g.fillText(label,W*.24,y*H-size*.6);g.restore();}}
+function render(){g.fillStyle='#b5dce9';g.fillRect(0,0,W,H);tile(sky,H,(w?.scroll||0)*.14,0);
+ if(w)for(const p of w.pipes){const pw=W*.16,ty=(p.gapY-p.gap/2)*H,by=(p.gapY+p.gap/2)*H;draw(top,p.x*W,0,pw,ty);draw(bottom,p.x*W,by,pw,H-by);}
+ tile(ground,H*.11,w?.scroll||0,H*.89);
+ if(w&&view){for(const p of ghosts(view.rows.filter(x=>!x.stale),{...snapshot(w),id},15))bird(p.y,p.vy,.35,p.id);bird(w.y,w.vy,w.dead?.5:1,'나');
+ if(w.dead||finished){g.font='bold 42px sans-serif';g.textAlign='center';g.fillStyle='#493321';g.fillText((w.dead?'쿵! ':'종료 ') +w.score+'칸',W/2,H/2);}
+ }else bird(.5,0,1,'');
+}
+function frame(){if(view?.startAt!==null&&view?.startAt!==undefined&&w){const elapsed=(Date.now()+offset-view.startAt)/1000;const target=Math.min(view.duration*HZ,Math.max(0,Math.floor(elapsed*HZ)));
+ if(!finished&&!w.dead&&target-w.tick>120&&document.hidden===false){finished=true;status.textContent='기기 지연으로 시험 중단';}
+ if(!finished&&!w.dead){for(let n=0;n<120&&w.tick<target;n++){step(w,queued);queued=false;}if(w.tick>=view.duration*HZ)finished=true;}
+ hud.textContent='생존 '+view.alive+'/'+view.total+' · 미확인 '+view.unknown+' · 잠정 '+view.rank+'위 · '+w.score+'칸';
+ if(elapsed<0)status.textContent=Math.ceil(-elapsed)+'초 후 시작';else if(!finished)status.textContent=connected?(w.dead?'탈락 · 결과 대기':'진행 중'):'연결 끊김 · 내 게임은 계속 진행';
+ }else if(view)hud.textContent='준비 '+view.ready+'/'+view.total;
+ render();requestAnimationFrame(frame);}
+requestAnimationFrame(frame);
