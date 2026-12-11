@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';import {spawn} from 'node:child_process';import {WebSocket} from 'ws';
+const wait=ms=>new Promise(r=>setTimeout(r,ms));async function until(f){let last;for(let i=0;i<180;i++){try{if(await f())return;}catch(e){last=e;}await wait(100);}throw Error('timeout '+(last||''));}
+const game=spawn(process.execPath,['server.mjs'],{cwd:new URL('.',import.meta.url),env:{...process.env,PORT:'17990'},stdio:['ignore','pipe','pipe']});
+const driver=spawn('chromedriver',['--port=19519','--allowed-ips=127.0.0.1'],{stdio:'ignore'});let admin,log='';game.stdout.on('data',b=>{log+=b;admin=log.match(/ADMIN ([a-f0-9]{48})/)?.[1]||admin;});const base='http://127.0.0.1:17990',sessions=[],peers=[];
+async function wd(path,method='GET',body){const r=await fetch('http://127.0.0.1:19519'+path,{method,headers:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});const j=await r.json();if(!r.ok||j.value?.error)throw Error(JSON.stringify(j.value));return j.value;}
+const cmd=(id,p,b)=>wd('/session/'+id+p,'POST',b),exec=(id,script)=>cmd(id,'/execute/sync',{script,args:[]});
+async function browser(w,h){const id=(await wd('/session','POST',{capabilities:{alwaysMatch:{browserName:'chrome','goog:chromeOptions':{args:['--headless=new','--no-sandbox','--disable-dev-shm-usage','--window-size='+w+','+h]}}}})).sessionId;sessions.push(id);await cmd(id,'/url',{url:base});await cmd(id,'/goog/cdp/execute',{cmd:'Emulation.setDeviceMetricsOverride',params:{width:w,height:h,deviceScaleFactor:1,mobile:false}});return id;}
+try{await until(()=>!!admin);await until(async()=> (await wd('/status')).ready);const a=await browser(1024,768),b=await browser(390,844);
+ for(const id of [a,b]){await exec(id,'document.querySelector("#join").click()');await until(async()=>await exec(id,'return !document.querySelector("#ready").disabled'));await exec(id,'document.querySelector("#ready").click()');}
+ for(let i=0;i<2;i++){const ws=new WebSocket('ws://127.0.0.1:17990/play',{origin:base}),p={ws,v:null};peers.push(p);ws.on('message',b=>{const m=JSON.parse(b);if(m.type==='joined')ws.send(JSON.stringify({type:'ready'}));if(m.type==='state')p.v=m;});await new Promise((r,j)=>{ws.once('open',r);ws.once('error',j);});ws.send(JSON.stringify({type:'join',room:'B'}));await until(()=>p.v?.total===i+1);}
+ await until(()=>peers.every(p=>p.v?.ready===2));await until(async()=>await exec(a,'return document.querySelector("#score").textContent==="준비 2/2"'));
+ const res=await fetch(base+'/admin/start',{method:'POST',headers:{Authorization:'Bearer '+admin}});assert.equal(res.status,200);
+ await until(async()=>await exec(a,'return document.querySelector("#status").textContent==="경기 중"'));await until(async()=>await exec(b,'return document.querySelector("#status").textContent==="경기 중"'));
+ await cmd(a,'/actions',{actions:[{type:'key',id:'kbd',actions:[{type:'keyDown',value:'\uE014'},{type:'pause',duration:350},{type:'keyUp',value:'\uE014'}]}]});
+ await until(async()=>await exec(a,'return /ACK p95 [0-9]/.test(document.querySelector("#metrics").textContent)'));
+ for(const id of [a,b]){const info=await exec(id,'const c=document.querySelector("canvas"),r=c.getBoundingClientRect();return {w:r.width,h:r.height,right:r.right,bottom:r.bottom,iw:innerWidth,ih:innerHeight,opaque:c.getContext("2d").getImageData(2,2,1,1).data[3]};');assert.ok(info.w>100&&info.h>100&&info.right<=info.iw+1&&info.bottom<=info.ih+1&&info.opaque===255,JSON.stringify(info));}
+ console.log('PASS two real Chrome player pages + two simulated WebSocket players, landscape and portrait');
+}finally{for(const p of peers)p.ws.terminate();for(const id of sessions)await wd('/session/'+id,'DELETE').catch(()=>{});driver.kill();game.kill();}

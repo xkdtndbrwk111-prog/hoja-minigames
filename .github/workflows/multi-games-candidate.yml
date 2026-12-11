@@ -29,3 +29,5 @@ jobs:
         working-directory: multiplayer/realtime-probe
       - run: npm test && node --check player.mjs
         working-directory: multiplayer/realtime-probe
+      - run: node browser-smoke.mjs
+        working-directory: multiplayer/realtime-probe

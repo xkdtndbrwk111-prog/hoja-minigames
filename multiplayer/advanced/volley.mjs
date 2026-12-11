@@ -157,6 +157,6 @@ export function createVolley(stageId='std',seed=1){
   }
   
  VB.players=[vbPlayer(0),vbPlayer(1)];vbServe(2.4);VB.phase='countdown';
- return {input(side,{left=false,right=false,jump=false}){if(![0,1].includes(side))throw Error('side');const p=VB.players[side];p.left=left===true;p.right=right===true;if(jump===true)vbJumpPress(p);},
+ return {get finished(){return VB.winner>=0;},input(side,{left=false,right=false,jump=false}){if(![0,1].includes(side))throw Error('side');const p=VB.players[side];p.left=left===true;p.right=right===true;if(jump===true)vbJumpPress(p);},
  step(){vbStep(1/120);},snapshot(){return structuredClone({phase:VB.phase,stage:VB.stage.id,W:VB.W,H:VB.H,GY:VB.GY,players:VB.players,ball:VB.ball,scores:VB.scores,gauge:VB.gauge,cut:VB.cut,timer:VB.timer,freeze:VB.freeze,server:VB.server,winner:VB.winner,touches:VB.touches});}};
 }
