@@ -3,3 +3,5 @@ body{margin:0;background:#26313d;color:#fff;font:14px system-ui,sans-serif}#main
 
 /* Opt-in field report only, after the round. */
 .field-diagnostics{position:fixed;z-index:2147483646;left:50%;top:50%;transform:translate(-50%,-50%);width:min(580px,90vw);max-height:90vh;overflow:auto;box-sizing:border-box;padding:16px;background:#17212e;color:#fff;border:1px solid #adb8c5;border-radius:12px;font:14px system-ui,sans-serif}.field-diagnostics textarea{display:block;width:100%;box-sizing:border-box;color:#111;background:#fff;font:12px monospace}.field-diagnostics button{margin:8px 8px 0 0;padding:8px 12px;}
+
+#identityBar{max-width:1440px}#main{max-width:1464px;margin:auto;padding:clamp(6px,1vw,12px)}

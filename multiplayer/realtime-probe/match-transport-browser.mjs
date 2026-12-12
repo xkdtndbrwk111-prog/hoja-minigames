@@ -6,6 +6,15 @@ async function until(fn){let last;for(let i=0;i<140;i++){try{if(await fn())retur
 const exec=(id,script)=>wd('/session/'+id+'/execute/sync','POST',{script,args:[]});
 async function browser(inv,w,h){const id=(await wd('/session','POST',{capabilities:{alwaysMatch:{browserName:'chrome','goog:chromeOptions':{args:['--headless=new','--no-sandbox','--disable-dev-shm-usage','--window-size='+w+','+h]}}}})).sessionId;ids.push(id);await wd('/session/'+id+'/url','POST',{url:base+'/#entry='+inv.entryToken});await until(()=>exec(id,'return !document.querySelector("#joinForm").hidden'));await exec(id,'const n=document.querySelector("#number");if(n.value!==""||!document.querySelector("#join").disabled)throw Error("implicit identity");n.value=[...n.options].find(o=>!o.disabled).value;n.dispatchEvent(new Event("change"));document.querySelector("#name").value="학생";document.querySelector("#join").click()');await until(()=>exec(id,'return !!document.querySelector("[data-character=HOJA]")'));return id;}
 try{await until(async()=> (await wd('/status')).ready);const [a,b]=app.room.invitations(),x=await browser(a,1024,768),y=await browser(b,480,1000);
+ await until(()=>exec(x,'return document.querySelector(".lobby-counts")?.textContent==="1명 접속 중"'));
+ const extra=await browser(a,1024,768);await until(()=>exec(x,'return document.querySelector(".lobby-counts")?.textContent==="2명 접속 중"&&document.querySelectorAll(".lobby-student").length===2'));
+ assert.equal(await exec(y,'return document.querySelector(".lobby-counts").textContent'),'1명 접속 중');
+ const extraSeat=app.room.roster().find(p=>p.classId==='A'&&p.number===2);assert.ok(extraSeat);
+ await wd('/session/'+extra,'DELETE');ids.splice(ids.indexOf(extra),1);
+ await until(()=>exec(x,'return document.querySelector(".lobby-counts")?.textContent==="1명 접속 중"&&document.querySelector(".lobby-student[data-online=no]")?.textContent==="2번"'));
+ const rel=await fetch(base+'/api/admin/release',{method:'POST',headers:{Authorization:'Bearer '+app.admin,'Content-Type':'application/json'},body:JSON.stringify({sessionId:app.room.sessionId,id:extraSeat.id})});assert.equal(rel.status,200);
+ await until(()=>exec(x,'return document.querySelectorAll(".lobby-student").length===1'));
+ console.log('LOBBY_LIVE_PRESENCE_PASS same class join, disconnect, release, other class excluded');
  await exec(x,'document.querySelector("[data-character=NAHANSANG]").click()');await until(()=>exec(x,'return document.querySelector(".picker-status").textContent.includes("나한상")'));
  const resp=await fetch(base+'/api/admin/prepare',{method:'POST',headers:{Authorization:'Bearer '+app.admin,'Content-Type':'application/json'},body:JSON.stringify({delayMs:400})});assert.equal(resp.status,200);
  for(const id of ids)await until(()=>exec(id,'return !!document.querySelector(".bubble-match-canvas")&&!!document.querySelector(".survival-marker.own")'));

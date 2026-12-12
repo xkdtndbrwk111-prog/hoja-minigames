@@ -12,6 +12,9 @@ try{await until(async()=> (await wd('/status')).ready);let teach=(await wd('/ses
  await exec(teach,'document.querySelector("#mode").value="class";document.querySelector("#duration").value=20;document.querySelector("#seats1").value=2;document.querySelector("#seats2").value=1;document.querySelector("#expected").value=3;document.querySelector("#linked1").value="1,학생가\\n3,학생나";document.querySelector("#setup button").click()');
  await until(()=>exec(teach,'return document.querySelector("#roster-summary").textContent.includes("목표 3명")'));
  const [a,b]=(await teacher('invitations')).classes,x=await browser(a,1024,768),y=await browser(b,480,1000,true);assert.equal(await exec(x,'return typeof window.hojaFieldReport'),'undefined');assert.equal(await exec(y,'return typeof window.hojaFieldReport'),'function');
+ await until(()=>exec(x,'return document.querySelector(".lobby-counts")?.textContent==="1명 접속 중"&&document.querySelector(".lobby-note").textContent.includes("1 / 2명 입장")'));
+ await until(()=>exec(y,'return document.querySelector(".lobby-counts")?.textContent==="1명 접속 중"'));
+ assert.equal(await exec(x,'return document.querySelectorAll(".lobby-student").length'),1);
  await until(()=>exec(teach,'return document.querySelector("#roster-summary").textContent.includes("2명 입장")&&document.querySelector("#roster").textContent.includes("학생가")'));
  await until(()=>exec(x,'return !document.querySelector("#editSeat").hidden&&document.querySelector("#identity").textContent.includes("학생가")'));
  await exec(x,'document.querySelector("#editSeat").click()');
@@ -28,6 +31,7 @@ try{await until(async()=> (await wd('/status')).ready);let teach=(await wd('/ses
  assert.ok(!(await teacher('status')).roster.some(p=>'name' in p));
  assert.equal((await fetch(base+'/api/admin/setup',{method:'POST',headers:{Authorization:'Bearer '+admin,'Content-Type':'application/json'},body:JSON.stringify({sessionId:(await teacher('teacher-status')).sessionId,mode:'individual',classes:[{label:'1반',capacity:3}],durationMs:10000,expected:null})})).status,400);
  await exec(x,'document.querySelector("[data-character=NAHANSANG]").click()');await until(()=>exec(x,'return document.querySelector(".picker-status").textContent.includes("나한상")'));
+ await until(()=>exec(x,'return document.querySelector(".picker-hero-portrait")?.alt==="나한상"&&document.querySelector(".picker-hero-portrait").naturalWidth>0'));
  await exec(teach,'document.querySelector("#start").click()');
  for(const id of [x,y])await until(()=>exec(id,'return !!document.querySelector(".bubble-match-canvas")&&!!document.querySelector(".survival-marker.own")'));
  assert.equal(await exec(x,'return document.querySelector(".bubble-character").alt'),'나한상');assert.equal(await exec(y,'return document.querySelector(".hoja-game-landscape").dataset.rotated'),'true');
