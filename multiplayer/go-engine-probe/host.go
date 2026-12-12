@@ -2,6 +2,7 @@ package main
 
 import (
  "crypto/rand"
+ "crypto/sha256"
  "crypto/subtle"
  "embed"
  "encoding/hex"
@@ -35,20 +36,20 @@ type hostReply struct { OK bool `json:"ok"`; Error string `json:"error"`; Body j
 type outbound struct { kind int; data []byte; close bool }
 type hostPeer struct { socket *websocket.Conn; queue chan outbound; done chan struct{}; once sync.Once }
 func(p *hostPeer) stop(){p.once.Do(func(){close(p.done);p.socket.Close()})}
-type matchHost struct { mu sync.Mutex; vm *goja.Runtime; dispatch goja.Callable; peers map[string]*hostPeer; start time.Time; admin string; fault bool; stop chan struct{}; capacity int; store *resultStore; sentFrames atomic.Uint64; sentBytes atomic.Uint64; slow atomic.Uint64; maxLag float64 }
+type matchHost struct { mu sync.Mutex; vm *goja.Runtime; dispatch goja.Callable; peers map[string]*hostPeer; start time.Time; admin string; boot string; pool *poolDiscovery; fault bool; stop chan struct{}; capacity int; store *resultStore; sentFrames atomic.Uint64; sentBytes atomic.Uint64; slow atomic.Uint64; maxLag float64 }
 func hostToken()string{b:=make([]byte,24);if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b)}
 func newMatchHost(n,duration int)(*matchHost,error){
  if n<2||n>150||duration<10000||duration>300000{return nil,errors.New("invalid settings")}
  vm:=goja.New();if err:=vm.Set("hojaToken",hostToken);err!=nil{return nil,err};if err:=vm.Set("hojaNicknameCheck",func(s string)bool{if s==""{return false};for _,r:=range s{if r!=' '&&!unicode.IsLetter(r)&&!unicode.IsMark(r)&&!unicode.IsNumber(r){return false}};return uniseg.GraphemeClusterCount(s)<=5});err!=nil{return nil,err}
  if _,err:=vm.RunString(string(hostBundle));err!=nil{return nil,err};create,ok:=goja.AssertFunction(vm.Get("hojaCreateRoom"));if !ok{return nil,errors.New("missing host factory")}
  groups:=2;if n>60{groups=(n+29)/30};colors:=[]string{"#3779ca","#c94b4b","#278965","#a37420","#8553ae"};classes:=[]map[string]any{};for i:=0;i<groups;i++{count:=n/groups;if i<n%groups{count++};numbers:=make([]int,count);for j:=range numbers{numbers[j]=j+1};classes=append(classes,map[string]any{"id":string(rune('A'+i)),"label":fmt.Sprintf("%d반",i+1),"color":colors[i],"numbers":numbers})}
- raw,err:=json.Marshal(map[string]any{"classes":classes,"capacity":n,"options":map[string]any{"mode":"class","stage":"fast","seed":1234,"durationMs":duration}});if err!=nil{return nil,err};v,err:=create(goja.Undefined(),vm.ToValue(string(raw)));if err!=nil{return nil,err};d,ok:=goja.AssertFunction(v);if !ok{return nil,errors.New("missing dispatch")}
- return &matchHost{vm:vm,dispatch:d,peers:map[string]*hostPeer{},start:time.Now(),admin:hostToken(),stop:make(chan struct{}),capacity:n},nil
+ boot:=hostToken(); raw,err:=json.Marshal(map[string]any{"hostBoot":boot,"classes":classes,"capacity":n,"options":map[string]any{"mode":"class","stage":"fast","seed":1234,"durationMs":duration}});if err!=nil{return nil,err};v,err:=create(goja.Undefined(),vm.ToValue(string(raw)));if err!=nil{return nil,err};d,ok:=goja.AssertFunction(v);if !ok{return nil,errors.New("missing dispatch")}
+ return &matchHost{vm:vm,dispatch:d,peers:map[string]*hostPeer{},start:time.Now(),admin:hostToken(),boot:boot,stop:make(chan struct{}),capacity:n},nil
 }
 func(h *matchHost) closePeer(key string,code int,reason string){if p:=h.peers[key];p!=nil{delete(h.peers,key);select{case p.queue<-outbound{kind:websocket.CloseMessage,data:websocket.FormatCloseMessage(code,reason),close:true}:default:p.stop()}}}
 func(h *matchHost) callLocked(op,key string,message json.RawMessage)(hostReply,error){
  if h.fault{return hostReply{},errors.New("match fault")}
- c:=map[string]any{"op":op,"key":key,"now":float64(time.Since(h.start))/float64(time.Millisecond)};if message!=nil{c["message"]=message};raw,err:=json.Marshal(c);if err!=nil{return hostReply{},err}
+ c:=map[string]any{"op":op,"key":key,"now":float64(time.Since(h.start))/float64(time.Millisecond)};if message!=nil{c["message"]=message};if op=="setup"{c["setupDigest"]=fmt.Sprintf("%x",sha256.Sum256(message))};raw,err:=json.Marshal(c);if err!=nil{return hostReply{},err}
  v,err:=h.dispatch(goja.Undefined(),h.vm.ToValue(string(raw)));if err!=nil{return hostReply{},err};var reply hostReply;if err=json.Unmarshal([]byte(v.String()),&reply);err!=nil{return hostReply{},err}
  if reply.LagMS>h.maxLag{h.maxLag=reply.LagMS};for _,c:=range reply.Completed{if h.store==nil{return hostReply{},errors.New("result store not configured")};if err=h.store.save(c);err!=nil{return hostReply{},err}}
  for _,k:=range reply.Revoked{h.closePeer(k,4003,"seat revoked")};for _,k:=range reply.Close{h.closePeer(k,4001,"replaced")}
@@ -88,6 +89,7 @@ func(h *matchHost) handler()http.Handler{
   if strings.HasPrefix(r.URL.Path,"/api/admin/")&&subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),[]byte("Bearer "+h.admin))!=1{jsonReply(w,403,map[string]string{"error":"forbidden"});return}
   limit:=int64(4096);if op=="setup"{limit=65536};r.Body=http.MaxBytesReader(w,r.Body,limit);raw,e:=io.ReadAll(r.Body);var object map[string]json.RawMessage;if e!=nil||json.Unmarshal(raw,&object)!=nil||object==nil{jsonReply(w,400,map[string]string{"error":"invalid request"});return}
   if op=="metrics"||op=="results"||op=="resultAck"{h.nativeAdmin(w,op,raw);return}
+  if op=="setup"&&h.pool!=nil{var q struct{ReservationID string `json:"reservationId"`};if json.Unmarshal(raw,&q)!=nil||!safeSessionID.MatchString(q.ReservationID){jsonReply(w,400,map[string]string{"error":"pool reservation required"});return}}
   reply,e:=h.call(op,"",raw);if e!=nil{jsonReply(w,503,map[string]string{"error":"match fault"});return};if !reply.OK{jsonReply(w,400,map[string]string{"error":reply.Error});return};jsonReply(w,200,reply.Body)
  })
 }
@@ -100,4 +102,4 @@ func(h *matchHost) nativeAdmin(w http.ResponseWriter,op string,raw []byte){
  if e:=h.store.ack(a.ResultID,a.Digest);e!=nil{jsonReply(w,400,map[string]string{"error":"acknowledgement rejected"});return};jsonReply(w,200,map[string]bool{"accepted":true})
 }
 func envInt(name string,fallback int)int{if x:=os.Getenv(name);x!=""{v,e:=strconv.Atoi(x);must(e);return v};return fallback}
-func serveHost(){h,e:=newMatchHost(envInt("HOJA_HOST_SEATS",30),envInt("HOJA_HOST_DURATION_MS",30000));must(e);defer h.shutdown();dir:=os.Getenv("HOJA_RESULT_DIR");if dir==""{dir,e=os.MkdirTemp("","hoja-results-");must(e)};h.store,e=openResultStore(dir);must(e);fmt.Fprintln(os.Stderr,"GO_HOST_RESULT_DIR",dir);ln,e:=net.Listen("tcp","127.0.0.1:0");must(e);student,e:=openStudentListener(os.Getenv("HOJA_STUDENT_BIND"));must(e);if student!=nil{defer student.Close()};go h.loop();if student!=nil{ss:=&http.Server{Handler:h.studentHandler(student.Addr().String()),ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16384};defer ss.Close();go func(){if err:=ss.Serve(student);err!=nil&&err!=http.ErrServerClosed{fmt.Fprintln(os.Stderr,"GO_STUDENT_LISTENER_FAILED");ln.Close()}}();fmt.Printf("GO_STUDENT_READY %s\n",student.Addr().String())};fmt.Printf("GO_HOST_READY %s %s\n",ln.Addr().String(),h.admin);srv:=&http.Server{Handler:h.handler(),ReadHeaderTimeout:5*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16384};must(srv.Serve(ln))}
+func serveHost(){h,e:=newMatchHost(envInt("HOJA_HOST_SEATS",30),envInt("HOJA_HOST_DURATION_MS",30000));must(e);defer h.shutdown();dir:=os.Getenv("HOJA_RESULT_DIR");if dir==""{dir,e=os.MkdirTemp("","hoja-results-");must(e)};h.store,e=openResultStore(dir);must(e);fmt.Fprintln(os.Stderr,"GO_HOST_RESULT_DIR",dir);ln,e:=net.Listen("tcp","127.0.0.1:0");must(e);student,e:=openStudentListener(os.Getenv("HOJA_STUDENT_BIND"));must(e);if student!=nil{defer student.Close()};h.pool,e=openPoolDiscovery(os.Getenv("HOJA_POOL_CONFIG"),h.boot,student);must(e);go h.loop();if student!=nil{ss:=&http.Server{Handler:h.studentHandler(student.Addr().String()),ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16384};defer ss.Close();go func(){if err:=ss.Serve(student);err!=nil&&err!=http.ErrServerClosed{fmt.Fprintln(os.Stderr,"GO_STUDENT_LISTENER_FAILED");ln.Close()}}();fmt.Printf("GO_STUDENT_READY %s\n",student.Addr().String())};fmt.Printf("GO_HOST_READY %s %s\n",ln.Addr().String(),h.admin);srv:=&http.Server{Handler:h.handler(),ReadHeaderTimeout:5*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16384};must(srv.Serve(ln))}
