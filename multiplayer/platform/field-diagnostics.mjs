@@ -26,15 +26,15 @@ export function createFieldDiagnostics({now=()=>performance.now(),raf=f=>request
   visibility(){if(!visible())counts.hidden++;reconcile();},
   error(kind){if(kind==='error')counts.errors++;else if(kind==='unhandled')counts.unhandled++;},
   async input(send,payload){const measure=active(),t=now();if(measure)counts.inputs++;try{const result=await send(payload);if(measure){if(result?.accepted===true){counts.accepted++;ack.add(now()-t);}else counts.rejected++;}return result;}catch(e){if(measure)counts.inputErrors++;throw e;}},
-  report,dispose(){ended=true;stop();}
+  leave(){stop();phase='waiting';round=0;status='idle';},report,dispose(){ended=true;stop();}
  };
 }
 export function mountFieldDiagnostics(){
  const d=createFieldDiagnostics(),onVisibility=()=>d.visibility(),onError=()=>d.error('error'),onReject=()=>d.error('unhandled');
  document.addEventListener('visibilitychange',onVisibility);window.addEventListener('error',onError);window.addEventListener('unhandledrejection',onReject);
  // Access on a real iPad via Web Inspector, or select the report at the end of the round.
- let panel=null,reportBox=null;
+ let panel=null,reportBox=null,shownRound=null;
  function show(){if(panel)return;panel=document.createElement('section');panel.className='field-diagnostics';panel.setAttribute('aria-label','시험용 진단');const h=document.createElement('h2');h.textContent='시험용 진단 결과';const text=document.createElement('p');text.textContent='현재 페이지에서만 수집한 기록입니다. 학생 이름과 토큰은 포함되지 않습니다. 아래 결과를 복사하세요.';reportBox=document.createElement('textarea');reportBox.readOnly=true;reportBox.rows=9;reportBox.setAttribute('aria-label','진단 JSON');const update=document.createElement('button');update.textContent='결과 갱신';update.onclick=()=>{reportBox.value=JSON.stringify(d.report(),null,2);reportBox.focus();reportBox.select();};const close=document.createElement('button');close.textContent='닫기';close.onclick=()=>{panel.remove();panel=null;reportBox=null;};panel.append(h,text,reportBox,update,close);document.body.append(panel);reportBox.value=JSON.stringify(d.report(),null,2);}
  Object.defineProperty(window,'hojaFieldReport',{value:()=>d.report(),configurable:true});
- return {view(v){d.view(v);if(v?.phase==='finished')show();},connection:s=>d.connection(s),input:(send,payload)=>d.input(send,payload)};
+ return {view(v){d.view(v);if(v?.phase==='finished'&&shownRound!==v.round){shownRound=v.round;show();}else if(v?.phase==='waiting'&&shownRound!==null&&shownRound!==v.round){panel?.remove();panel=reportBox=null;shownRound=null;}},leave(){d.leave();panel?.remove();panel=reportBox=null;shownRound=null;},connection:s=>d.connection(s),input:(send,payload)=>d.input(send,payload)};
 }

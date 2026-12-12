@@ -13,7 +13,7 @@ async function api(path,data){const r=await fetch('/api/'+path,{method:'POST',he
 const credentials=()=>({sessionId:seat.sessionId,playerToken:seat.playerToken});
 function identity(){const open=view?.admissionOpen===true&&transport?.connected;$('identityBar').hidden=!seat||view?.phase==='playing'||view?.phase==='finished';$('identity').textContent=self?.name?self.number+'번 '+self.name:'';$('editSeat').hidden=!open||!entryToken;$('editSeat').disabled=busy||editing;}
 function leaveEdit(){editing=false;$('entry').hidden=true;$('scene').hidden=false;$('cancelEdit').hidden=true;identity();}
-function forget(){const t=transport;transport=null;t?.close();scene?.destroy();scene=null;seat=self=view=null;editing=false;sessionStorage.removeItem(key);$('scene').hidden=false;$('identityBar').hidden=true;$('entry').hidden=false;loadEntry();}
+function forget(){const t=transport;transport=null;t?.close();diagnostics?.leave();scene?.destroy();scene=null;seat=self=view=null;editing=false;sessionStorage.removeItem(key);$('scene').hidden=false;$('identityBar').hidden=true;$('entry').hidden=false;loadEntry();}
 async function refreshSelf(){const current=seat;if(!current)return;try{const v=await api('self',credentials());if(seat===current){self=v;identity();}}catch{}}
 function launch(s){
  seat=s;self=s.name?s:null;$('entry').hidden=true;$('scene').hidden=false;editing=false;scene=mountMatchScene($('scene'),{adapter:bubbleAdapter,sendChoice:c=>transport.choose(c),sendInput:c=>diagnostics?diagnostics.input(x=>transport.input(x),c):transport.input(c)});
