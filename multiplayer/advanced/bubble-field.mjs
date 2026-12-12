@@ -62,14 +62,14 @@ export class BubbleField{
   if(!stopped&&f.pushT<=0&&!f.shot){f.pushT=bPushInterval(f.stage,this.#tick/BUBBLE_HZ);pushRow(f);f.slide=B_H;this.#emit('ceiling');if(f.lost){if(this.#role==='support'){this.#resetCount++;this.#reset();this.#emit('support-reset');}return null;}}
   if(!f.shot)return null;const shot=f.shot,impact=bAdvanceFlight(f,shot,BUBBLE_DT);if(!impact)return null;f.shot=null;
   if(!impact.cell)return {settled:false,removed:0,dropped:0,attack:0,rocks:0,clear:false};
-  const [r,c]=impact.cell,result=resolveBubble(f,r,c,shot.v,shot.skill);
+  const [r,c]=impact.cell,result=resolveBubble(f,r,c,shot.v,shot.skill);let conquer=false;
   if(result.removed){
    if(!shot.skill&&!this.#pocket()&&!k.armed&&k.left<=0)k.gauge=Math.min(100,k.gauge+bChargeGain(result.removed,result.dropped));
-   if(k.kind==='conquer'&&k.left>0&&k.uses>0){result.attack++;k.uses--;if(!k.uses)k.left=0;}
+   if(k.kind==='conquer'&&k.left>0&&k.uses>0){conquer=true;result.attack++;k.uses--;if(!k.uses)k.left=0;}
   }
   // No network routing here. The coordinator can choose self-cancel (personal) or
   // outgoing-only (class), and can consume a matured row only after this shot.
-  this.#recolor();this.#emit('settle',{r,c,v:shot.v,skill:shot.skill,...result});
+  this.#recolor();this.#emit('settle',{r,c,v:shot.v,skill:shot.skill,conquer,combo:f.combo,...result});
   if(f.lost&&this.#role==='support'){this.#resetCount++;this.#reset();this.#emit('support-reset');}
   return {settled:true,...result};
  }

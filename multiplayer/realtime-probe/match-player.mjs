@@ -1,6 +1,8 @@
 import {createMatchTransport} from '../platform/match-transport.mjs';
 import {mountMatchScene} from '../platform/match-scene.mjs';
 import {bubbleAdapter} from '../advanced/bubble-adapter.mjs';
+import {unlock} from '../advanced/art-client.mjs';
+document.addEventListener('pointerdown',()=>unlock(),{once:true});
 const $=id=>document.getElementById(id),key='hoja-match-seat-v1';let transport=null,scene=null,entryToken=new URLSearchParams(location.hash.slice(1)).get('entry');
 if(entryToken){sessionStorage.setItem(key+'-entry',entryToken);history.replaceState(null,'',location.pathname+location.search);}else entryToken=sessionStorage.getItem(key+'-entry');
 async function api(path,data){const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(j.error||'요청 실패');return j;}

@@ -4,3 +4,6 @@ First Bubble adapter uses original shared rules, original sprite generation/port
 
 ## Candidate transport
 See MATCH_TRANSPORT.md. The independent candidate server uses common admission, WS snapshots and teacher scheduling; no production migration.
+
+## Bubble audiovisual candidate
+Original sprite art and skill-specific drawing primitives and audio layers restored. Server settle carries actual impact/pop/fall/color-change/chain edge coordinates (presentation only; scoring and routing unchanged). Render-only motion samples a copied shot and ceiling slide with canonical flight, capped at one 15Hz interval; no predicted score or collision outcome. Event cursor suppresses duplicate and reconnect playback. Audio unlock via user gesture, same original assets and character-specific synthesized layers. Original cross-field duel flight, full BGM/cheer, exact audio/VFX perceptual parity and actual device FPS/audio checks remain. No deployment.

@@ -2,6 +2,10 @@ import {B_W,B_FH,B_LY,B_R,B_D,B_H,B_COLS,B_DEAD,B_BOMB,B_TINT,B_SKILLS,bX,bY,bLo
 import {BUBBLE_CHARACTER_CARDS} from './bubble-character-cards.mjs';
 import {makeBubbleSprites} from './bubble-sprites.mjs';
 import {bubbleAim,bubbleControl} from './bubble-input.mjs';
+import {sampleBubbleMotion} from './bubble-motion.mjs';
+import {makeBubbleEffects} from './bubble-effects.mjs';
+import {bubbleSkillSound} from './bubble-audio.mjs';
+import {unlock,sound} from './art-client.mjs';
 const make=(tag,cls='',text='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e;};
 const circle=(g,x,y,r,fill,stroke=null,lw=4)=>{g.beginPath();g.arc(x,y,r,0,Math.PI*2);if(fill){g.fillStyle=fill;g.fill();}if(stroke){g.strokeStyle=stroke;g.lineWidth=lw;g.stroke();}};
 const text=(g,s,x,y,size=22,color='#3b3229')=>{g.font='bold '+size+'px HojaTitle, sans-serif';g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';g.fillText(s,x,y);};
@@ -13,25 +17,25 @@ export const bubbleAdapter=Object.freeze({
   shell.root.classList.add('bubble-match');const canvas=make('canvas','bubble-match-canvas');canvas.setAttribute('aria-label','퍼즐버블 게임판');canvas.width=Math.ceil(B_W);canvas.height=Math.ceil(B_FH);shell.game.append(canvas);
   const g=canvas.getContext('2d',{alpha:false}),left=make('aside','bubble-match-status'),round=make('strong','bubble-round'),clock=make('strong','bubble-clock'),score=make('strong','bubble-score'),portrait=make('img','bubble-character'),skill=make('span','bubble-skill'),role=make('span','bubble-role'),connection=make('span','bubble-connection'),pending=make('div','bubble-pending');
   portrait.alt='';pending.setAttribute('aria-label','대기 공격');left.append(round,clock,score,portrait,skill,role,connection,pending);shell.slots.left.append(left);
-  let online=true,state=null,angle=0,pid=null,seq=0,busy=false,destroyed=false,raf=0,lastTick=-1,lastEvent=0,roundId=null,fx=[],traceKey='',trace=null,portraitPath='';
+  let online=true,state=null,angle=0,pid=null,seq=0,busy=false,destroyed=false,raf=0,lastTick=-1,lastEvent=0,roundId=null,receivedAt=0,baseline=true,traceKey='',trace=null,portraitPath='';
   const reduced=()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches===true;
-  const sprites=makeBubbleSprites(()=>{});
+  const sprites=makeBubbleSprites(()=>{}),effects=makeBubbleEffects({reduced,sound,skillSound:bubbleSkillSound});
   function releaseInputs(){if(pid!==null){try{canvas.releasePointerCapture(pid);}catch{}pid=null;}if(state?.field)angle=state.field.angle;}
   function enabled(){return online&&!destroyed&&state?.phase==='playing'&&!state.field?.lost&&['alive','support'].includes(state.players?.find(p=>p.id===state.selfId)?.status)&&!state.field?.shot&&!busy;}
   async function send(data){if(!enabled())return;busy=true;const n=seq++;try{await command({...data,seq:n});}finally{busy=false;}}
   const listen=(type,fn)=>canvas.addEventListener(type,fn,{passive:false});
-  listen('pointerdown',e=>{if(!enabled()||pid!==null||e.pointerType==='mouse'&&e.button!==0)return;const p=shell.toGamePoint(e);if(!p)return;e.preventDefault();shell.requestLandscape();const c=bubbleControl(p,state.field.skill.kind==='pocket');if(c){send(c);return;}pid=e.pointerId;angle=bubbleAim(p,angle);try{canvas.setPointerCapture(pid);}catch{}});
+  listen('pointerdown',e=>{if(!enabled()||pid!==null||e.pointerType==='mouse'&&e.button!==0)return;const p=shell.toGamePoint(e);if(!p)return;e.preventDefault();unlock();shell.requestLandscape();const c=bubbleControl(p,state.field.skill.kind==='pocket');if(c){send(c);return;}pid=e.pointerId;angle=bubbleAim(p,angle);try{canvas.setPointerCapture(pid);}catch{}});
   listen('pointermove',e=>{if(e.pointerId!==pid)return;e.preventDefault();const p=shell.toGamePoint(e,{allowOutside:true});if(p)angle=bubbleAim(p,angle);});
   listen('pointerup',e=>{if(e.pointerId!==pid)return;e.preventDefault();const a=angle;releaseInputs();send({action:'fire',angle:a});});
   for(const type of ['pointercancel','lostpointercapture'])listen(type,e=>{if(e.pointerId===pid)releaseInputs();});
   function update(v){
    if(!v?.field||!Array.isArray(v.field.rows))return;
-   const f=v.field;if(roundId!==v.round){roundId=v.round;seq=0;lastTick=-1;lastEvent=0;fx=[];releaseInputs();}
+   const f=v.field;if(roundId!==v.round){roundId=v.round;seq=0;lastTick=-1;lastEvent=0;baseline=true;effects.clear();releaseInputs();}
    if(f.tick<lastTick)return;
    const events=Array.isArray(f.events)?f.events:[];const latest=Math.max(f.eventSeq??0,...events.map(e=>e.seq),0);
-   // Never replay historic effects on first snapshot/reconnect.
-   if(lastTick>=0)for(const e of events){if(e.seq<=lastEvent)continue;if(e.type==='settle'&&e.removed>0&&!reduced()){fx.push({x:bX(f,e.r,e.c),y:bY(e.r),start:performance.now(),text:'+'+e.removed});}if(e.type==='support-reset'||e.type==='support-start')fx=[];}
-   fx=fx.slice(-12);lastEvent=Math.max(lastEvent,latest);lastTick=f.tick;state=v;seq=Math.max(seq,f.nextInputSeq??0);if(pid===null)angle=f.angle;
+   const now=performance.now();
+   if(baseline){effects.baseline(latest);baseline=false;}else effects.consume(events,f,now);
+   lastEvent=Math.max(lastEvent,latest);if(f.tick!==lastTick||f.eventSeq!==state?.field?.eventSeq)receivedAt=now;lastTick=f.tick;state=v;seq=Math.max(seq,f.nextInputSeq??0);if(pid===null)angle=f.angle;
    round.textContent=v.round+'라운드';const secs=Math.max(0,Math.ceil((v.deadline-v.asOf)/1000));clock.textContent=String(Math.floor(secs/60)).padStart(2,'0')+':'+String(secs%60).padStart(2,'0');
    score.textContent=f.score+'점';const c=BUBBLE_CHARACTER_CARDS.find(c=>c.id===f.character);if(c&&c.portrait!==portraitPath){portraitPath=c.portrait;portrait.src=c.portrait;portrait.alt=c.name;}skill.textContent=c?.skill??'';
    const me=v.players?.find(p=>p.id===v.selfId);role.textContent=v.phase==='finished'?'경기 종료':me?.status==='support'?'학급 지원 중':me?.status==='out'?'탈락':'생존 중';
@@ -41,29 +45,29 @@ export const bubbleAdapter=Object.freeze({
   }
   function draw(now){
    if(destroyed)return;raf=requestAnimationFrame(draw);if(!state?.field)return;
-   const f=state.field,k=f.skill,scale=canvas.width/B_W;g.setTransform(scale,0,0,canvas.height/B_FH,0,0);
+   const f=state.field,k=f.skill,motion=sampleBubbleMotion(f,now-receivedAt,{online:online&&state.phase==='playing',reduced:reduced()}),scale=canvas.width/B_W;g.setTransform(scale,0,0,canvas.height/B_FH,0,0);
    const bg=g.createLinearGradient(0,0,0,B_FH);bg.addColorStop(0,'#2d6f78');bg.addColorStop(.62,'#7fc3b8');bg.addColorStop(1,'#d8efe6');g.fillStyle=bg;g.fillRect(0,0,B_W,B_FH);
    const low=bLowest(f),danger=low>=B_DEAD-2,deadY=bY(B_DEAD)-B_R;
    g.save();g.strokeStyle=danger&&(!reduced()&&Math.floor(now/180)%2)?'#ff3b2f':'rgba(255,255,255,.75)';g.lineWidth=danger?8:4;g.setLineDash([22,16]);g.beginPath();g.moveTo(0,deadY);g.lineTo(B_W,deadY);g.stroke();g.restore();
-   for(let r=0;r<f.rows.length;r++)for(let c=0;c<B_COLS;c++)if(f.rows[r][c])sprites.draw(g,f.rows[r][c],bX(f,r,c),bY(r)-f.slide,1,1,danger);
+   for(let r=0;r<f.rows.length;r++)for(let c=0;c<B_COLS;c++)if(f.rows[r][c])sprites.draw(g,f.rows[r][c],bX(f,r,c),bY(r)-motion.slide,1,1,danger);
    if(!f.shot&&!f.lost&&state.phase==='playing'){
     const key=JSON.stringify([angle,f.shift,f.rows]);if(key!==traceKey){traceKey=key;trace=bTrace(f,angle);}
     const precise=k.kind==='time'&&k.left>0;g.save();g.globalAlpha=pid!==null||precise?1:.4;g.fillStyle=precise?'#dbfbff':'#0f4b45';let carry=(now/28)%44;
     for(let i=1;i<trace.pts.length;i++){const [a,b]=trace.pts[i-1],[c,d]=trace.pts[i],len=Math.hypot(c-a,d-b);let q=carry;while(q<len){circle(g,a+(c-a)*q/len,b+(d-b)*q/len,7,g.fillStyle);q+=44;}carry=q-len;}
     if(trace.cell&&(pid!==null||precise)){g.setLineDash([12,9]);circle(g,bX(f,...trace.cell),bY(trace.cell[0]),B_R-4,null,precise?'#dcffff':B_TINT[f.cur-1]??'#ffd25a',precise?9:6);}g.restore();
    }
-   if(f.shot)sprites.draw(g,f.shot.v,f.shot.x,f.shot.y,1,1,danger);
+   if(motion.shot){const sh=motion.shot;sprites.draw(g,sh.v,sh.x,sh.y,1,1,danger);if(sh.skill)effects.mark(g,{...f,shot:sh},sh.x,sh.y);}
    g.save();g.translate(B_W/2,B_LY);const base=g.createRadialGradient(0,0,10,0,0,B_D*.95);base.addColorStop(0,'#2f9c8c');base.addColorStop(1,'#14574f');circle(g,0,0,B_D*.82,base,'rgba(255,255,255,.7)',6);g.rotate(angle);g.fillStyle='#f3e5c0';g.strokeStyle='#4b3e35';g.lineWidth=5;g.beginPath();g.moveTo(-20,-B_D*.72);g.lineTo(0,-B_D*1.08);g.lineTo(20,-B_D*.72);g.closePath();g.fill();g.stroke();g.restore();
-   if(!f.shot&&!f.lost)sprites.draw(g,f.cur,B_W/2,B_LY,1,1,danger);
+   if(!f.shot&&!f.lost){sprites.draw(g,f.cur,B_W/2,B_LY,1,1,danger);if(k.armed&&f.cur!==B_BOMB)effects.mark(g,f,B_W/2,B_LY);}
    const nx=B_W/2+B_D*2.1,ny=B_LY+B_D*.08,x=B_W/2-B_D*2.1;
    circle(g,nx,ny,B_D*.66,'rgba(255,255,255,.72)','#4b3e35');sprites.draw(g,f.next,nx,ny,.78,1,danger);text(g,'눌러서 바꾸기',nx,ny+B_D*.82);
    if(k.kind==='pocket'){circle(g,x,ny,B_D*.66,'rgba(255,255,255,.72)','#4b3e35');sprites.draw(g,f.keep,x,ny,.78,1,danger);text(g,'급식 주머니',x,ny+B_D*.82);}
    else{const sp=B_SKILLS[f.character],ready=k.gauge>=100&&!k.armed&&!k.left&&!f.shot;g.fillStyle=ready?sp.color:'rgba(255,255,255,.78)';g.strokeStyle=sp.color;g.lineWidth=5;g.beginPath();g.roundRect(x-72,ny-36,144,70,12);g.fill();g.stroke();text(g,k.armed?'장전!':k.left>0?Math.ceil(k.left)+'초':ready?'필살기!':'기세 '+Math.floor(k.gauge)+'%',x,ny,27,ready?'#fff':'#3b3229');g.fillStyle='rgba(59,50,41,.22)';g.fillRect(x-70,ny+42,140,10);g.fillStyle=sp.color;g.fillRect(x-70,ny+42,140*k.gauge/100,10);}
-   fx=fx.filter(p=>now-p.start<500);for(const p of fx){const t=(now-p.start)/500;g.save();g.globalAlpha=1-t;circle(g,p.x,p.y,B_R*(1+t*1.3),null,'#fff1b3',5);text(g,p.text,p.x,p.y-t*45,32,'#fff');g.restore();}
+   effects.draw(g,f,sprites,now);
    if(state.phase==='finished'||state.players?.find(p=>p.id===state.selfId)?.status==='out'){g.fillStyle='#18253088';g.fillRect(0,0,B_W,B_FH);text(g,state.phase==='finished'?'경기 종료':'탈락',B_W/2,B_LY*.4,64,'#fff4d3');}
    g.setTransform(1,0,0,1,0,0);
   }
   raf=requestAnimationFrame(draw);
-  return {update,releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online)releaseInputs();},destroy(){destroyed=true;releaseInputs();cancelAnimationFrame(raf);sprites.destroy();canvas.remove();left.remove();}};
+  return {update,releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;effects.clear();}},destroy(){destroyed=true;releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
  }
 });
