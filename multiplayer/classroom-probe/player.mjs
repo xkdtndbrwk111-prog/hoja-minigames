@@ -1,4 +1,6 @@
 import {mountMatchScene} from '../platform/match-scene.mjs';import {adapterFor} from './adapters.mjs';
+import {mountLandscapePage} from '../platform/landscape-game.mjs';
+mountLandscapePage(document.querySelector('main'));
 const $=id=>document.getElementById(id),entry=new URLSearchParams(location.hash.slice(1)).get('entry')||sessionStorage.getItem('probe-entry');if(entry){sessionStorage.setItem('probe-entry',entry);history.replaceState(null,'',location.pathname);}
 let seat=null,self=null,scene=null,view=null,busy=false,editing=false,config=null,inputBusy=false;const key='probe-seat';
 async function api(op,body){const r=await fetch('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.error);return j;}

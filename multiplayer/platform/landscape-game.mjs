@@ -54,3 +54,28 @@ export function mountLandscapeGame({layout,onGeometryChange=()=>{},releaseInputs
   }
  };
 }
+
+// Student admission, selection and inter-round lobby always use the same landscape
+// geometry as the game. A portrait-held device rotates the *landscape surface*,
+// never switches to a portrait layout. The gameplay shell is a sibling on body.
+export function mountLandscapePage(host,{window:win=globalThis.window}={}){
+ if(!host||host.ownerDocument!==win?.document||host.dataset.landscapePage)throw Error('invalid landscape page');
+ const doc=win.document,styleBefore=host.getAttribute('style'),previous=[doc.documentElement,doc.body].map(e=>[e,e.style.overflow,e.style.overscrollBehavior]);
+ const probe=doc.createElement('div');Object.assign(probe.style,{position:'fixed',visibility:'hidden',pointerEvents:'none',width:'0',height:'0',paddingTop:'env(safe-area-inset-top, 0px)',paddingRight:'env(safe-area-inset-right, 0px)',paddingBottom:'env(safe-area-inset-bottom, 0px)',paddingLeft:'env(safe-area-inset-left, 0px)'});doc.body.append(probe);
+ host.dataset.landscapePage='true';for(const [e] of previous){e.style.overflow='hidden';e.style.overscrollBehavior='none';}
+ Object.assign(host.style,{position:'fixed',margin:'0',maxWidth:'none',maxHeight:'none',minWidth:'0',boxSizing:'border-box',transformOrigin:'0 0',overflowX:'hidden',overflowY:'auto',overscrollBehavior:'contain'});
+ const vv=win.visualViewport,orientation=win.screen?.orientation;
+ let last='',destroyed=false,raf=0,timers=[],geometry=null;
+ function refresh(){if(destroyed)return false;const width=vv?.width??win.innerWidth,height=vv?.height??win.innerHeight;if(!(width>0&&height>0))return false;
+  const style=win.getComputedStyle(probe),insets=Object.fromEntries(names.map(k=>[k,parseFloat(style.getPropertyValue('padding-'+k))||0]));
+  const g=landscapeGeometry({width,height,x:vv?.offsetLeft??0,y:vv?.offsetTop??0,insets}),key=JSON.stringify(g);if(key===last)return false;last=key;geometry=g;
+  Object.assign(host.style,{left:px(g.physical.x),top:px(g.physical.y),width:px(g.safe.width),height:px(g.safe.height),transform:(g.rotated?'translateX('+px(g.physical.width)+') rotate(90deg) ':'')+'translate('+px(g.safe.x)+','+px(g.safe.y)+')'});
+  host.style.setProperty('--landscape-w',px(g.safe.width));host.style.setProperty('--landscape-h',px(g.safe.height));
+  host.dataset.rotated=String(g.rotated);host.dataset.compact=String(g.safe.height<470);host.dataset.narrow=String(g.safe.width<700);return true;
+ }
+ function schedule(){if(!destroyed&&!raf)raf=win.requestAnimationFrame(()=>{raf=0;refresh();});}
+ function settle(){schedule();for(const t of timers)win.clearTimeout(t);timers=[120,400,850].map(ms=>win.setTimeout(schedule,ms));}
+ const listeners=[];function listen(target,event,fn){if(target?.addEventListener){target.addEventListener(event,fn);listeners.push([target,event,fn]);}}
+ listen(win,'resize',schedule);listen(vv,'resize',schedule);listen(vv,'scroll',schedule);listen(orientation,'change',settle);listen(win,'orientationchange',settle);listen(win,'pageshow',settle);refresh();
+ return {refresh,get geometry(){return geometry?structuredClone(geometry):null;},destroy(){if(destroyed)return;destroyed=true;if(raf)win.cancelAnimationFrame(raf);for(const t of timers)win.clearTimeout(t);for(const [target,event,fn] of listeners)target.removeEventListener(event,fn);probe.remove();for(const k of ['landscapePage','rotated','compact','narrow'])delete host.dataset[k];if(styleBefore===null)host.removeAttribute('style');else host.setAttribute('style',styleBefore);for(const [e,o,s] of previous){e.style.overflow=o;e.style.overscrollBehavior=s;}}};
+}

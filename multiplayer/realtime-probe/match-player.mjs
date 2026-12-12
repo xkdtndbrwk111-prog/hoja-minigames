@@ -1,5 +1,7 @@
 import {createMatchTransport} from '../platform/match-transport.mjs';
 import {mountMatchScene} from '../platform/match-scene.mjs';
+import {mountLandscapePage} from '../platform/landscape-game.mjs';
+mountLandscapePage(document.getElementById('main'));
 import {bubbleAdapter} from '../advanced/bubble-adapter.mjs';
 import {unlock,audioDiagnostic} from '../advanced/art-client.mjs';
 import {mountFieldDiagnostics} from '../platform/field-diagnostics.mjs';

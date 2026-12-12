@@ -5,3 +5,14 @@ body{margin:0;background:#26313d;color:#fff;font:14px system-ui,sans-serif}#main
 .field-diagnostics{position:fixed;z-index:2147483646;left:50%;top:50%;transform:translate(-50%,-50%);width:min(580px,90vw);max-height:90vh;overflow:auto;box-sizing:border-box;padding:16px;background:#17212e;color:#fff;border:1px solid #adb8c5;border-radius:12px;font:14px system-ui,sans-serif}.field-diagnostics textarea{display:block;width:100%;box-sizing:border-box;color:#111;background:#fff;font:12px monospace}.field-diagnostics button{margin:8px 8px 0 0;padding:8px 12px;}
 
 #identityBar{max-width:1440px}#main{max-width:1464px;margin:auto;padding:clamp(6px,1vw,12px)}
+
+/* Entry and lobby share the logical landscape surface; no portrait form variant. */
+#main[data-landscape-page]{padding:clamp(4px,calc(var(--landscape-w)*.008),12px)}
+#main[data-landscape-page] #entry{max-width:720px;margin:clamp(4px,calc(var(--landscape-h)*.03),24px) auto;padding:clamp(8px,calc(var(--landscape-w)*.02),18px)}
+#main[data-landscape-page] #joinForm{grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+#main[data-landscape-page] #joinForm label{grid-column:1}
+#main[data-landscape-page] #joinForm #join{grid-column:2;grid-row:1}
+#main[data-landscape-page] #joinForm #cancelEdit{grid-column:2}
+#main[data-landscape-page][data-compact=true] #identityBar{margin:2px auto}
+#main[data-landscape-page][data-compact=true] #identityBar button{padding:4px 8px}
+#netStatus:empty{display:none}
