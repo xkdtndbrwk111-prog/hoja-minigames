@@ -76,6 +76,13 @@ export class SurvivalSession{
   const p=this.#command({round,id,seq},now,'support');if(!this.#classLive(p.identity.classId).length)throw Error('class eliminated');
   p.lastSeq=seq;p.lastSupport=now;return true;
  }
+ // Trusted adapter only. Cancel pending rows FIFO, whether still waiting or ready.
+ pendingCount({round,id}){this.#assertRound(round);const p=this.#player(id);return p.status==='alive'?p.queue.length:0;}
+ cancelRows({round,id,rows,kind},now){
+  this.#assertRound(round);if(!int(rows,1,4096)||!['self-cancel','shield'].includes(kind)||kind==='self-cancel'&&this.mode!=='individual')throw Error('invalid cancellation');
+  const p=this.#player(id);if(p.status!=='alive')throw Error('not alive');this.advance(now);if(this.#phase!=='playing')return 0;
+  const canceled=p.queue.splice(0,rows);for(const row of canceled)this.#emit(kind,{target:id,attackId:row.id,rocks:row.rocks},now);return canceled.length;
+ }
  // Game adapter consumes at most one ready row between shots. No mid-flight mutation.
  takeRow({round,id},now){this.#assertRound(round);const p=this.#player(id);if(p.status!=='alive')throw Error('not alive');this.advance(now);if(this.#phase!=='playing')return null;const i=p.queue.findIndex(q=>q.state==='ready');if(i<0)return null;const [row]=p.queue.splice(i,1);p.received++;this.#emit('land',{target:id,attackId:row.id,rocks:row.rocks},now);return clone(row);}
  // Batch losses from the same simulation step to avoid arbitrary sequential winners.

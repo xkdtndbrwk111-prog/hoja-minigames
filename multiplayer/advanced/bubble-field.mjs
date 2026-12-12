@@ -21,7 +21,7 @@ export class BubbleField{
  }
  #emit(type,data={}){this.#events.push({seq:++this.#seq,tick:this.#tick,type,...data});if(this.#events.length>128)this.#events.shift();}
  get lost(){return this.#f.lost;}get role(){return this.#role;}get tick(){return this.#tick;}
- get skillKind(){return this.#f.skill.kind;}
+ get skillKind(){return this.#f.skill.kind;}get inFlight(){return this.#f.shot!==null;}
  #pocket(){return this.#f.skill.kind==='pocket';}
  // Server chooses whether to enable active shield in class mode; default field retains original skill.
  command({seq,action,angle,slot='next'}, {allowShield=true}={}){
