@@ -16,7 +16,7 @@ export function createMatchTransport({url,sessionId,playerToken,onView=()=>{},on
    if(m.type==='ack'){const p=pending.get(m.requestId);if(p){pending.delete(m.requestId);clearTimeout(p.timer);p.resolve({accepted:m.accepted===true,view:m.view});}}
   });
   sock.addEventListener('error',()=>{if(mine===epoch)status('reconnecting');});
-  sock.addEventListener('close',e=>{if(mine!==epoch)return;clearTimeout(authTimer);ready=false;failPending();if(closed||terminal)return;if(e.code===4001){terminal=true;status('replaced');return;}status('reconnecting');const delay=Math.min(4000,250*2**Math.min(retry++,4));reconnect=setTimeout(connect,delay);});
+  sock.addEventListener('close',e=>{if(mine!==epoch)return;clearTimeout(authTimer);ready=false;failPending();if(closed||terminal)return;if(e.code===4001){terminal=true;status('replaced');return;}if(e.code===4003){terminal=true;status('unauthorized');return;}status('reconnecting');const delay=Math.min(4000,250*2**Math.min(retry++,4));reconnect=setTimeout(connect,delay);});
  }
  function request(type,payload){
   if(!ready||!ws||ws.readyState!==1)return Promise.reject(Error('not connected'));

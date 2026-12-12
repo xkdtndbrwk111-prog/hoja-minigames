@@ -9,10 +9,21 @@ try{await until(async()=> (await wd('/status')).ready);const teach=(await wd('/s
  await wd('/session/'+teach+'/url','POST',{url:base+'/teacher.html'});
  await exec(teach,'document.querySelector("#token").value='+JSON.stringify(admin)+';document.querySelector("#auth button").click()');
  await until(()=>exec(teach,'return document.querySelector("#connection").textContent.includes("연결됨")&&document.querySelectorAll("#invites a").length===2'));
- await exec(teach,'document.querySelector("#mode").value="class";document.querySelector("#duration").value=10;document.querySelector("#seats1").value=2;document.querySelector("#seats2").value=1;document.querySelector("#expected").value=3;document.querySelector("#setup button").click()');
+ await exec(teach,'document.querySelector("#mode").value="class";document.querySelector("#duration").value=10;document.querySelector("#seats1").value=2;document.querySelector("#seats2").value=1;document.querySelector("#expected").value=3;document.querySelector("#linked1").value="1,학생가\\n3,학생나";document.querySelector("#setup button").click()');
  await until(()=>exec(teach,'return document.querySelector("#roster-summary").textContent.includes("목표 3명")'));
  const [a,b]=(await teacher('invitations')).classes,x=await browser(a,1024,768),y=await browser(b,480,1000);
- await until(()=>exec(teach,'return document.querySelector("#roster-summary").textContent.includes("2명 입장")&&document.querySelector("#roster").textContent.includes("학생")'));
+ await until(()=>exec(teach,'return document.querySelector("#roster-summary").textContent.includes("2명 입장")&&document.querySelector("#roster").textContent.includes("학생가")'));
+ await until(()=>exec(x,'return !document.querySelector("#editSeat").hidden&&document.querySelector("#identity").textContent.includes("학생가")'));
+ await exec(x,'document.querySelector("#editSeat").click()');
+ await until(()=>exec(x,'return !document.querySelector("#entry").hidden&&!document.querySelector("#joinForm").hidden&&document.querySelector("#nameLabel").hidden&&document.querySelector("#number").value==="1"'));
+ await exec(x,'document.querySelector("#number").value="3";document.querySelector("#join").click()');
+ await until(()=>exec(x,'return document.querySelector("#entry").hidden&&document.querySelector("#identity").textContent.includes("학생나")'));
+ await until(()=>exec(y,'return !document.querySelector("#editSeat").hidden'));
+ await exec(y,'document.querySelector("#editSeat").click()');
+ await until(()=>exec(y,'return !document.querySelector("#entry").hidden&&!document.querySelector("#nameLabel").hidden&&document.querySelector("#name").value==="학생"'));
+ await exec(y,'document.querySelector("#name").value="수정";document.querySelector("#join").click()');
+ await until(()=>exec(y,'return document.querySelector("#entry").hidden&&document.querySelector("#identity").textContent.includes("수정")'));
+ await until(()=>exec(teach,'return document.querySelector("#roster").textContent.includes("학생나")&&document.querySelector("#roster").textContent.includes("수정")&&!document.querySelector("#roster").textContent.includes("학생가")'));
  assert.equal((await fetch(base+'/api/admin/teacher-status',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,403);
  assert.ok(!(await teacher('status')).roster.some(p=>'name' in p));
  assert.equal((await fetch(base+'/api/admin/setup',{method:'POST',headers:{Authorization:'Bearer '+admin,'Content-Type':'application/json'},body:JSON.stringify({sessionId:(await teacher('teacher-status')).sessionId,mode:'individual',classes:[{label:'1반',capacity:3}],durationMs:10000,expected:null})})).status,400);
@@ -23,5 +34,5 @@ try{await until(async()=> (await wd('/status')).ready);const teach=(await wd('/s
  await exec(y,'const original=WebSocket.prototype.send;WebSocket.prototype.send=function(raw){const m=JSON.parse(raw);if(m.type==="input"){window.testInput=m;this.addEventListener("message",function onAck(e){const r=JSON.parse(e.data);if(r.type==="ack"&&r.requestId===m.requestId){window.testAck=r;this.removeEventListener("message",onAck);}});}return original.call(this,raw);};');
  const point=await exec(y,'const r=document.querySelector("canvas").getBoundingClientRect();return {x:Math.round(r.left+r.width*.5),y:Math.round(r.top+r.height*.5)}');await wd('/session/'+y+'/actions','POST',{actions:[{type:'pointer',id:'finger',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',duration:0,x:point.x,y:point.y,origin:'viewport'},{type:'pointerDown',button:0},{type:'pointerUp',button:0}]}]});
  await until(()=>exec(y,'return window.testAck?.accepted===true&&window.testInput?.action==="fire"'));
- await wd('/session/'+x+'/refresh','POST',{});await until(()=>exec(x,'return document.querySelector(".bubble-character")?.alt==="나한상"'));assert.equal((await teacher('status')).roster.length,2);await until(()=>exec(teach,'return document.querySelector("#result-status").textContent.includes("1개 저장 결과")&&document.querySelector("#results").textContent.includes("미정산")'));assert.equal((await teacher('results')).results[0].acked,false);console.log('GO_HOST_BROWSER_PASS teacher setup and named roster, start below target, two browser students, rotated fire ACK, reload reconnect, durable read-only result');
+ await wd('/session/'+x+'/refresh','POST',{});await until(()=>exec(x,'return document.querySelector(".bubble-character")?.alt==="나한상"'));assert.equal((await teacher('status')).roster.length,2);await until(()=>exec(teach,'return document.querySelector("#result-status").textContent.includes("1개 저장 결과")&&document.querySelector("#results").textContent.includes("미정산")'));assert.equal((await teacher('results')).results[0].acked,false);console.log('GO_HOST_BROWSER_PASS mixed linked/manual admission correction, teacher roster, start below target, rotated fire ACK, reload reconnect, durable read-only result');
 }finally{for(const id of ids)await wd('/session/'+id,'DELETE').catch(()=>{});driver.kill();proc.kill();}

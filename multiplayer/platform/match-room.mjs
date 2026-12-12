@@ -14,6 +14,10 @@ export class MatchRoom{
  roster(){return this.#admission.publicRoster();}
  teacherRoster(){return this.#admission.teacherRoster();}
  get startAt(){return this.#startAt;}
+ get admissionOpen(){return this.#engine===null;}
+ self({sessionId,playerToken}){if(sessionId!==this.sessionId)throw Error('stale session');return {...this.#admission.self(playerToken),sessionId};}
+ correct({sessionId,playerToken,number,name}){if(sessionId!==this.sessionId||!this.admissionOpen)throw Error('admission closed or stale session');return {...this.#admission.correct(playerToken,number,name),sessionId};}
+ release({sessionId,id}){if(sessionId!==this.sessionId||!this.admissionOpen)throw Error('admission closed or stale session');this.#admission.release(id);this.#ids.delete(id);this.#prefs.delete(id);return {released:true};}
  history(){return this.#engine?.history?.()??[];}
  #clock(now){if(!Number.isFinite(now)||now<this.#lastNow)throw Error('clock regression');this.#lastNow=now;}
  prepare(now,delayMs){
@@ -40,6 +44,6 @@ export class MatchRoom{
   if(!this.#ids.has(id))throw Error('unknown seat');
   let v;if(this.#engine)v=this.#engine.view(id,{after,fieldAfter,batch});
   else v={round:1,phase:'waiting',...(this.#factory.eligible?.length?{selection:{waiting:true,eligible:[...this.#factory.eligible],choice:this.#prefs.get(id)??null,assigned:null}}:{})};
-  return {...v,revision:++this.#revision,sessionId:this.sessionId,selfId:id,serverNow:this.#lastNow,startAt:this.#startAt,...(v.phase==='waiting'?{players:batch?(batch.waitingRoster??=Object.freeze(this.roster().map(Object.freeze))):this.roster()}: {})};
+  return {...v,revision:++this.#revision,sessionId:this.sessionId,selfId:id,serverNow:this.#lastNow,startAt:this.#startAt,admissionOpen:this.admissionOpen,...(v.phase==='waiting'?{players:batch?(batch.waitingRoster??=Object.freeze(this.roster().map(Object.freeze))):this.roster()}: {})};
  }
 }

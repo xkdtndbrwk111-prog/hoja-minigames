@@ -25,6 +25,9 @@ export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capa
   if(path==='/api/admin/status'){if(!auth(req))return json(res,403,{error:'forbidden'});return json(res,200,{phase:room.phase,round:room.round,connected:peers.size,roster:room.roster(),lagMs:room.lag,fault});}
   if(path==='/api/invitation')return json(res,200,room.available((await body(req)).entryToken));
   if(path==='/api/join')return json(res,200,room.claim(await body(req)));
+  if(path==='/api/self')return json(res,200,room.self(await body(req)));
+  if(path==='/api/correct')return json(res,200,room.correct(await body(req)));
+  if(path==='/api/admin/release'){if(!auth(req))return json(res,403,{error:'forbidden'});const b=await body(req),result=room.release(b),old=peers.get(b.id);if(old){peers.delete(b.id);old.ws.close(4003,'seat revoked');}return json(res,200,result);}
   return json(res,404,{error:'not found'});
  }catch(e){return json(res,400,{error:String(e.message).slice(0,100)});}});
  server.on('upgrade',(req,socket,head)=>{if(req.url!=='/match'||req.headers.origin!=='http://'+req.headers.host||wss.clients.size>=capacity+20){socket.destroy();return;}wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));});

@@ -31,7 +31,7 @@ var hostBundle []byte
 var webFiles embed.FS
 
 type hostFrame struct { Key string `json:"key"`; Message string `json:"message"` }
-type hostReply struct { OK bool `json:"ok"`; Error string `json:"error"`; Body json.RawMessage `json:"body"`; Frames []hostFrame `json:"frames"`; Close []string `json:"close"`; Completed []completedRound `json:"completed"`; LagMS float64 `json:"lagMs"` }
+type hostReply struct { OK bool `json:"ok"`; Error string `json:"error"`; Body json.RawMessage `json:"body"`; Frames []hostFrame `json:"frames"`; Close []string `json:"close"`; Completed []completedRound `json:"completed"`; Revoked []string `json:"revoked"`; LagMS float64 `json:"lagMs"` }
 type outbound struct { kind int; data []byte; close bool }
 type hostPeer struct { socket *websocket.Conn; queue chan outbound; done chan struct{}; once sync.Once }
 func(p *hostPeer) stop(){p.once.Do(func(){close(p.done);p.socket.Close()})}
@@ -51,7 +51,7 @@ func(h *matchHost) callLocked(op,key string,message json.RawMessage)(hostReply,e
  c:=map[string]any{"op":op,"key":key,"now":float64(time.Since(h.start))/float64(time.Millisecond)};if message!=nil{c["message"]=message};raw,err:=json.Marshal(c);if err!=nil{return hostReply{},err}
  v,err:=h.dispatch(goja.Undefined(),h.vm.ToValue(string(raw)));if err!=nil{return hostReply{},err};var reply hostReply;if err=json.Unmarshal([]byte(v.String()),&reply);err!=nil{return hostReply{},err}
  if reply.LagMS>h.maxLag{h.maxLag=reply.LagMS};for _,c:=range reply.Completed{if h.store==nil{return hostReply{},errors.New("result store not configured")};if err=h.store.save(c);err!=nil{return hostReply{},err}}
- for _,k:=range reply.Close{h.closePeer(k,4001,"replaced")}
+ for _,k:=range reply.Revoked{h.closePeer(k,4003,"seat revoked")};for _,k:=range reply.Close{h.closePeer(k,4001,"replaced")}
  for _,f:=range reply.Frames{if p:=h.peers[f.Key];p!=nil{select{case p.queue<-outbound{kind:websocket.TextMessage,data:[]byte(f.Message)}:default:h.slow.Add(1);p.stop();delete(h.peers,f.Key); // reader cleanup removes JS peer
  }}}
  return reply,nil
@@ -84,9 +84,9 @@ func(h *matchHost) handler()http.Handler{
   if r.URL.Path=="/match"&&r.Method=="GET"{h.ws(w,r);return}
   if r.Method=="GET"&&!strings.HasPrefix(r.URL.Path,"/api/"){name:=strings.TrimPrefix(r.URL.Path,"/");if name==""{name="index.html"};info,e:=fs.Stat(web,name);if e!=nil||info.IsDir(){http.NotFound(w,r);return};if strings.HasSuffix(name,".mjs"){w.Header().Set("Content-Type","text/javascript; charset=utf-8")};files.ServeHTTP(w,r);return}
   if r.Method!="POST"{jsonReply(w,404,map[string]string{"error":"not found"});return};if r.Header.Get("Origin")!=""&&!sameOrigin(r){jsonReply(w,403,map[string]string{"error":"origin"});return}
-  ops:=map[string]string{"/api/admin/invitations":"invitations","/api/admin/status":"status","/api/admin/teacher-status":"teacherStatus","/api/admin/setup":"setup","/api/admin/prepare":"prepare","/api/admin/metrics":"metrics","/api/admin/results":"results","/api/admin/results/ack":"resultAck","/api/invitation":"invitation","/api/join":"join"};op,ok:=ops[r.URL.Path];if !ok{jsonReply(w,404,map[string]string{"error":"not found"});return}
+  ops:=map[string]string{"/api/admin/invitations":"invitations","/api/admin/status":"status","/api/admin/teacher-status":"teacherStatus","/api/admin/setup":"setup","/api/admin/release":"release","/api/self":"self","/api/correct":"correct","/api/admin/prepare":"prepare","/api/admin/metrics":"metrics","/api/admin/results":"results","/api/admin/results/ack":"resultAck","/api/invitation":"invitation","/api/join":"join"};op,ok:=ops[r.URL.Path];if !ok{jsonReply(w,404,map[string]string{"error":"not found"});return}
   if strings.HasPrefix(r.URL.Path,"/api/admin/")&&subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),[]byte("Bearer "+h.admin))!=1{jsonReply(w,403,map[string]string{"error":"forbidden"});return}
-  r.Body=http.MaxBytesReader(w,r.Body,4096);raw,e:=io.ReadAll(r.Body);var object map[string]json.RawMessage;if e!=nil||json.Unmarshal(raw,&object)!=nil||object==nil{jsonReply(w,400,map[string]string{"error":"invalid request"});return}
+  limit:=int64(4096);if op=="setup"{limit=65536};r.Body=http.MaxBytesReader(w,r.Body,limit);raw,e:=io.ReadAll(r.Body);var object map[string]json.RawMessage;if e!=nil||json.Unmarshal(raw,&object)!=nil||object==nil{jsonReply(w,400,map[string]string{"error":"invalid request"});return}
   if op=="metrics"||op=="results"||op=="resultAck"{h.nativeAdmin(w,op,raw);return}
   reply,e:=h.call(op,"",raw);if e!=nil{jsonReply(w,503,map[string]string{"error":"match fault"});return};if !reply.OK{jsonReply(w,400,map[string]string{"error":reply.Error});return};jsonReply(w,200,reply.Body)
  })
