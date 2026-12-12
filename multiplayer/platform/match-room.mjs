@@ -1,5 +1,6 @@
 // Game-neutral, in-memory candidate session. Teacher owns admission/start; game adapter owns simulation.
 import {AdmissionRoster} from './admission.mjs';
+import {seriesSummary} from './battle-series.mjs';
 export class MatchRoom{
  #admission;#factory;#engine=null;#prefs=new Map();#startAt=null;#nextTick=0;#revision=0;#lastNow=0;#lag=0;#ids=new Set();
  constructor({classes,capacity=150,game,nicknameCheck}){
@@ -24,7 +25,7 @@ export class MatchRoom{
  prepare(now,delayMs){
   this.advance(now);if(!Number.isInteger(delayMs)||delayMs<0||delayMs>60000||this.#startAt!==null||this.phase==='playing')throw Error('invalid preparation');
   if(!this.#engine){const roster=this.roster();if(roster.length<2)throw Error('need two players');const engine=this.#factory.create(roster);this.#admission.lock();this.#engine=engine;for(const [id,c] of this.#prefs)this.#engine.choose(id,c);this.#prefs.clear();}
-  else if(this.phase==='finished')this.#engine.prepareNextRound();else throw Error('already preparing');
+  else if(this.phase==='finished'){if(this.#factory.seriesRounds&&this.#engine.round>=this.#factory.seriesRounds)throw Error('series complete');this.#engine.prepareNextRound();}else throw Error('already preparing');
   this.#startAt=now+delayMs;this.advance(now);return {round:this.round,phase:this.phase,startAt:this.#startAt};
  }
  advance(now){
@@ -45,6 +46,6 @@ export class MatchRoom{
   if(!this.#ids.has(id))throw Error('unknown seat');
   let v;if(this.#engine)v=this.#engine.view(id,{after,fieldAfter,batch});
   else v={round:1,phase:'waiting',...(this.#factory.eligible?.length?{selection:{waiting:true,eligible:[...this.#factory.eligible],choice:this.#prefs.get(id)??null,assigned:null}}:{})};
-  return {...v,revision:++this.#revision,sessionId:this.sessionId,selfId:id,serverNow:this.#lastNow,startAt:this.#startAt,admissionOpen:this.admissionOpen,...(v.phase==='waiting'?{lobbyTotal:this.#admission.lobbyCapacity(id),players:batch?(batch.waitingRoster??=Object.freeze(this.roster().map(p=>Object.freeze(online?{...p,online:online.has(p.id)}:p)))):this.roster().map(p=>online?{...p,online:online.has(p.id)}:p)}: {})};
+  return {...v,...(this.#factory.seriesRounds?{series:batch?(batch.series??=seriesSummary(this.history(),this.#factory.seriesRounds)):seriesSummary(this.history(),this.#factory.seriesRounds)}:{}),revision:++this.#revision,sessionId:this.sessionId,selfId:id,serverNow:this.#lastNow,startAt:this.#startAt,admissionOpen:this.admissionOpen,...(v.phase==='waiting'?{lobbyTotal:this.#admission.lobbyCapacity(id),players:batch?(batch.waitingRoster??=Object.freeze(this.roster().map(p=>Object.freeze(online?{...p,online:online.has(p.id)}:p)))):this.roster().map(p=>online?{...p,online:online.has(p.id)}:p)}: {})};
  }
 }

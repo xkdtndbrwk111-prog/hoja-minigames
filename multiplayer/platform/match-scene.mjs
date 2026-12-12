@@ -37,7 +37,7 @@ export function mountMatchScene(host,{adapter,sendChoice,sendInput}={}){
  function update(next){
   if(destroyed||!acceptMatchSnapshot(snapshot,next))return false;
   const newRound=snapshot?.round!==next.round;snapshot=next;
-  if(next.phase==='waiting'){if(shell)teardown();lobby.hidden=false;waiting.hidden=false;waiting.textContent=Number.isFinite(next.startAt)&&Number.isFinite(next.serverNow)?'경기 시작까지 '+Math.max(0,Math.ceil((next.startAt-next.serverNow)/1000))+'초':'경기 시작 대기 중';picker?.update(next);paintLobby();return true;}
+  if(next.phase==='waiting'){if(shell)teardown();lobby.hidden=false;waiting.hidden=false;waiting.textContent=Number.isFinite(next.startAt)&&Number.isFinite(next.serverNow)?'경기 시작까지 '+Math.max(0,Math.ceil((next.startAt-next.serverNow)/1000))+'초':'경기 시작 대기 중';if(next.series)waiting.textContent='제 '+next.round+' / '+next.series.limit+'회전 · '+waiting.textContent;picker?.update(next);paintLobby();return true;}
   lobby.hidden=true;paintLobby();picker?.update(next);
   if(newRound&&shell)teardown();
   if(!shell){shell=mountLandscapeGame({layout:adapter.layout,releaseInputs:r=>game?.releaseInputs?.(r),onGeometryChange:g=>game?.geometryChanged?.(g)});
