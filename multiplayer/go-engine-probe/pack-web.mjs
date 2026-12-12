@@ -1,0 +1,8 @@
+import {readFileSync,mkdirSync,copyFileSync,readdirSync,existsSync} from 'node:fs';import {dirname,join} from 'node:path';import {SFX_FILES} from '../../src/shared/audio-config.mjs';
+const root=new URL('../../',import.meta.url).pathname,output=new URL('./web/',import.meta.url).pathname;
+function copy(src,dst=src){const target=join(output,dst);mkdirSync(dirname(target),{recursive:true});copyFileSync(join(root,src),target);}
+const server=readFileSync(join(root,'multiplayer/realtime-probe/match-server.mjs'),'utf8'),files=server.match(/const clientFiles=\[(.*?)\];/s)?.[1];if(!files)throw Error('client allowlist missing');
+for(const m of files.matchAll(/'([^']+)'/g))copy('multiplayer/'+m[1]);
+copy('multiplayer/realtime-probe/match.html','index.html');copy('src/shared/bubble-rules.mjs');copy('src/shared/audio-config.mjs','shared/audio-config.mjs');
+for(const name of readdirSync(join(root,'src/assets/images/core/portraits')))if(/^[a-z_]+_\d\d_[a-z]+\.webp$/.test(name))copy('src/assets/images/core/portraits/'+name,'art/images/core/portraits/'+name);
+for(const name of new Set(Object.values(SFX_FILES).flat()))for(const path of ['audio/'+name+'.ogg','audio/backup/'+name+'.mp3'])if(existsSync(join(root,'src/assets',path)))copy('src/assets/'+path,'art/'+path);

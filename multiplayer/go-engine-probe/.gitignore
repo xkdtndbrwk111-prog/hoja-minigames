@@ -1,4 +1,6 @@
 engine.bundle.js
+host.bundle.js
+web/
 fixture.json
 engine-android-arm64
 engine-linux-amd64

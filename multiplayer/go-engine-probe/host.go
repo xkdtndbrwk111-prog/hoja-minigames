@@ -1,0 +1,88 @@
+package main
+
+import (
+ "crypto/rand"
+ "crypto/subtle"
+ "embed"
+ "encoding/hex"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "io"
+ "io/fs"
+ "net"
+ "net/http"
+ "os"
+ "strings"
+ "sync"
+ "time"
+ "github.com/dop251/goja"
+ "github.com/gorilla/websocket"
+ "github.com/rivo/uniseg"
+)
+
+//go:embed host.bundle.js
+var hostBundle []byte
+//go:embed web
+var webFiles embed.FS
+
+type hostFrame struct { Key string `json:"key"`; Message string `json:"message"` }
+type hostReply struct { OK bool `json:"ok"`; Error string `json:"error"`; Body json.RawMessage `json:"body"`; Frames []hostFrame `json:"frames"`; Close []string `json:"close"` }
+type outbound struct { kind int; data []byte; close bool }
+type hostPeer struct { socket *websocket.Conn; queue chan outbound; done chan struct{}; once sync.Once }
+func(p *hostPeer) stop(){p.once.Do(func(){close(p.done);p.socket.Close()})}
+type matchHost struct { mu sync.Mutex; vm *goja.Runtime; dispatch goja.Callable; peers map[string]*hostPeer; start time.Time; admin string; fault bool; stop chan struct{}; capacity int }
+func hostToken()string{b:=make([]byte,24);if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b)}
+func newMatchHost(n,duration int)(*matchHost,error){
+ if n<2||n>150||duration<10000||duration>300000{return nil,errors.New("invalid settings")}
+ vm:=goja.New();if err:=vm.Set("hojaToken",hostToken);err!=nil{return nil,err};if err:=vm.Set("hojaGraphemes",func(s string)[]string{g:=uniseg.NewGraphemes(s);out:=[]string{};for g.Next(){out=append(out,g.Str())};return out});err!=nil{return nil,err}
+ if _,err:=vm.RunString(string(hostBundle));err!=nil{return nil,err};create,ok:=goja.AssertFunction(vm.Get("hojaCreateRoom"));if !ok{return nil,errors.New("missing host factory")}
+ groups:=2;if n>60{groups=(n+29)/30};colors:=[]string{"#3779ca","#c94b4b","#278965","#a37420","#8553ae"};classes:=[]map[string]any{};for i:=0;i<groups;i++{count:=n/groups;if i<n%groups{count++};numbers:=make([]int,count);for j:=range numbers{numbers[j]=j+1};classes=append(classes,map[string]any{"id":string(rune('A'+i)),"label":fmt.Sprintf("%d반",i+1),"color":colors[i],"numbers":numbers})}
+ raw,err:=json.Marshal(map[string]any{"classes":classes,"capacity":n,"options":map[string]any{"mode":"class","stage":"fast","seed":1234,"durationMs":duration}});if err!=nil{return nil,err};v,err:=create(goja.Undefined(),vm.ToValue(string(raw)));if err!=nil{return nil,err};d,ok:=goja.AssertFunction(v);if !ok{return nil,errors.New("missing dispatch")}
+ return &matchHost{vm:vm,dispatch:d,peers:map[string]*hostPeer{},start:time.Now(),admin:hostToken(),stop:make(chan struct{}),capacity:n},nil
+}
+func(h *matchHost) closePeer(key string,code int,reason string){if p:=h.peers[key];p!=nil{delete(h.peers,key);select{case p.queue<-outbound{kind:websocket.CloseMessage,data:websocket.FormatCloseMessage(code,reason),close:true}:default:p.stop()}}}
+func(h *matchHost) callLocked(op,key string,message json.RawMessage)(hostReply,error){
+ if h.fault{return hostReply{},errors.New("match fault")}
+ c:=map[string]any{"op":op,"key":key,"now":float64(time.Since(h.start))/float64(time.Millisecond)};if message!=nil{c["message"]=message};raw,err:=json.Marshal(c);if err!=nil{return hostReply{},err}
+ v,err:=h.dispatch(goja.Undefined(),h.vm.ToValue(string(raw)));if err!=nil{return hostReply{},err};var reply hostReply;if err=json.Unmarshal([]byte(v.String()),&reply);err!=nil{return hostReply{},err}
+ for _,k:=range reply.Close{h.closePeer(k,4001,"replaced")}
+ for _,f:=range reply.Frames{if p:=h.peers[f.Key];p!=nil{select{case p.queue<-outbound{kind:websocket.TextMessage,data:[]byte(f.Message)}:default:p.stop();delete(h.peers,f.Key); // reader cleanup removes JS peer
+ }}}
+ return reply,nil
+}
+func(h *matchHost) call(op,key string,m json.RawMessage)(hostReply,error){h.mu.Lock();defer h.mu.Unlock();r,e:=h.callLocked(op,key,m);if e!=nil&&!h.fault{h.fault=true;for k:=range h.peers{h.closePeer(k,1011,"match fault")};fmt.Fprintln(os.Stderr,"MATCH_FAULT",e)};return r,e}
+func(h *matchHost) loop(){tick:=time.NewTicker(4*time.Millisecond);push:=time.NewTicker(time.Second/15);defer tick.Stop();defer push.Stop();for{select{case <-h.stop:return;case <-tick.C:h.call("tick","",nil);case <-push.C:h.call("broadcast","",nil)}}}
+func(h *matchHost) shutdown(){close(h.stop);h.mu.Lock();defer h.mu.Unlock();for _,p:=range h.peers{p.stop()}}
+func sameOrigin(r *http.Request)bool{return r.Header.Get("Origin")=="http://"+r.Host}
+func(h *matchHost) ws(w http.ResponseWriter,r *http.Request){
+ if !sameOrigin(r){http.Error(w,"origin",403);return}
+ h.mu.Lock();if len(h.peers)>=h.capacity+20||h.fault{h.mu.Unlock();http.Error(w,"unavailable",503);return};h.mu.Unlock()
+ up:=websocket.Upgrader{CheckOrigin:sameOrigin};conn,e:=up.Upgrade(w,r,nil);if e!=nil{return}
+ key:=hostToken();p:=&hostPeer{socket:conn,queue:make(chan outbound,8),done:make(chan struct{})};h.mu.Lock();if len(h.peers)>=h.capacity+20||h.fault{h.mu.Unlock();p.stop();return};h.peers[key]=p;h.mu.Unlock()
+ defer func(){p.stop();h.mu.Lock();delete(h.peers,key);h.mu.Unlock();h.call("disconnect",key,nil)}()
+ go func(){ping:=time.NewTicker(10*time.Second);defer ping.Stop();defer p.stop();for{select{case <-p.done:return;case o:=<-p.queue:conn.SetWriteDeadline(time.Now().Add(2*time.Second));if conn.WriteMessage(o.kind,o.data)!=nil||o.close{return};case <-ping.C:conn.SetWriteDeadline(time.Now().Add(2*time.Second));if conn.WriteMessage(websocket.PingMessage,nil)!=nil{return}}}}()
+ conn.SetReadLimit(4096);conn.SetReadDeadline(time.Now().Add(5*time.Second));conn.SetPongHandler(func(string)error{return conn.SetReadDeadline(time.Now().Add(25*time.Second))})
+ authenticated:=false;count:=0;window:=time.Now()
+ for {kind,data,e:=conn.ReadMessage();if e!=nil{return};if time.Since(window)>=time.Second{window=time.Now();count=0};count++;if kind!=websocket.TextMessage||count>60{return}
+  var object map[string]json.RawMessage;if json.Unmarshal(data,&object)!=nil||object==nil{return}
+  op:="message";if !authenticated{op="hello"}
+  reply,e:=h.call(op,key,data);if e!=nil{return};if !reply.OK{if !authenticated{select{case p.queue<-outbound{kind:websocket.TextMessage,data:[]byte(`{"type":"fatal"}`)}:default:return};select{case p.queue<-outbound{kind:websocket.CloseMessage,data:websocket.FormatCloseMessage(1008,"unauthorized"),close:true}:default:return};select{case <-p.done:case <-time.After(2*time.Second):};return};return}
+  if !authenticated{authenticated=true;conn.SetReadDeadline(time.Now().Add(25*time.Second))}
+ }
+}
+func jsonReply(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");w.WriteHeader(status);json.NewEncoder(w).Encode(v)}
+func(h *matchHost) handler()http.Handler{
+ web,_:=fs.Sub(webFiles,"web");files:=http.FileServer(http.FS(web))
+ return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  w.Header().Set("Cache-Control","no-store");w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Referrer-Policy","no-referrer");w.Header().Set("Content-Security-Policy","default-src 'self'; connect-src 'self' ws:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+  if r.URL.Path=="/match"&&r.Method=="GET"{h.ws(w,r);return}
+  if r.Method=="GET"&&!strings.HasPrefix(r.URL.Path,"/api/"){name:=strings.TrimPrefix(r.URL.Path,"/");if name==""{name="index.html"};info,e:=fs.Stat(web,name);if e!=nil||info.IsDir(){http.NotFound(w,r);return};if strings.HasSuffix(name,".mjs"){w.Header().Set("Content-Type","text/javascript; charset=utf-8")};files.ServeHTTP(w,r);return}
+  if r.Method!="POST"{jsonReply(w,404,map[string]string{"error":"not found"});return};if r.Header.Get("Origin")!=""&&!sameOrigin(r){jsonReply(w,403,map[string]string{"error":"origin"});return}
+  ops:=map[string]string{"/api/admin/invitations":"invitations","/api/admin/status":"status","/api/admin/prepare":"prepare","/api/invitation":"invitation","/api/join":"join"};op,ok:=ops[r.URL.Path];if !ok{jsonReply(w,404,map[string]string{"error":"not found"});return}
+  if strings.HasPrefix(r.URL.Path,"/api/admin/")&&subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),[]byte("Bearer "+h.admin))!=1{jsonReply(w,403,map[string]string{"error":"forbidden"});return}
+  r.Body=http.MaxBytesReader(w,r.Body,4096);raw,e:=io.ReadAll(r.Body);var object map[string]json.RawMessage;if e!=nil||json.Unmarshal(raw,&object)!=nil||object==nil{jsonReply(w,400,map[string]string{"error":"invalid request"});return}
+  reply,e:=h.call(op,"",raw);if e!=nil{jsonReply(w,503,map[string]string{"error":"match fault"});return};if !reply.OK{jsonReply(w,400,map[string]string{"error":reply.Error});return};jsonReply(w,200,reply.Body)
+ })
+}
+func serveHost(){h,e:=newMatchHost(30,30000);must(e);defer h.shutdown();ln,e:=net.Listen("tcp","127.0.0.1:0");must(e);go h.loop();fmt.Printf("GO_HOST_READY %s %s\n",ln.Addr().String(),h.admin);srv:=&http.Server{Handler:h.handler(),ReadHeaderTimeout:5*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16384};must(srv.Serve(ln))}
