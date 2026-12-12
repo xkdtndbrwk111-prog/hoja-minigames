@@ -1,99 +1,4 @@
   /* ---------- Puzzle Bubble: rules ---------- */
-  const B_STAGES=[
-    {id:'std',name:'기본모드',desc:'같은 얼굴 3개를 붙이면 터져요',colors:4,push:22,rows:4},
-    {id:'fast',name:'빠른 천장',desc:'줄이 금방금방 내려와요',colors:4,push:12,rows:4},
-    {id:'rock',name:'바위 판',desc:'바위는 안 터져요 · 붙은 곳을 끊으면 떨어져요',colors:4,push:22,rows:4,rocks:true},
-    {id:'bomb',name:'폭탄 판',desc:'여섯 번째마다 폭탄! 닿은 곳 주변이 터져요',colors:5,push:22,rows:4,bomb:6},
-  ];
-  const B_R=40,B_D=80,B_H=B_D*.866,B_COLS=8,B_DEAD=11,B_W=B_D*8.5,B_LY=B_R+B_DEAD*B_H+B_D*1.45,B_FH=B_LY+B_D*1.22;
-  const B_ROCK=9,B_BOMB=8,B_SPEED=1500,B_MAXANG=78*Math.PI/180;
-  const B_FACES=['HOJA','NAHANSANG','SUMAKSAE','MURYEONG_KING','GWANGGAETO_KING'],B_TINT=['#e8574a','#3f8ee0','#49b35c','#f2c230','#9a63d6'];
-  const bOdd=(f,r)=>((r+f.shift)&1)===1;
-  const bX=(f,r,c)=>B_R+c*B_D+(bOdd(f,r)?B_R:0);
-  const bY=r=>B_R+r*B_H;
-  function bNeighbors(f,r,c){
-    const o=bOdd(f,r)?1:0,list=[[r,c-1],[r,c+1],[r-1,c-1+o],[r-1,c+o],[r+1,c-1+o],[r+1,c+o]];
-    return list.filter(([a,b])=>a>=0&&b>=0&&b<B_COLS);
-  }
-  const bGet=(f,r,c)=>(f.rows[r]?f.rows[r][c]:0)||0;
-  function bSet(f,r,c,v){while(f.rows.length<=r)f.rows.push(new Array(B_COLS).fill(0));f.rows[r][c]=v;}
-  function bCluster(f,r,c){
-    const v=bGet(f,r,c),seen=new Set([r+','+c]),out=[[r,c]],st=[[r,c]];
-    while(st.length){
-      const [a,b]=st.pop();
-      for(const [x,y] of bNeighbors(f,a,b)){
-        const k=x+','+y;if(seen.has(k)||bGet(f,x,y)!==v)continue;
-        seen.add(k);out.push([x,y]);st.push([x,y]);
-      }
-    }
-    return out;
-  }
-  function bFloating(f){
-    // Everything not chained back to the ceiling falls: this is the game's whole depth for a child.
-    const seen=new Set(),st=[];
-    for(let c=0;c<B_COLS;c++)if(bGet(f,0,c)){seen.add('0,'+c);st.push([0,c]);}
-    while(st.length){
-      const [a,b]=st.pop();
-      for(const [x,y] of bNeighbors(f,a,b)){
-        const k=x+','+y;if(seen.has(k)||!bGet(f,x,y))continue;
-        seen.add(k);st.push([x,y]);
-      }
-    }
-    const out=[];
-    f.rows.forEach((row,r)=>row.forEach((v,c)=>{if(v&&!seen.has(r+','+c))out.push([r,c]);}));
-    return out;
-  }
-  function bLowest(f){for(let r=f.rows.length-1;r>=0;r--)if(f.rows[r].some(Boolean))return r;return -1;}
-  const B_MATCH_MS=90000,B_EXTRA_MS=10000;
-  function bVerdict(fields){
-    const scores=fields.map(f=>f.score);
-    return {scores,winner:scores[0]===scores[1]?-1:scores[0]>scores[1]?0:1,reason:'점수'};
-  }
-  function bPresentColors(f){
-    const s=new Set();for(const row of f.rows)for(const v of row)if(v>=1&&v<=5)s.add(v);return [...s];
-  }
-  function bRandomRow(stage,rng,rockChance){
-    const row=new Array(B_COLS).fill(0);
-    let prev=0;
-    for(let c=0;c<B_COLS;c++){
-      // Repeat the neighbour often so a fresh row always offers something to aim at.
-      let v=prev&&rng()<.42?prev:1+Math.floor(rng()*stage.colors);
-      if(rockChance&&rng()<rockChance)v=B_ROCK;
-      row[c]=v;prev=v===B_ROCK?0:v;
-    }
-    return row;
-  }
-  function bPlaceSnap(f,x,y){
-    // Nearest free hex to the impact point that still touches the ceiling or another bubble.
-    let best=null,bd=Infinity;
-    const r0=clamp(Math.round((y-B_R)/B_H),0,B_DEAD+2);
-    for(let r=Math.max(0,r0-1);r<=r0+1;r++)for(let c=0;c<B_COLS;c++){
-      if(bGet(f,r,c))continue;
-      const ok=r===0||bNeighbors(f,r,c).some(([a,b])=>bGet(f,a,b));if(!ok)continue;
-      const d=Math.hypot(bX(f,r,c)-x,bY(r)-y);
-      if(d<bd){bd=d;best=[r,c];}
-    }
-    return best;
-  }
-  function bTrace(f,ang){
-    // Shared by the aiming guide and the computer, so what the guide promises is what the shot does.
-    let x=B_W/2,y=B_LY,vx=Math.sin(ang),vy=-Math.cos(ang);const pts=[[x,y]],step=B_R/3;
-    for(let i=0;i<1400;i++){
-      x+=vx*step;y+=vy*step;
-      if(x<B_R){x=2*B_R-x;vx=-vx;pts.push([B_R,y]);}
-      if(x>B_W-B_R){x=2*(B_W-B_R)-x;vx=-vx;pts.push([B_W-B_R,y]);}
-      let hit=y<=B_R;
-      if(!hit){
-        const r0=Math.round((y-B_R)/B_H);
-        for(let r=Math.max(0,r0-1);r<=r0+1&&!hit;r++){
-          const row=f.rows[r];if(!row)continue;
-          for(let c=0;c<B_COLS;c++)if(row[c]&&Math.hypot(bX(f,r,c)-x,bY(r)-y)<B_D*.86){hit=true;break;}
-        }
-      }
-      if(hit){pts.push([x,y]);return {pts,cell:bPlaceSnap(f,x,y)};}
-    }
-    return {pts,cell:null};
-  }
   function bEvaluate(f,cell,v){
     // Trial placement for the computer: how many bubbles would this shot remove?
     const [r,c]=cell;bSet(f,r,c,v);let score=0;
@@ -112,15 +17,6 @@
   }
 
   /* ---------- Puzzle Bubble: skills ---------- */
-  const B_SKILLS={
-    HOJA:{kind:'cannon',name:'사랑의 캐논',short:'명중 지점과 주변 폭발 · 바위 파괴',color:'#e65779'},
-    NAHANSANG:{kind:'pocket',name:'급식 주머니',short:'패시브 · 보관 버블 2개',color:'#d4a14d'},
-    SUMAKSAE:{kind:'match',name:'기와 맞춤',short:'주변 일반 버블 최대 2개 색 변환',color:'#55ab83'},
-    CHILJIDO_ELDER:{kind:'lightning',name:'일곱 갈래 번개',short:'연결 버블 최대 7개 제거 · 바위 제외',color:'#4298e8'},
-    MURYEONG_KING:{kind:'shield',name:'왕관 방패',short:'15초간 공격 최대 2줄 방어',color:'#d4a13c'},
-    BANGASAYUSANG:{kind:'time',name:'사유의 시간',short:'12초간 천장 정지 · 강화 조준',color:'#52b7d0'},
-    GWANGGAETO_KING:{kind:'conquer',name:'정복 작전',short:'10초간 제거 성공 2회 추가 공격',color:'#d46840'}
-  };
   // Bubble-only sound layers, routed through the existing mute/volume/compressor.
   const B_SKILL_SOUND={
     cannon:{ready:['charge',.9,1.05],launch:['shot',1.05,.86],hit:['boom',1.18,.85]},
@@ -183,7 +79,7 @@
   const bSkillReady=f=>!!f.skill&&!bIsPocket(f)&&f.skill.gauge>=100&&!f.skill.armed&&f.skill.left<=0&&!f.shot&&!f.lost;
   function bSkillCharge(f,removed,dropped){
     if(!f.skill||bIsPocket(f)||!removed||f.skill.armed||f.skill.left>0)return;
-    const was=f.skill.gauge;f.skill.gauge=Math.min(100,was+Math.min(18,6+removed*2)+Math.min(6,dropped));
+    const was=f.skill.gauge;f.skill.gauge=Math.min(100,was+bChargeGain(removed,dropped));
     if(was<100&&f.skill.gauge===100)sfx('charge',.65);
   }
   function bShieldBlock(f,n){
@@ -204,22 +100,6 @@
     const k=f.skill;if(!k)return;k.cut=Math.max(0,k.cut-dt);
     if(k.fx){k.fx.ttl-=dt;if(k.fx.ttl<=0)k.fx=null;}
     if(k.left>0){k.left=Math.max(0,k.left-dt);if(!k.left)k.uses=0;}
-  }
-  function bSkillCells(f,r,c,v,kind){
-    if(kind==='cannon')return [[r,c],...bNeighbors(f,r,c)].filter(([a,b])=>bGet(f,a,b));
-    if(kind==='lightning'){
-      const q=[[r,c]],seen=new Set([r+','+c]),out=[];
-      while(q.length&&out.length<7){
-        const [a,b]=q.shift();const val=bGet(f,a,b);if(val<1||val>5)continue;out.push([a,b]);
-        for(const [x,y] of bNeighbors(f,a,b)){const key=x+','+y,w=bGet(f,x,y);if(!seen.has(key)&&w>=1&&w<=5){seen.add(key);q.push([x,y]);}}
-      }return out;
-    }
-    if(kind==='match'){
-      const candidates=bNeighbors(f,r,c).filter(([a,b])=>{const w=bGet(f,a,b);return w>=1&&w<=5&&w!==v;});
-      candidates.sort((a,b)=>bNeighbors(f,b[0],b[1]).filter(([x,y])=>bGet(f,x,y)===v).length-bNeighbors(f,a[0],a[1]).filter(([x,y])=>bGet(f,x,y)===v).length);
-      for(const [a,b] of candidates.slice(0,2))bSet(f,a,b,v);
-      const cl=bCluster(f,r,c);return cl.length>=3?cl:[];
-    }return [];
   }
   function bSkillShot(f,r,c,v,kind){
     const before=kind==='match'?bNeighbors(f,r,c).map(([a,b])=>[a,b,bGet(f,a,b)]):[];
@@ -242,21 +122,11 @@
   const bCanvases=[$('bField0'),$('bField1')],bCtx=bCanvases.map(c=>c.getContext('2d',{alpha:false}));
   B_FACES.forEach((id,i)=>{for(const [mood,faces] of [['neutral',BB.faces],['surprised',BB.dangerFaces]]){const im=new Image();im.addEventListener('load',bBuildSprites);faces[i]=im;im.src=characterPortrait(id,mood);}});
   const bIsAI=i=>aiLevel>0&&i===1;
-  function bRng(seed){let s=seed>>>0;return ()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};}
   function bMakeField(i,seed,stage){
     const rng=bRng(seed),rows=[];
     for(let r=0;r<stage.rows;r++)rows.push(bRandomRow(stage,rng,stage.rocks?.08:0));
     return {i,rows,shift:0,rng:Math.random,stage,angle:0,pid:null,lastMove:0,shot:null,cur:0,next:0,keep:0,skill:bSkillState(choices[i]),shots:0,pushT:stage.push,slide:0,pending:0,pendingRocks:[],pendingFX:[],score:0,lost:false,
       pops:[],falls:[],floats:[],trace:null,traceAng:null,aiT:1.2+Math.random()*.4,aiTarget:0,shake:0,flash:0,warned:false,combo:0,swapR:0};
-  }
-  function bDrawColor(f){
-    const have=bPresentColors(f);
-    return have.length?have[Math.floor(Math.random()*have.length)]:1+Math.floor(Math.random()*f.stage.colors);
-  }
-  function bNextBall(f){
-    f.shots++;
-    if(f.stage.bomb&&f.shots%f.stage.bomb===0)return B_BOMB;
-    return bDrawColor(f);
   }
   function bFloat(f,x,y,text,color,size=44,ttl=1){f.floats.push({x,y,text,color,size,ttl,life:ttl});}
   function bNote(i,mood,note){
@@ -425,8 +295,7 @@
     let removed=0,dropped=0;const popStart=f.pops.length;
     if(skill){const cells=bSkillShot(f,r,c,v,skill);removed=cells.length;bRemove(f,cells,'pop');if(skill==='cannon')f.shake=Math.max(f.shake,1.0);else if(skill==='lightning')f.shake=Math.max(f.shake,.55);}
     else if(v===B_BOMB){
-      const blast=[[r,c],...bNeighbors(f,r,c)].filter(([a,b])=>bGet(f,a,b));
-      for(const [a,b] of [...blast])for(const [x,y] of bNeighbors(f,a,b))if(bGet(f,x,y)&&!blast.some(([p,q])=>p===x&&q===y)&&Math.random()<.45)blast.push([x,y]);
+      const blast=bBombCells(f,r,c);
       removed=blast.length;bRemove(f,blast,'pop');sfx('boom',.8);f.shake=.7;
     }else{
       const cl=bCluster(f,r,c);
@@ -436,14 +305,12 @@
       f.combo++;const attackPops=f.pops.slice(popStart).map(p=>({x:p.x,y:p.y-f.slide,v:p.v}));
       const fl=bFloating(f);dropped=fl.length;bRemove(f,fl,'fall');
       for(let k=0;k<Math.min(5,removed);k++)setTimeout(()=>bPopTone(1+k*.16),k*38);
-      const total=removed+dropped;
-      f.score+=removed*10+dropped*20;
+      f.score+=bRemovalScore(removed,dropped);
       if(!skill)bSkillCharge(f,removed,dropped);
       // Big plays push rows onto the opponent; incoming rows get cancelled first, so defence is rewarded too.
-      let attack=(total>=7?1+Math.floor((total-7)/6):0)+(dropped>=6?1:0);
-      if(f.combo>=2)attack=Math.max(1,attack);
+      let attack=bAttackRows(removed,dropped,f.combo);
       if(f.skill?.kind==='conquer'&&f.skill.left>0&&f.skill.uses>0){attack++;f.skill.uses--;f.skill.fx={kind:'conquer',x:bX(f,r,c),y:bY(r)-f.slide,ttl:.65,duration:.65,points:[]};bSkillSound('conquer','hit');if(!f.skill.uses)f.skill.left=0;}
-      const rocks=Math.min(3,Math.max(0,f.combo-2));
+      const rocks=bRockCount(f.combo);
       if(f.combo>=2)bFloat(f,B_W/2,bY(Math.max(0,r-1))+65,f.combo>=5?'SUPER COMBO!':f.combo+' COMBO!'+(rocks?' 바위 공격!':''),'#c0532f',48,1.2);
       if(attack>0){
         const can=Math.min(attack,f.pending);f.pending-=can;f.pendingRocks.splice(0,can);bFxCancel(f,can,attackPops);attack-=can;
@@ -470,11 +337,7 @@
     if(bIsPocket(f)&&f.keep!==B_BOMB&&bPresentColors(f).length&&!bPresentColors(f).includes(f.keep))f.keep=bDrawColor(f);
   }
   function bPushRow(f,hostile,rocks=0){
-    const row=bRandomRow(f.stage,Math.random,f.stage.rocks?.08:0);
-    const cells=Array.from({length:B_COLS},(_,i)=>i).filter(i=>row[i]!==B_ROCK);
-    for(let n=0;n<rocks&&cells.length;n++){const i=cells.splice(Math.floor(Math.random()*cells.length),1)[0];row[i]=B_ROCK;}
-    f.rows.unshift(row);f.shift^=1;f.slide=B_H;f.trace=null;
-    while(f.rows.length>B_DEAD+3)f.rows.pop();
+    bInsertRow(f,rocks);f.slide=B_H;f.trace=null;
     if(hostile){f.shake=Math.max(f.shake,.6);sfx('low',.7);}else sfx('soft',.6);
     if(f.shot){bCheckLoss(f);return;}
   }
@@ -566,30 +429,13 @@
     const stopped=f.skill?.kind==='time'&&f.skill.left>0;bSkillTick(f,dt);
     if(!stopped)f.pushT-=dt;
     if(!stopped&&f.pushT<=0&&!f.shot){
-      f.pushT=Math.max(f.stage.push*.6,f.stage.push-BB.time*.04);
+      f.pushT=bPushInterval(f.stage,BB.time);
       bPushRow(f,false);bCheckLoss(f);if(BB.phase!=='playing')return;
     }
     if(bIsAI(f.i))bAiStep(f,dt);
     const s=f.shot;if(!s)return;
-    const sub=Math.max(1,Math.ceil(B_SPEED*dt/(B_R*.5))),h=dt/sub;
-    for(let k=0;k<sub;k++){
-      s.x+=s.vx*h;s.y+=s.vy*h;
-      if(s.x<B_R){s.x=2*B_R-s.x;s.vx=Math.abs(s.vx);sfx('rail',.25);}
-      if(s.x>B_W-B_R){s.x=2*(B_W-B_R)-s.x;s.vx=-Math.abs(s.vx);sfx('rail',.25);}
-      let hit=s.y<=B_R;
-      if(!hit){
-        const r0=Math.round((s.y-B_R)/B_H);
-        for(let r=Math.max(0,r0-1);r<=r0+1&&!hit;r++){
-          const row=f.rows[r];if(!row)continue;
-          for(let c=0;c<B_COLS;c++)if(row[c]&&Math.hypot(bX(f,r,c)-s.x,bY(r)-s.y)<B_D*.86){hit=true;break;}
-        }
-      }
-      if(hit){
-        const cell=bPlaceSnap(f,s.x,s.y);f.shot=null;f.trace=null;
-        if(cell)bSettle(f,cell[0],cell[1],s.v,s.skill);
-        return;
-      }
-    }
+    const impact=bAdvanceFlight(f,s,dt,()=>sfx('rail',.25));
+    if(impact){f.shot=null;f.trace=null;if(impact.cell)bSettle(f,impact.cell[0],impact.cell[1],s.v,s.skill);}
   }
   function bStep(dt){
     if(BB.phase==='countdown'){
