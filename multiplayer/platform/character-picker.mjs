@@ -14,7 +14,7 @@ export function mountCharacterPicker(host,{cards,submitChoice}={}){
     if(c.portrait){const im=el('img','picker-portrait');im.src=c.portrait;im.alt='';im.draggable=false;b.append(im);}else b.append(el('span','picker-random-icon','?'));
     b.append(el('strong','picker-name',c.name));b.title=c.skill+' · '+c.description;b.onclick=()=>choose(c.id);grid.append(b);buttons.set(c.id,b);
    };
-   for(const c of current.eligible)add(c);add({id:'random',name:'랜덤',skill:'자동 배정',description:'경기 시작 시 무작위 선택'});
+   grid.style.setProperty('--picker-count',String(current.eligible.length+1));for(const c of current.eligible)add(c);add({id:'random',name:'랜덤',skill:'자동 배정',description:'경기 시작 시 무작위 선택'});
   }
   const shown=desired??current.choice;
   const card=current.eligible.find(c=>c.id===shown);if(heroKey!==shown){heroKey=shown;heroArt.replaceChildren();if(card){const img=el('img','picker-hero-portrait');img.src=card.portrait;img.alt=card.name;img.draggable=false;heroArt.append(img);}else heroArt.append(el('span','picker-hero-random','?'));heroName.textContent=card?.name??'랜덤';heroSkill.textContent=card?.skill??'자동 배정';heroDesc.textContent=card?.description??'경기 시작 시 캐릭터가 무작위로 배정됩니다.';hero.style.setProperty('--picker-accent',card?.color??'#b29a65');}

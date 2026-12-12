@@ -28,3 +28,29 @@
 [data-landscape-page][data-compact=true] .picker-head h2{font-size:14px}
 [data-landscape-page][data-compact=true] .picker-status,[data-landscape-page][data-compact=true] .picker-foot{font-size:10px}
 
+
+/* Full landscape waiting screen. Fit every eligible portrait and random tile at once. */
+.hoja-character-picker{font-family:system-ui,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR","Noto Sans KR",sans-serif}
+.picker-grid{display:grid;grid-template-columns:repeat(var(--picker-count,8),minmax(0,1fr));gap:clamp(3px,.65vw,12px);overflow:visible;min-width:0;padding:2px;flex:none}
+.picker-card{width:100%;max-width:none;min-width:0;min-height:0;overflow:hidden;gap:3px;line-height:1.15;padding:5px 2px}
+.picker-name{font-size:clamp(10px,1.2vw,19px);overflow-wrap:anywhere;max-width:100%;line-height:1.15}
+.picker-portrait,.picker-random-icon{max-width:100%;object-fit:contain}
+[data-landscape-page] .hoja-character-picker{height:100%;min-height:0;min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;gap:clamp(4px,calc(var(--landscape-h)*.014),13px);padding:clamp(6px,calc(var(--landscape-w)*.012),22px);overflow:hidden}
+[data-landscape-page] .picker-head h2{font-size:clamp(13px,calc(var(--landscape-w)*.018),28px)}
+[data-landscape-page] .picker-status,[data-landscape-page] .picker-foot{font-size:clamp(10px,calc(var(--landscape-w)*.011),17px)}
+[data-landscape-page] .picker-hero{min-height:0;height:100%;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden;padding:clamp(4px,calc(var(--landscape-h)*.018),20px)}
+[data-landscape-page] .picker-hero-art{height:100%;min-height:0;min-width:0;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);overflow:hidden}
+[data-landscape-page] .picker-hero-portrait{display:block;min-width:0;min-height:0;max-width:100%;max-height:100%;height:100%;width:100%;object-fit:contain}
+[data-landscape-page] .picker-hero-details{min-width:0;min-height:0;overflow-wrap:anywhere}
+[data-landscape-page] .picker-hero-name{font-size:clamp(20px,calc(var(--landscape-h)*.075),62px)}
+[data-landscape-page] .picker-hero-skill{font-size:clamp(12px,calc(var(--landscape-h)*.035),30px)}
+[data-landscape-page] .picker-hero-desc{font-size:clamp(11px,calc(var(--landscape-h)*.026),22px)}
+[data-landscape-page] .picker-grid{grid-template-columns:repeat(var(--picker-count,8),minmax(0,1fr));gap:clamp(2px,calc(var(--landscape-w)*.004),9px)}
+[data-landscape-page] .picker-card{min-height:0;padding:clamp(2px,calc(var(--landscape-h)*.008),8px);max-width:none}
+[data-landscape-page] .picker-name{font-size:clamp(9px,calc(var(--landscape-w)*.011),17px)}
+[data-landscape-page] .picker-portrait,[data-landscape-page] .picker-random-icon{width:100%;height:clamp(25px,calc(var(--landscape-h)*.13),115px);min-width:0;min-height:0;max-width:100%;object-fit:contain}
+[data-landscape-page][data-compact=true] .picker-hero{min-height:0}
+[data-landscape-page][data-compact=true] .picker-card{min-height:0}
+[data-landscape-page][data-compact=true] .picker-hero-name{font-size:clamp(18px,calc(var(--landscape-h)*.072),32px)}
+[data-landscape-page][data-compact=true] .picker-hero-skill{margin:3px 0}
+[data-landscape-page][data-compact=true] .picker-hero-desc{margin:3px 0;line-height:1.3}

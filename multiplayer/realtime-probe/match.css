@@ -16,3 +16,9 @@ body{margin:0;background:#26313d;color:#fff;font:14px system-ui,sans-serif}#main
 #main[data-landscape-page][data-compact=true] #identityBar{margin:2px auto}
 #main[data-landscape-page][data-compact=true] #identityBar button{padding:4px 8px}
 #netStatus:empty{display:none}
+
+body,button,input,select{font-family:system-ui,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR","Noto Sans KR",sans-serif}
+#main[data-landscape-page]:has(.hoja-match-lobby:not([hidden])):not(:has(#entry:not([hidden]))){display:flex;flex-direction:column;gap:clamp(3px,calc(var(--landscape-h)*.008),10px);overflow:hidden!important;padding:clamp(5px,calc(var(--landscape-w)*.008),14px)}
+#main[data-landscape-page]:has(.hoja-match-lobby:not([hidden])) #identityBar{max-width:none;width:100%;margin:0;flex:none;min-height:0}
+#main[data-landscape-page]:has(.hoja-match-lobby:not([hidden])) #scene{flex:1;min-height:0;min-width:0;width:100%}
+#main[data-landscape-page]:has(.hoja-match-lobby:not([hidden])) #netStatus{margin:0;flex:none}

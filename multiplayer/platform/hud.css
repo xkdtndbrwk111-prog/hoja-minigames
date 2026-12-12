@@ -64,3 +64,18 @@
 [data-landscape-page][data-compact=true] .match-lobby-presence{gap:5px}
 [data-landscape-page][data-compact=true] .lobby-student{padding:4px 2px;font-size:10px}
 
+
+/* Fill the logical safe landscape viewport; the right rail stays beside the hero. */
+[data-landscape-page] .hoja-match-lobby{height:100%;max-width:none;width:100%;margin:0;display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;gap:clamp(4px,calc(var(--landscape-h)*.01),10px)}
+[data-landscape-page] .match-waiting{margin:0;font-size:clamp(11px,calc(var(--landscape-h)*.023),21px)}
+[data-landscape-page] .match-lobby-body{height:100%;min-height:0;grid-template-rows:minmax(0,1fr);gap:clamp(5px,calc(var(--landscape-w)*.009),16px)}
+[data-landscape-page] .match-lobby-body.has-presence:has(.hoja-character-picker:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,27%)}
+[data-landscape-page] .match-lobby-presence{min-height:0;height:100%;font-family:system-ui,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR","Noto Sans KR",sans-serif;gap:clamp(4px,calc(var(--landscape-h)*.012),14px);overflow:hidden}
+[data-landscape-page] .match-lobby-body:not(:has(.hoja-character-picker:not([hidden])))>.match-lobby-presence{max-width:none}
+[data-landscape-page] .lobby-markers{flex:1;min-height:0;max-height:none;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);align-content:stretch;gap:clamp(2px,calc(var(--landscape-w)*.004),8px);overflow:auto}
+[data-landscape-page] .lobby-student{display:grid;place-items:center;min-width:0;min-height:0;font-size:clamp(10px,calc(var(--landscape-w)*.012),20px);padding:3px 1px}
+.lobby-progress{height:8px;flex:none;background:#d5c6a8;border-radius:6px;overflow:hidden}.lobby-progress>span{display:block;height:100%;background:#78a77b}
+.lobby-legend{font-size:clamp(10px,1vw,15px);margin:0;color:#66543e;line-height:1.4}
+[data-landscape-page][data-compact=true] .lobby-legend{font-size:9px}
+[data-landscape-page][data-compact=true] .lobby-progress{height:5px}
+[data-landscape-page][data-narrow=true] .lobby-markers{grid-template-columns:repeat(4,minmax(0,1fr))}
