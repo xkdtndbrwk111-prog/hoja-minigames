@@ -131,7 +131,7 @@ jobs:
         working-directory: multiplayer/go-engine-probe
         env:
           GOTOOLCHAIN: local
-      - run: npm install --ignore-scripts --no-audit --no-fund && node go-host.test.mjs && node go-host-browser.mjs
+      - run: npm install --ignore-scripts --no-audit --no-fund && node go-host.test.mjs && node go-host-browser.mjs && node go-host-load.mjs
         working-directory: multiplayer/realtime-probe
       - run: GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -buildmode=pie -o engine-android-arm64 . && file engine-android-arm64
         working-directory: multiplayer/go-engine-probe
@@ -140,10 +140,11 @@ jobs:
       - run: |
           mkdir -p package
           cp engine-android-arm64 engine-linux-amd64 bench-results.log go.mod go.sum package/
+          cp ../realtime-probe/go-host-load-results.json package/
           sha256sum host.bundle.js > package/HOST_BUNDLE_SHA256
           printf '%s\n' "$GITHUB_SHA" > package/SOURCE_COMMIT
           sha256sum engine.bundle.js > package/BUNDLE_SHA256
-          (cd package && sha256sum engine-android-arm64 engine-linux-amd64 go.mod go.sum SOURCE_COMMIT BUNDLE_SHA256 HOST_BUNDLE_SHA256 > SHA256SUMS)
+          (cd package && sha256sum engine-android-arm64 engine-linux-amd64 go.mod go.sum SOURCE_COMMIT BUNDLE_SHA256 HOST_BUNDLE_SHA256 go-host-load-results.json > SHA256SUMS)
         working-directory: multiplayer/go-engine-probe
       - uses: actions/upload-artifact@v4
         with:

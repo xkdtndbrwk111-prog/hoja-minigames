@@ -6,6 +6,7 @@ import {createRosterEncoder,createFieldEncoder} from '../platform/match-wire.mjs
 import {B_SKILLS} from '../../src/shared/bubble-rules.mjs';
 globalThis.hojaCreateRoom=raw=>{
  const config=JSON.parse(raw),room=new MatchRoom({classes:config.classes,capacity:config.capacity,game:bubbleGame(config.options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
+ let reportedRound=0;
  const result=(body,frames=[],close=[])=>({ok:true,body,frames,close});
  const error=message=>({ok:false,error:message,frames:[],close:[]});
  function disconnect(key){const p=peers.get(key);if(!p)return;if(bySeat.get(p.id)===key)bySeat.delete(p.id);peers.delete(key);}
@@ -44,5 +45,13 @@ globalThis.hojaCreateRoom=raw=>{
    default:throw Error('unknown host operation');
   }
  }
- return raw=>JSON.stringify(dispatch(JSON.parse(raw)));
+ return raw=>{
+  const c=JSON.parse(raw),reply=dispatch(c);
+  // Completed outcomes are handed to the native host before any final frame is queued.
+  if((room.phase==='finished'&&room.round>reportedRound)||c.op==='prepare'){
+   const completed=room.history().filter(x=>x.round>reportedRound);
+   if(completed.length){reply.completed=completed.map(result=>({sessionId:room.sessionId,result}));reportedRound=completed[completed.length-1].round;}
+  }
+  reply.lagMs=room.lag;return JSON.stringify(reply);
+ };
 };
