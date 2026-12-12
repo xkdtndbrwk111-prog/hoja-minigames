@@ -92,7 +92,7 @@ export class SurvivalSession{
   this.#resolveVictory(now);return true;
  }
  view(id,now,after=0){const p=this.#player(id);this.advance(now);
-  return {schema:1,round:this.#round,phase:this.#phase,mode:this.mode,deadline:this.#deadline,selfId:id,players:[...this.#players.values()].map(q=>({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0})),pending:clone(p.queue||[]),events:this.#events.filter(e=>e.seq>after&&(e.type!=='land'||e.target===id)&&(e.type!=='defense'||e.target===id||e.helper===id)).map(clone),result:clone(this.#result)};
+  return {schema:1,round:this.#round,phase:this.#phase,mode:this.mode,deadline:this.#deadline,asOf:now,eventSeq:this.#eventSeq,selfId:id,players:[...this.#players.values()].map(q=>({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0})),pending:clone(p.queue||[]),events:this.#events.filter(e=>e.seq>after&&(e.type!=='land'||e.target===id)&&(e.type!=='defense'||e.target===id||e.helper===id)).map(clone),result:clone(this.#result)};
  }
  history(){return clone(this.#results);}
 }

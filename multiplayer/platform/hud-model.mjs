@@ -1,5 +1,5 @@
 // Transport-neutral display contract. No game simulation or network calls.
-export const HUD_TYPES=Object.freeze(['position-x','position-y','score','duel','notice']);
+export const HUD_TYPES=Object.freeze(['position-x','position-y','score','duel','notice','survival']);
 export const HUD_SIZES=Object.freeze(['compact','normal']);
 export function validColor(c){return typeof c==='string'&&/^#[a-f0-9]{6}$/i.test(c)?c:null;}
 export function playerLabel(p){return (p.classLabel?p.classLabel+' ':'')+String(p.number??p.id??'?')+'번';}
@@ -26,6 +26,7 @@ const POSITION=Object.freeze({flap:'position-x',jump:'position-y',stairs:'positi
 export function hudPolicy({game,mode,available=[]}){
  const has=t=>available.includes(t);
  if(mode==='duel'||mode==='tournament')return [...(has('duel')?['duel']:[]),...(mode==='tournament'&&has('notice')?['notice']:[])];
+ if(mode==='survival'||mode==='individual-survival'||mode==='class-survival'||(mode==='individual'||mode==='class')&&has('survival'))return has('survival')?['survival']:[];
  if(mode==='race'||mode==='class'){
   const preferred=POSITION[game];return preferred&&has(preferred)?[preferred]:has('score')?['score']:[];
  }
