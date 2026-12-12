@@ -38,14 +38,15 @@ function allocate(budget,keys,requests){
  for(const r of active)if(r.size){const extra=Math.min(left,r.ideal-r.size);r.size+=extra;left-=extra;}
  return Object.fromEntries(active.map(r=>[r.k,{size:r.size,required:r.required,mode:!r.size?'hidden':r.size+1e-7>=r.ideal?'normal':'compact'}]));
 }
-export function fitGameLayout(g,{gameWidth,gameHeight,axis='both',slots={}}={}){
+export function fitGameLayout(g,{gameWidth,gameHeight,axis='both',slots={},balanceSides=false}={}){
  if(!positive(gameWidth)||!positive(gameHeight)||!['vertical','horizontal','both'].includes(axis)||!g?.safe)throw Error('invalid layout');
  if(Object.keys(slots).some(k=>!names.includes(k)))throw Error('unknown slot');
  const s=g.safe,scale=Math.min(s.width/gameWidth,s.height/gameHeight),gw=gameWidth*scale,gh=gameHeight*scale;
  const side=allocate(s.width-gw,axis==='horizontal'?[]:['left','right'],slots);
  const ends=allocate(s.height-gh,axis==='vertical'?[]:['top','bottom'],slots);
+ if(balanceSides&&axis==='vertical'&&slots.left&&slots.right){const half=Math.max(0,(s.width-gw)/2);for(const k of ['left','right'])if(half>=slots[k].min){side[k]={size:half,required:slots[k].required===true,mode:half>=slots[k].ideal?'normal':'compact'};}else side[k]={size:0,required:slots[k].required===true,mode:'hidden'};}
  const a={...side,...ends},size=k=>a[k]?.size??0;
- const x=s.x+(s.width-gw-size('left')-size('right'))/2+size('left');
+ const x=balanceSides&&axis==='vertical'?s.x+(s.width-gw)/2:s.x+(s.width-gw-size('left')-size('right'))/2+size('left');
  const y=s.y+(s.height-gh-size('top')-size('bottom'))/2+size('top');
  const gameRect=rect(x,y,gw,gh);
  const boxes={left:rect(x-size('left'),s.y,size('left'),s.height),right:rect(x+gw,s.y,size('right'),s.height),top:rect(x,y-size('top'),gw,size('top')),bottom:rect(x,y+gh,gw,size('bottom'))};

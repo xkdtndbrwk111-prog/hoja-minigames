@@ -1,7 +1,7 @@
 name: Multi-game candidate
 on:
   push:
-    branches: ['candidate/multi-games-20261212', 'candidate/p6-game-binding-20261212']
+    branches: ['candidate/multi-games-20261212', 'candidate/p6-game-binding-20261212', 'candidate/p6c-presentation-20261212']
 permissions:
   contents: read
 jobs:

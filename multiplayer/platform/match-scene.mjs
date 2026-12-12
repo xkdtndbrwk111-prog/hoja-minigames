@@ -33,12 +33,12 @@ export function mountMatchScene(host,{adapter,sendChoice,sendInput}={}){
   if(newRound&&shell)teardown();
   if(!shell){shell=mountLandscapeGame({layout:adapter.layout,releaseInputs:r=>game?.releaseInputs?.(r),onGeometryChange:g=>game?.geometryChanged?.(g)});
    try{
-    for(const spec of adapter.huds??[]){if(!shell.slots[spec.slot])throw Error('invalid HUD slot');const view=mountHud(shell.slots[spec.slot],{kind:spec.kind,size:spec.size??'normal'});huds.push({spec,view});}
+    for(const spec of adapter.huds??[]){if(!shell.slots[spec.slot])throw Error('invalid HUD slot');const view=mountHud(shell.slots[spec.slot],{kind:spec.kind,size:spec.size??'normal',side:spec.side??'all'});huds.push({spec,view});}
     game=adapter.mount({shell,command});game?.connectionChanged?.(connection);if(!game||typeof game.update!=='function'||typeof game.destroy!=='function')throw Error('invalid game adapter');
    }catch(e){teardown();throw e;}
   }
-  for(const {spec,view} of huds)view.update(spec.project?spec.project(next):next);
-  if(next.phase==='finished')game.releaseInputs?.('finished');game.update(next);return true;
+  if(next.phase==='finished')game.releaseInputs?.('finished');game.update(next);
+  for(const {spec,view} of huds)view.update(spec.project?spec.project(next):next);return true;
  }
  return {update,setConnection(status){connection=status;if(status!=='connected')game?.releaseInputs?.('connection');game?.connectionChanged?.(status);},get snapshot(){return snapshot;},requestLandscape(){return shell?.requestLandscape()??Promise.resolve(false);},destroy(){if(destroyed)return;destroyed=true;try{teardown();}finally{picker?.destroy();lobby.remove();}}};
 }

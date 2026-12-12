@@ -1,10 +1,11 @@
 import {createMatchTransport} from '../platform/match-transport.mjs';
 import {mountMatchScene} from '../platform/match-scene.mjs';
 import {bubbleAdapter} from '../advanced/bubble-adapter.mjs';
-import {unlock} from '../advanced/art-client.mjs';
+import {unlock,audioDiagnostic} from '../advanced/art-client.mjs';
 import {mountFieldDiagnostics} from '../platform/field-diagnostics.mjs';
-const diagnostics=new URLSearchParams(location.search).get('field')==='1'?mountFieldDiagnostics():null;
-document.addEventListener('pointerdown',()=>unlock(),{once:true});
+const diagnostics=new URLSearchParams(location.search).get('field')==='1'?mountFieldDiagnostics({extra:()=>({audio:audioDiagnostic()})}):null;
+// iOS requires an actual activation: touchend/click, not touch pointerdown alone.
+document.addEventListener('touchend',()=>unlock(),{capture:true,passive:true});document.addEventListener('click',()=>unlock(),true);
 const $=id=>document.getElementById(id),key='hoja-match-seat-v1';
 let transport=null,scene=null,seat=null,self=null,editing=false,busy=false,view=null,invitation=null,entryToken=new URLSearchParams(location.hash.slice(1)).get('entry');
 if(entryToken){if(sessionStorage.getItem(key+'-entry')!==entryToken)sessionStorage.removeItem(key);sessionStorage.setItem(key+'-entry',entryToken);history.replaceState(null,'',location.pathname+location.search);}else entryToken=sessionStorage.getItem(key+'-entry');

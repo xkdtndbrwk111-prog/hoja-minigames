@@ -23,11 +23,11 @@ function duel(bar,d){const m=duelModel(d);if(!m)return false;
 function notice(bar,d){if(!d?.progress)return false;const e=d.event,dot=el('span','notice-dot'),msg=el('span','hud-notice-text',e?playerLabel(e.winner)+' 승리!':d.round+'라운드 · '+d.progress.completed+'/'+d.progress.total+'경기 종료');accent(dot,e?.winner?.color);bar.replaceChildren(dot,msg);return true;}
 const renderers={'position-x':position,'position-y':position,score,duel,notice};
 const labels={'position-x':'가로 위치 HUD','position-y':'세로 위치 HUD',score:'상대 점수 HUD',duel:'일대일 점수판',notice:'토너먼트 경기 소식',survival:'학급별 생존자 HUD'};
-export function mountHud(host,{kind,size='normal',placement='inside'}={}){
+export function mountHud(host,{kind,size='normal',placement='inside',side='all'}={}){
  if(!host||!HUD_TYPES.includes(kind)||!HUD_SIZES.includes(size)||!['inside','after','before'].includes(placement))throw Error('invalid HUD layout');
  const bar=el('section','hoja-hud hoja-hud-'+kind+(kind==='score'?' hoja-score-hud':kind==='notice'?' hoja-tournament-notice':''));bar.dataset.kind=kind;bar.dataset.size=size;bar.hidden=true;bar.setAttribute('aria-label',labels[kind]);if(kind==='notice')bar.setAttribute('aria-live','polite');
  if(placement==='inside')host.append(bar);else host.insertAdjacentElement(placement==='after'?'afterend':'beforebegin',bar);
- if(kind==='survival'){const view=mountSurvivalHud(bar);return {element:bar,update(data){const visible=view.update(data);bar.hidden=!visible;if(visible)view.refresh();},destroy(){view.destroy();bar.remove();}};}
+ if(kind==='survival'){const view=mountSurvivalHud(bar,{side});return {element:bar,update(data){const visible=view.update(data);bar.hidden=!visible;if(visible)view.refresh();},destroy(){view.destroy();bar.remove();}};}
  let last=null,visible=false,destroyed=false;
  return {element:bar,update(data){if(destroyed)return;const sig=JSON.stringify(data??null);if(last===sig)return;last=sig;visible=renderers[kind](bar,data);bar.hidden=!visible;if(!visible)bar.replaceChildren();},destroy(){if(destroyed)return;destroyed=true;bar.remove();}};
 }

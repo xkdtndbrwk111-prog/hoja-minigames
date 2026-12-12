@@ -5,18 +5,18 @@ import {bubbleAim,bubbleControl} from './bubble-input.mjs';
 import {sampleBubbleMotion} from './bubble-motion.mjs';
 import {makeBubbleEffects} from './bubble-effects.mjs';
 import {bubbleSkillSound} from './bubble-audio.mjs';
-import {unlock,sound} from './art-client.mjs';
+import {unlock,sound,playMood,stopMusic,audioDiagnostic} from './art-client.mjs';
 const make=(tag,cls='',text='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e;};
 const circle=(g,x,y,r,fill,stroke=null,lw=4)=>{g.beginPath();g.arc(x,y,r,0,Math.PI*2);if(fill){g.fillStyle=fill;g.fill();}if(stroke){g.strokeStyle=stroke;g.lineWidth=lw;g.stroke();}};
 const text=(g,s,x,y,size=22,color='#3b3229')=>{g.font='bold '+size+'px HojaTitle, sans-serif';g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';g.fillText(s,x,y);};
 export const bubbleAdapter=Object.freeze({
  cards:BUBBLE_CHARACTER_CARDS,
- layout:{axis:'vertical',gameWidth:B_W,gameHeight:B_FH,slots:{left:{min:78,ideal:150,required:true,priority:1},right:{min:60,ideal:220,required:true,priority:2}}},
- huds:[{kind:'survival',slot:'right'}],
+ layout:{axis:'vertical',balanceSides:true,gameWidth:B_W,gameHeight:B_FH,slots:{left:{min:78,ideal:150,required:true,priority:1},right:{min:60,ideal:220,required:true,priority:2}}},
+ huds:[{kind:'survival',slot:'left',side:'left'},{kind:'survival',slot:'right',side:'right'}],
  mount({shell,command}){
   shell.root.classList.add('bubble-match');const canvas=make('canvas','bubble-match-canvas');canvas.setAttribute('aria-label','퍼즐버블 게임판');canvas.width=Math.ceil(B_W);canvas.height=Math.ceil(B_FH);shell.game.append(canvas);
   const g=canvas.getContext('2d',{alpha:false}),left=make('aside','bubble-match-status'),round=make('strong','bubble-round'),clock=make('strong','bubble-clock'),score=make('strong','bubble-score'),portrait=make('img','bubble-character'),skill=make('span','bubble-skill'),role=make('span','bubble-role'),connection=make('span','bubble-connection'),pending=make('div','bubble-pending');
-  portrait.alt='';pending.setAttribute('aria-label','대기 공격');left.append(round,clock,score,portrait,skill,role,connection,pending);shell.slots.left.append(left);
+  portrait.alt='';pending.setAttribute('aria-label','대기 공격');const identity=make('div','bubble-identity'),soundButton=make('button','bubble-audio-enable','소리 켜기');soundButton.type='button';soundButton.onclick=()=>{unlock();sound('menu');};identity.append(portrait,skill);left.append(round,clock,score,identity,role,connection,pending,soundButton);shell.slots.left.prepend(left);
   let online=true,state=null,angle=0,pid=null,seq=0,busy=false,destroyed=false,raf=0,lastTick=-1,lastEvent=0,roundId=null,receivedAt=0,baseline=true,traceKey='',trace=null,portraitPath='';
   const reduced=()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches===true;
   const sprites=makeBubbleSprites(()=>{}),effects=makeBubbleEffects({reduced,sound,skillSound:bubbleSkillSound});
@@ -30,7 +30,7 @@ export const bubbleAdapter=Object.freeze({
   for(const type of ['pointercancel','lostpointercapture'])listen(type,e=>{if(e.pointerId===pid)releaseInputs();});
   function update(v){
    if(!v?.field||!Array.isArray(v.field.rows))return;
-   const f=v.field;if(roundId!==v.round){roundId=v.round;seq=0;lastTick=-1;lastEvent=0;baseline=true;effects.clear();releaseInputs();}
+   const f=v.field;const teams=new Set((v.players??[]).map(p=>p.classId)).size>1;shell.root.dataset.teams=String(teams);if(v.phase==='playing'&&!document.hidden){playMood('calm');}else stopMusic();soundButton.hidden=audioDiagnostic().context==='running';if(roundId!==v.round){roundId=v.round;seq=0;lastTick=-1;lastEvent=0;baseline=true;effects.clear();releaseInputs();}
    if(f.tick<lastTick)return;
    const events=Array.isArray(f.events)?f.events:[];const latest=Math.max(f.eventSeq??0,...events.map(e=>e.seq),0);
    const now=performance.now();
@@ -68,6 +68,6 @@ export const bubbleAdapter=Object.freeze({
    g.setTransform(1,0,0,1,0,0);
   }
   raf=requestAnimationFrame(draw);
-  return {update,releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;effects.clear();}},destroy(){destroyed=true;releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
+  return {update,releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;effects.clear();}},destroy(){destroyed=true;stopMusic();releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
  }
 });

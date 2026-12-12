@@ -1,9 +1,9 @@
-import {survivalRoster,survivalPlan,survivalEvents,survivalNotice} from './survival-hud-model.mjs';
+import {survivalRoster,survivalPlan,survivalEvents,survivalNotice,survivalSide} from './survival-hud-model.mjs';
 import {playerLabel} from './hud-model.mjs';
 const make=(tag,cls,txt='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=txt;return e;};
 const labelState={alive:'생존',support:'지원',out:'탈락'};
 function accent(e,c){if(c)e.style.setProperty('--class-color',c);}
-export function mountSurvivalHud(bar){
+export function mountSurvivalHud(bar,{side='all'}={}){
  const body=make('div','survival-body'),fx=make('div','survival-fx');fx.setAttribute('aria-hidden','true');bar.append(body,fx);
  let data=null,cursor=null,roster=null,notice=null,timer=null,last='',round=null,asOf=-Infinity,destroyed=false;
  const markers=new Map();
@@ -42,12 +42,12 @@ export function mountSurvivalHud(bar){
  }
  const observer=typeof ResizeObserver==='function'?new ResizeObserver(render):null;observer?.observe(bar);
  return {update(next){
-  if(destroyed)return false;const r=survivalRoster(next);if(!r){data=null;roster=null;cursor=null;round=null;asOf=-Infinity;clearNotice();last='';body.replaceChildren();fx.replaceChildren();markers.clear();return false;}
+  if(destroyed)return false;const full=survivalRoster(next),r=survivalSide(full,side);if(!r){data=null;roster=null;cursor=null;round=null;asOf=-Infinity;clearNotice();last='';body.replaceChildren();fx.replaceChildren();markers.clear();return false;}
   const t=Number.isFinite(next.asOf)?next.asOf:null;
   if(round!==null&&(r.round<round||r.round===round&&t!==null&&(t<asOf||t===asOf&&Number.isSafeInteger(next.eventSeq)&&next.eventSeq<cursor.seq)))return true;
   if(round!==r.round){clearNotice();fx.replaceChildren();last='';asOf=-Infinity;}
   const delta=survivalEvents(next,cursor);cursor=delta.cursor;round=r.round;if(t!==null)asOf=t;
-  for(const e of delta.fresh){if(e.type==='eliminate')drop(e.id);const n=survivalNotice(e,r);if(n)flash(n);}
+  for(const e of delta.fresh){if(e.type==='eliminate')drop(e.id);const n=survivalNotice(e,full);if(n&&side!=='left')flash(n);}
   data=next;roster=r;render();return true;
  },refresh:render,destroy(){destroyed=true;observer?.disconnect();clearNotice();markers.clear();fx.replaceChildren();}};
 }

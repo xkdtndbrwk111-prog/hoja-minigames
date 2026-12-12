@@ -14,7 +14,7 @@ export function survivalRoster(data){
   const g=groups.get(row.classId);if(g.label!==row.classLabel||g.color!==color)return null;g.players.push(row);g[row.status]++;if(p.id===data.selfId)self=row;
  }
  if(!self)return null;
- const classes=[...groups.values()].sort((a,b)=>Number(b.id===self.classId)-Number(a.id===self.classId)||Number(b.alive>0)-Number(a.alive>0)||a.label.localeCompare(b.label,'ko',{numeric:true})||a.id.localeCompare(b.id));
+ const classes=[...groups.values()].sort((a,b)=>Number(b.id===self.classId)-Number(a.id===self.classId)||a.label.localeCompare(b.label,'ko',{numeric:true})||a.id.localeCompare(b.id));
  for(const g of classes)g.players.sort(order);
  const counts={alive:0,support:0,out:0,total:ids.size};for(const g of classes)for(const k of states)counts[k]+=g[k];
  return {round:data.round,phase:data.phase,self,classes,counts};
@@ -37,7 +37,7 @@ function densityPlan(roster,{width,height,diameter}){
  for(const g of show){if(spare&&g.players.length){g.markerRows++;spare--;}}
  while(spare){let added=false;for(const g of show){if(spare&&g.markerRows*columns<g.players.length){g.markerRows++;spare--;added=true;}}if(!added)break;}
  for(const g of show){
-  const ranked=[...g.players].sort((a,b)=>Number(b.id===roster.self.id)-Number(a.id===roster.self.id)||states.indexOf(a.status)-states.indexOf(b.status)||Number(b.active)-Number(a.active)||order(a,b));
+  const ranked=[...g.players].sort((a,b)=>Number(b.id===roster.self.id)-Number(a.id===roster.self.id)||order(a,b));
   g.markers=ranked.slice(0,g.markerRows*columns).sort(order);g.hidden=g.players.length-g.markers.length;delete g.players;
  }
  const shown=show.reduce((n,g)=>n+g.markers.length,0);
@@ -76,3 +76,6 @@ export function survivalNotice(event,roster){
  }
  return null;
 }
+
+// Stable side assignment based only on classes, not current survival counts.
+export function survivalSide(roster,side='all'){if(!roster||side==='all')return roster;const classes=roster.classes,n=classes.length,cut=n===1?0:Math.floor(n/2);const chosen=side==='left'?classes.slice(0,cut):classes.slice(cut);if(!chosen.length)return null;const counts={alive:0,support:0,out:0,total:0};for(const g of chosen){for(const k of states)counts[k]+=g[k];counts.total+=g.players.length;}return {...roster,classes:chosen,counts};}

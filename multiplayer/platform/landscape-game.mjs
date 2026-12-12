@@ -21,7 +21,7 @@ export function mountLandscapeGame({layout,onGeometryChange=()=>{},releaseInputs
  const original=[doc.documentElement,doc.body].map(e=>[e,e.style.overflow,e.style.overscrollBehavior]);
  for(const [e] of original){e.style.overflow='hidden';e.style.overscrollBehavior='none';}
  const vv=win.visualViewport,orientation=win.screen?.orientation;
- let config=layout,geometry=null,placement=null,last='',destroyed=false,locked=false,request=null,raf=0;
+ let config=layout,geometry=null,placement=null,last='',destroyed=false,locked=false,request=null,raf=0,settleTimers=[];
  function refresh(){
   if(destroyed)return false;
   const width=vv?.width??win.innerWidth,height=vv?.height??win.innerHeight;
@@ -36,8 +36,9 @@ export function mountLandscapeGame({layout,onGeometryChange=()=>{},releaseInputs
   onGeometryChange({geometry:structuredClone(next),layout:structuredClone(plan)});return true;
  }
  function schedule(){if(!destroyed&&!raf)raf=win.requestAnimationFrame(()=>{raf=0;refresh();});}
+ function settle(){schedule();for(const t of settleTimers)win.clearTimeout(t);settleTimers=[120,400,850].map(ms=>win.setTimeout(schedule,ms));}
  const listeners=[];function listen(target,event,fn){if(target?.addEventListener){target.addEventListener(event,fn);listeners.push([target,event,fn]);}}
- listen(win,'resize',schedule);listen(vv,'resize',schedule);listen(vv,'scroll',schedule);listen(orientation,'change',schedule);
+ listen(win,'resize',schedule);listen(vv,'resize',schedule);listen(vv,'scroll',schedule);listen(orientation,'change',settle);listen(win,'orientationchange',settle);listen(win,'pageshow',settle);
  listen(win,'blur',()=>releaseInputs('blur'));listen(doc,'visibilitychange',()=>{if(doc.hidden)releaseInputs('hidden');});
  refresh();
  return {root,shell,game,slots,refresh,
@@ -48,7 +49,7 @@ export function mountLandscapeGame({layout,onGeometryChange=()=>{},releaseInputs
   requestLandscape(){if(destroyed||typeof orientation?.lock!=='function')return Promise.resolve(false);if(locked)return Promise.resolve(true);if(request)return request;
    try{request=Promise.resolve(orientation.lock('landscape')).then(()=>{if(destroyed){try{orientation.unlock?.();}catch{}return false;}locked=true;schedule();return true;},()=>false).finally(()=>{request=null;});return request;}catch{return Promise.resolve(false);}
   },
-  destroy(){if(destroyed)return;destroyed=true;if(raf)win.cancelAnimationFrame(raf);for(const [t,e,f] of listeners)t.removeEventListener(e,f);
+  destroy(){if(destroyed)return;destroyed=true;if(raf)win.cancelAnimationFrame(raf);for(const t of settleTimers)win.clearTimeout(t);for(const [t,e,f] of listeners)t.removeEventListener(e,f);
    try{releaseInputs('destroy');}finally{if(locked)try{orientation?.unlock?.();}catch{}root.remove();for(const [e,overflow,overscroll] of original){e.style.overflow=overflow;e.style.overscrollBehavior=overscroll;}mounted.delete(doc);}
   }
  };
