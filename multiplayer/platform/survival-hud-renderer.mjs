@@ -13,14 +13,14 @@ export function mountSurvivalHud(bar){
   const marker=markers.get(id);if(!marker||marker.dataset.status!=='alive'||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
   if(fx.childElementCount>=8)fx.firstElementChild.remove();
   let x=0,y=0,e=marker;while(e&&e!==bar){x+=e.offsetLeft;y+=e.offsetTop;e=e.offsetParent;}if(e!==bar)return;
-  const ghost=marker.cloneNode(true);ghost.classList.add('survival-fall');ghost.style.left=x+'px';ghost.style.top=y+'px';ghost.style.width=marker.offsetWidth+'px';ghost.style.height=marker.offsetHeight+'px';ghost.addEventListener('animationend',()=>ghost.remove(),{once:true});fx.append(ghost);
+  const ghost=marker.cloneNode(true);ghost.classList.add('survival-fall');ghost.style.left=x+'px';ghost.style.top=y+'px';ghost.style.fontSize=getComputedStyle(marker).fontSize;ghost.style.width=marker.offsetWidth+'px';ghost.style.height=marker.offsetHeight+'px';ghost.addEventListener('animationend',()=>ghost.remove(),{once:true});fx.append(ghost);
  }
  function render(){
   if(destroyed||!roster)return;
   const width=bar.clientWidth,height=bar.clientHeight,compact=bar.dataset.size==='compact'||width<120;
   const plan=survivalPlan(roster,{width,height,compact});if(!plan)return;
   const sig=JSON.stringify([plan,notice]);if(last===sig)return;last=sig;bar.dataset.insufficient=String(plan.insufficient);
-  bar.style.setProperty('--survival-row',plan.rowHeight+'px');bar.style.setProperty('--survival-cols',String(plan.columns));
+  bar.dataset.diameter=String(plan.diameter);bar.style.setProperty('--survival-diameter',plan.diameter+'px');bar.style.setProperty('--survival-font',Math.max(8,Math.floor(plan.diameter*.43))+'px');bar.style.setProperty('--survival-class-row',plan.classHeight+'px');bar.style.setProperty('--survival-row',plan.rowHeight+'px');bar.style.setProperty('--survival-cols',String(plan.columns));
   markers.clear();
   const head=make('div','survival-summary');head.append(make('strong','','생존 '+plan.counts.alive+'/'+plan.counts.total),make('span','','지원 '+plan.counts.support+' · 탈락 '+plan.counts.out));head.title=head.textContent;
   const parts=[head];

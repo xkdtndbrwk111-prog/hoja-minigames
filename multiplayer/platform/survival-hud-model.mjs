@@ -19,29 +19,41 @@ export function survivalRoster(data){
  const counts={alive:0,support:0,out:0,total:ids.size};for(const g of classes)for(const k of states)counts[k]+=g[k];
  return {round:data.round,phase:data.phase,self,classes,counts};
 }
-// Rows are fixed-size, bounded by the actual logical slot. No scrolling or hidden overflow roster.
-export function survivalPlan(roster,{width,height,compact=false}={}){
- if(!roster||!Number.isFinite(width)||!Number.isFinite(height)||width<0||height<0)return null;
- const rowHeight=compact?24:28,headHeight=36,noticeHeight=height>=148?32:0;
- const available=Math.max(0,Math.floor((height-headHeight-noticeHeight)/rowHeight)),columns=Math.max(1,Math.floor((width-4)/(compact?27:31)));
+// Try largest readable markers first; only aggregate when no candidate fits all.
+// Density depends on roster and logical slot dimensions, not alive count, to avoid size jumps on elimination.
+function densityPlan(roster,{width,height,diameter}){
+ const rowHeight=diameter+4,headHeight=36,noticeHeight=height>=148?32:0,classHeight=18;
+ const space=Math.max(0,height-headHeight-noticeHeight),columns=Math.max(1,Math.floor((width-4)/(diameter+4)));
  const groups=roster.classes,show=[];
- // Keep own class header and at least one marker row when possible, then other class headings.
- let headings=Math.min(groups.length,Math.max(0,available-1));
- if(!headings&&available)headings=1;
+ // Keep own class and own marker, then admit as many other class headers as possible.
+ let headings=Math.min(groups.length,Math.max(0,Math.floor((space-rowHeight)/classHeight)));
+ if(!headings&&space>=classHeight)headings=1;
  let overflow=groups.length>headings;
- if(overflow&&headings>1)headings=Math.min(headings,Math.max(1,available-2));
+ if(overflow&&headings>1&&space-headings*classHeight-rowHeight<classHeight)headings--;
  overflow=groups.length>headings;
- const overflowRow=overflow&&available-headings>=2?1:0;
- let spare=Math.max(0,available-headings-overflowRow);
+ const overflowRow=overflow&&space-headings*classHeight-rowHeight>=classHeight?1:0;
+ let spare=Math.max(0,Math.floor((space-headings*classHeight-overflowRow*classHeight)/rowHeight));
  for(const g of groups.slice(0,headings))show.push({...g,markerRows:0});
- // First show own marker, then give each visible class a row before extra rows.
  for(const g of show){if(spare&&g.players.length){g.markerRows++;spare--;}}
  while(spare){let added=false;for(const g of show){if(spare&&g.markerRows*columns<g.players.length){g.markerRows++;spare--;added=true;}}if(!added)break;}
  for(const g of show){
   const ranked=[...g.players].sort((a,b)=>Number(b.id===roster.self.id)-Number(a.id===roster.self.id)||states.indexOf(a.status)-states.indexOf(b.status)||Number(b.active)-Number(a.active)||order(a,b));
   g.markers=ranked.slice(0,g.markerRows*columns).sort(order);g.hidden=g.players.length-g.markers.length;delete g.players;
  }
- return {rowHeight,headHeight,noticeHeight,columns,groups:show,omittedClasses:groups.length-show.length,overflowRow:!!overflowRow,insufficient:width<54||height<headHeight+2*rowHeight,counts:roster.counts,self:roster.self};
+ const shown=show.reduce((n,g)=>n+g.markers.length,0);
+ return {diameter,rowHeight,headHeight,classHeight,noticeHeight,columns,groups:show,shown,hidden:roster.counts.total-shown,omittedClasses:groups.length-show.length,overflowRow:!!overflowRow,insufficient:width<54||height<headHeight+classHeight+rowHeight,counts:roster.counts,self:roster.self};
+}
+export function survivalPlan(roster,{width,height,compact=false}={}){
+ if(!roster||!Number.isFinite(width)||!Number.isFinite(height)||width<0||height<0)return null;
+ const threeDigits=roster.classes.some(g=>g.players.some(p=>p.number>=100));
+ const tiers=(compact?[20,18,16]:[24,22,20,18,16]).filter(d=>!threeDigits||d>=18);
+ let best=null;
+ for(const diameter of tiers){
+  const p=densityPlan(roster,{width,height,diameter});
+  if(p.hidden===0)return p;
+  if(!best||p.shown>best.shown||p.shown===best.shown&&p.omittedClasses<best.omittedClasses)best=p;
+ }
+ return best;
 }
 // Cursor is scoped to round. Initial/reconnect snapshot is baseline, not an animation replay.
 export function survivalEvents(data,previous=null){

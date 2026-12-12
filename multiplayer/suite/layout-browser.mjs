@@ -24,10 +24,12 @@ try{
   await api('/actions','POST',{actions:[{type:'pointer',id:'finger',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',duration:0,x:Math.round(d.x),y:Math.round(d.y),origin:'viewport'},{type:'pointerDown',button:0},{type:'pointerUp',button:0}]}]});
   assert.ok(await exec('return clicks>0'));
   await until(()=>exec('return !!surv.element.querySelector(".survival-marker.own")'));
-  const hud=await exec('const b=surv.element,r=host.slots.right,body=b.querySelector(".survival-body");return {summary:b.querySelector(".survival-summary").textContent,own:!!b.querySelector(".survival-marker.own"),count:b.querySelectorAll(".survival-marker").length,within:b.clientWidth<=r.clientWidth&&b.clientHeight<=r.clientHeight,scroll:body.scrollHeight<=body.clientHeight+1};');
-  assert.ok(hud.summary.includes('150/150'));assert.ok(hud.own&&hud.within&&hud.scroll&&hud.count<150);
+  const hud=await exec('const b=surv.element,r=host.slots.right,body=b.querySelector(".survival-body");return {summary:b.querySelector(".survival-summary").textContent,own:!!b.querySelector(".survival-marker.own"),count:b.querySelectorAll(".survival-marker").length,diameter:Number(b.dataset.diameter),markerWidth:b.querySelector(".survival-marker").offsetWidth,within:b.clientWidth<=r.clientWidth&&b.clientHeight<=r.clientHeight,scroll:body.scrollHeight<=body.clientHeight+1};');
+  assert.ok(hud.summary.includes('150/150'));assert.ok(hud.own&&hud.within&&hud.scroll&&hud.count<=150&&hud.count>0&&hud.diameter>=16&&hud.markerWidth===hud.diameter);
  }
  assert.ok(await exec('return clicks===3&&releases.filter(x=>x==="geometry").length>=2'));
+ const density=await exec('const all=snap.players;snap.players=all.slice(0,10);surv.update(snap);const small=Number(surv.element.dataset.diameter);snap.players=all;surv.update(snap);return {small,dense:Number(surv.element.dataset.diameter),count:surv.element.querySelectorAll(".survival-marker").length};');
+ assert.ok(density.dense<density.small);assert.ok(density.count>10);
  const evt=await exec('const p=snap.players[0];p.status="support";snap.asOf=1;snap.eventSeq=1;snap.events=[{round:1,seq:1,type:"eliminate",id:p.id}];surv.update(snap);return {fall:surv.element.querySelectorAll(".survival-fall").length,state:surv.element.querySelector(".survival-marker.own:not(.survival-fall)")?.dataset.status};');
  assert.equal(evt.state,'support');assert.equal(evt.fall,1);
  const defense=await exec('snap.asOf=2;snap.eventSeq=2;snap.events.push({round:1,seq:2,type:"defense",target:"p1",helper:"p0",attackId:1});surv.update(snap);surv.update(snap);return surv.element.querySelector(".survival-notice").textContent;');assert.ok(defense.includes('방어 성공'));

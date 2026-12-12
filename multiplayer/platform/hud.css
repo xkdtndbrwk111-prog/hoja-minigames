@@ -25,3 +25,11 @@
 @media(prefers-reduced-motion:reduce){.survival-fall{animation:none;display:none}}
 
 .survival-summary:has(.survival-extra){line-height:10px}.survival-extra{font-size:9px;line-height:10px}.survival-summary strong{font-size:10px;letter-spacing:-.35px}.survival-summary span{font-size:8px;letter-spacing:-.4px}
+
+/* Adaptive density: no change to gameRect; marker tiers 24/22/20/18/16 CSS px. */
+.survival-class,.survival-omitted{height:var(--survival-class-row,18px)}
+.survival-omitted{line-height:var(--survival-class-row,18px)}
+.survival-marker{width:var(--survival-diameter,24px);height:var(--survival-diameter,24px);font-size:var(--survival-font,10px)}
+.survival-marker[data-status=support]{border-width:1px}
+.survival-state{right:-1px;bottom:-1px;min-width:8px;font-size:7px;line-height:8px}
+.hoja-hud-survival[data-diameter="16"] .survival-marker.own,.hoja-hud-survival[data-diameter="18"] .survival-marker.own{outline-offset:-1px}
