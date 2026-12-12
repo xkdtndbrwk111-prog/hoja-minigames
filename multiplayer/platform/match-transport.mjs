@@ -7,7 +7,7 @@ export function createMatchTransport({url,sessionId,playerToken,onView=()=>{},on
  function failPending(){for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('connection lost'));}pending.clear();}
  function connect(){if(closed||terminal)return;const mine=++epoch;ready=false;decoder.reset();fieldDecoder.reset();status('connecting');const sock=new WS(url);ws=sock;
   authTimer=setTimeout(()=>sock.close(),5000);
-  sock.addEventListener('open',()=>{if(mine===epoch)sock.send(JSON.stringify({type:'hello',version:1,sessionId,playerToken,rosterCache:true,fieldDelta:true}));});
+  sock.addEventListener('open',()=>{if(mine===epoch)sock.send(JSON.stringify({type:'hello',version:1,sessionId,playerToken,rosterCache:true,rosterPatch:true,fieldDelta:true}));});
   sock.addEventListener('message',e=>{
    if(mine!==epoch||closed)return;let m;try{m=JSON.parse(String(e.data));}catch{sock.close();return;}
    if(m.type==='fatal'){terminal=true;status('unauthorized');sock.close();return;}

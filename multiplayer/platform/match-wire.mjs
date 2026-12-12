@@ -1,14 +1,20 @@
 // Optional roster-cache extension of V1. Full snapshots remain supported.
 // Ordered WebSocket frames carry the roster generation; never guess missing state.
-export function createRosterEncoder(){
- let previous=null,version=0;
+export function createRosterEncoder({patch=false}={}){
+ let previous=null,version=0,rows=null;
  return {encode(view,{baseline=false}={}){
   if(!Array.isArray(view.players))return view;
-  const sig=JSON.stringify(view.players),changed=sig!==previous;
+  const sig=JSON.stringify(view.players),changed=sig!==previous,base=version;
+  const nextRows=patch?view.players.map(p=>({id:p.id,sig:JSON.stringify(p)})):null;
   if(changed){previous=sig;version++;}
   const out={...view,rosterVersion:version};
   if(!changed&&!baseline)delete out.players;
-  return out;
+  else if(patch&&changed&&!baseline&&rows&&rows.length===nextRows.length&&rows.every((r,i)=>r.id===nextRows[i].id)){
+   const changes=[];for(let i=0;i<rows.length;i++)if(rows[i].sig!==nextRows[i].sig)changes.push([i,view.players[i]]);
+   // Full replacement if dense changes make the patch larger.
+   if(JSON.stringify(changes).length+48<sig.length){delete out.players;out.rosterBase=base;out.rosterPatch=changes;}
+  }
+  rows=nextRows;return out;
  }};
 }
 export function createRosterDecoder(){
@@ -17,9 +23,14 @@ export function createRosterDecoder(){
   if(!view||!Number.isSafeInteger(view.revision))throw Error('invalid snapshot');
   if(!Object.hasOwn(view,'rosterVersion'))return view;
   if(!Number.isSafeInteger(view.rosterVersion)||view.rosterVersion<1||view.rosterVersion<version)throw Error('invalid roster version');
-  if(Array.isArray(view.players)){players=view.players;version=view.rosterVersion;}
+  if(Object.hasOwn(view,'rosterPatch')||Object.hasOwn(view,'rosterBase')){
+   if(!players||view.rosterBase!==version||view.rosterVersion!==version+1||Array.isArray(view.players)||!Array.isArray(view.rosterPatch)||!view.rosterPatch.length)throw Error('missing roster patch baseline');
+   const next=players.slice(),seen=new Set();
+   for(const item of view.rosterPatch){if(!Array.isArray(item)||item.length!==2)throw Error('invalid roster patch');const [i,row]=item;if(!Number.isSafeInteger(i)||i<0||i>=next.length||seen.has(i)||!row||row.id!==next[i].id)throw Error('invalid roster patch row');seen.add(i);next[i]=row;}
+   players=next;version=view.rosterVersion;
+  }else if(Array.isArray(view.players)){players=view.players;version=view.rosterVersion;}
   else if(!players||version!==view.rosterVersion)throw Error('missing roster baseline');
-  return {...view,players};
+  const {rosterBase,rosterPatch,...rest}=view;return {...rest,players};
  }};
 }
 

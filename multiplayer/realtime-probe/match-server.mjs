@@ -8,7 +8,7 @@ const staticFiles=new Map(clientFiles.map(p=>['/multiplayer/'+p,'../'+p]));stati
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"};
 const json=(res,status,data)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
 async function body(req){let n=0,parts=[];for await(const b of req){n+=b.length;if(n>4096)throw Error('body too large');parts.push(b);}return JSON.parse(Buffer.concat(parts).toString()||'{}');}
-export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capacity=150,host='127.0.0.1',port=0,snapshotHz=15,rosterCache=true,fieldDelta=true}={}){
+export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capacity=150,host='127.0.0.1',port=0,snapshotHz=15,rosterCache=true,fieldDelta=true,rosterPatch=true}={}){
  if(!Number.isFinite(snapshotHz)||snapshotHz<1||snapshotHz>30)throw Error('invalid snapshot rate');
  const room=new MatchRoom({classes,game,capacity}),admin=randomBytes(24).toString('hex'),peers=new Map(),wss=new WebSocketServer({noServer:true,maxPayload:4096,perMessageDeflate:false});
  let stopped=false,fault=null,clockTimer=null,pushTimer=null,pingTimer=null;
@@ -40,7 +40,7 @@ export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capa
    const m=JSON.parse(buf.toString());if(!m||typeof m!=='object'||Array.isArray(m)){ws.close(1008,'invalid message');return;}if(!p){
     if(m.type!=='hello'||m.version!==1||m.sessionId!==room.sessionId||fault){send(ws,{type:'fatal'});ws.close(1008);return;}
     let seat;try{seat=room.authenticate(m.playerToken);}catch{send(ws,{type:'fatal'});ws.close(1008);return;}
-    const old=peers.get(seat.id);if(old)old.ws.close(4001,'replaced');p={ws,id:seat.id,after:0,fieldAfter:0,round:0,lastRequest:0,encoder:rosterCache&&m.rosterCache===true?createRosterEncoder():null,fieldEncoder:fieldDelta&&m.fieldDelta===true?createFieldEncoder():null};peers.set(p.id,p);clearTimeout(timeout);room.advance(now);sendView(p,'welcome',{},true);return;
+    const old=peers.get(seat.id);if(old)old.ws.close(4001,'replaced');p={ws,id:seat.id,after:0,fieldAfter:0,round:0,lastRequest:0,encoder:rosterCache&&m.rosterCache===true?createRosterEncoder({patch:rosterPatch&&m.rosterPatch===true}):null,fieldEncoder:fieldDelta&&m.fieldDelta===true?createFieldEncoder():null};peers.set(p.id,p);clearTimeout(timeout);room.advance(now);sendView(p,'welcome',{},true);return;
    }
    if(peers.get(p.id)!==p||fault){ws.close(1008);return;}
    if(!Number.isSafeInteger(m.requestId)||m.requestId<=p.lastRequest||!['choice','input'].includes(m.type)){ws.close(1008,'invalid request');return;}p.lastRequest=m.requestId;
