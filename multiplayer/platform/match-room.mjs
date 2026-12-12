@@ -18,6 +18,7 @@ export class MatchRoom{
  self({sessionId,playerToken}){if(sessionId!==this.sessionId)throw Error('stale session');return {...this.#admission.self(playerToken),sessionId};}
  correct({sessionId,playerToken,number,name}){if(sessionId!==this.sessionId||!this.admissionOpen)throw Error('admission closed or stale session');return {...this.#admission.correct(playerToken,number,name),sessionId};}
  release({sessionId,id}){if(sessionId!==this.sessionId||!this.admissionOpen)throw Error('admission closed or stale session');this.#admission.release(id);this.#ids.delete(id);this.#prefs.delete(id);return {released:true};}
+ scoreboard(){if(this.phase==='waiting')return {round:this.round,phase:'waiting',remainingMs:this.#startAt===null?null:Math.max(0,this.#startAt-this.#lastNow),players:[]};return this.#engine?.scoreboard?.()??null;}
  history(){return this.#engine?.history?.()??[];}
  #clock(now){if(!Number.isFinite(now)||now<this.#lastNow)throw Error('clock regression');this.#lastNow=now;}
  prepare(now,delayMs){

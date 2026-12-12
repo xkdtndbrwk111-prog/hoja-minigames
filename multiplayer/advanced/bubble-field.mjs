@@ -20,7 +20,7 @@ export class BubbleField{
   f.keep=f.skill.kind==='pocket'?bDrawColor(f,f.random):0;f.shot=null;f.pushT=f.stage.push;f.slide=0;f.angle=0;this.#f=f;
  }
  #emit(type,data={}){this.#events.push({seq:++this.#seq,tick:this.#tick,type,...data});if(this.#events.length>128)this.#events.shift();}
- get lost(){return this.#f.lost;}get role(){return this.#role;}get tick(){return this.#tick;}
+ get lost(){return this.#f.lost;}get role(){return this.#role;}get tick(){return this.#tick;}get score(){return this.#f.score;}
  get skillKind(){return this.#f.skill.kind;}get inFlight(){return this.#f.shot!==null;}
  #pocket(){return this.#f.skill.kind==='pocket';}
  // Server chooses whether to enable active shield in class mode; default field retains original skill.

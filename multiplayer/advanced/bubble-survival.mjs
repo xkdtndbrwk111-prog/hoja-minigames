@@ -56,5 +56,6 @@ export class BubbleSurvival{
   if(this.phase==='lobby'||this.waiting)return {phase:'waiting',round:this.round+1,selection};
   return {...this.#session.view(id,this.#now,after,batch),selection,field:this.#fields.get(id).view(fieldAfter)};
  }
+ scoreboard(){const s=this.#session.scoreboard();return {...s,players:s.players.map(p=>({...p,score:this.#fields.get(p.id)?.score??0}))};}
  history(){return this.#session.history();}
 }

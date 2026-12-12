@@ -31,7 +31,7 @@ globalThis.hojaCreateRoom=raw=>{
     try{room=makeRoom(classes,{...config.options,mode:m.mode,durationMs:m.durationMs});}catch(e){return error(String(e.message));}
     settings={classes:classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length,...(c.roster?{roster:c.roster}: {})})),mode:m.mode,durationMs:m.durationMs,expected:m.expected};reportedRound=0;return result({sessionId:room.sessionId});
    }
-   case 'teacherStatus':return result({sessionId:room.sessionId,phase:room.phase,round:room.round,startAt:room.startAt,admissionOpen:room.admissionOpen,capacity:config.capacity,settings,roster:room.teacherRoster().map(p=>({...p,connected:bySeat.has(p.id)})),connected:bySeat.size,lagMs:room.lag});
+   case 'teacherStatus':return result({sessionId:room.sessionId,phase:room.phase,round:room.round,startAt:room.startAt,admissionOpen:room.admissionOpen,capacity:config.capacity,settings,roster:room.teacherRoster().map(p=>({...p,connected:bySeat.has(p.id)})),connected:bySeat.size,lagMs:room.lag,scoreboard:room.scoreboard()});
    case 'invitations':return result({sessionId:room.sessionId,classes:room.invitations()});
    case 'status':return result({phase:room.phase,round:room.round,connected:peers.size,roster:room.roster(),lagMs:room.lag,fault:null});
    case 'invitation':try{return result(room.available(m.entryToken));}catch(e){return error(String(e.message));}

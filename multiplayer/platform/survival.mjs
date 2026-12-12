@@ -97,5 +97,7 @@ export class SurvivalSession{
   if(!batch?.publicProjection){this.advance(now);if(batch)batch.publicProjection={players:Object.freeze([...this.#players.values()].map(q=>Object.freeze({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0}))),result:clone(this.#result)};}
   return {schema:1,round:this.#round,phase:this.#phase,mode:this.mode,deadline:this.#deadline,asOf:now,eventSeq:this.#eventSeq,selfId:id,players:batch?.publicProjection?.players??[...this.#players.values()].map(q=>({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0})),pending:clone(p.queue||[]),events:this.#events.filter(e=>e.seq>after&&(e.type!=='land'||e.target===id)&&(e.type!=='defense'||e.target===id||e.helper===id)).map(clone),result:batch?.publicProjection?batch.publicProjection.result:clone(this.#result)};
  }
+ // Read-only teacher projection: no stepping, private queues, events or player credentials.
+ scoreboard(){return {round:this.#round,phase:this.#phase,remainingMs:this.#phase==='playing'?Math.max(0,this.#deadline-this.#time):0,players:[...this.#players.values()].map(p=>({id:p.identity.id,status:p.status,attacks:p.attacks,defended:p.defended,received:p.received}))};}
  history(){return clone(this.#results);}
 }
