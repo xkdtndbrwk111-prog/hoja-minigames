@@ -1,0 +1,91 @@
+// Trusted, transport-independent survival session. NOT a client command API.
+// Game adapter must validate real gameplay before issuing attack/support/loss.
+const int=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
+const idOK=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(x);
+const clone=structuredClone;
+export function supportWeight(last,now,{fullMs=5000,windowMs=15000}={}){
+ if(last===null||!Number.isFinite(last)||now<last)return 0;
+ const age=now-last;return age<=fullMs?1:Math.max(0,(windowMs-age)/(windowMs-fullMs));
+}
+export function defenseFraction(alive,effectiveSupport){
+ if(!int(alive,1,150)||!Number.isFinite(effectiveSupport)||effectiveSupport<0)throw Error('invalid defense inputs');
+ return effectiveSupport/(alive+effectiveSupport);
+}
+export class SurvivalSession{
+ #players=new Map();#events=[];#eventSeq=0;#time=0;#attackSeq=0;#results=[];#round=0;#phase='lobby';#result=null;#deadline=null;
+ constructor({roster,mode='individual',durationMs=90000,graceMs=1500,fullMs=5000,windowMs=15000}={}){
+  if(!['individual','class'].includes(mode)||!Array.isArray(roster)||roster.length<2||roster.length>150||!int(durationMs,10000,300000)||!int(graceMs,250,5000)||!int(fullMs,0,30000)||!int(windowMs,fullMs+1,60000))throw Error('invalid survival settings');
+  const slots=new Set();for(const p of roster){if(!p||!idOK(p.id)||this.#players.has(p.id)||!idOK(p.classId)||!int(p.number,1,150)||typeof p.classLabel!=='string'||!p.classLabel||p.classLabel.length>24||/[\p{C}]/u.test(p.classLabel)||!/^#[a-f0-9]{6}$/i.test(p.color||'')||slots.has(p.classId+':'+p.number))throw Error('invalid roster');
+   slots.add(p.classId+':'+p.number);this.#players.set(p.id,{identity:{id:p.id,classId:p.classId,classLabel:p.classLabel,number:p.number,color:p.color}});
+  }
+  if(mode==='class'&&new Set(roster.map(p=>p.classId)).size<2)throw Error('class battle needs two classes');
+  Object.assign(this,{mode,durationMs,graceMs,fullMs,windowMs});
+ }
+ get round(){return this.#round;}get phase(){return this.#phase;}
+ #emit(type,data,at){this.#events.push({seq:++this.#eventSeq,round:this.#round,type,at,...data});if(this.#events.length>512)this.#events.shift();}
+ #live(){return [...this.#players.values()].filter(p=>p.status==='alive');}
+ #classLive(id){return this.#live().filter(p=>p.identity.classId===id);}
+ #checkClock(now){if(!Number.isFinite(now)||now<this.#time)throw Error('clock regression');}
+ #assertRound(round){if(round!==this.#round||this.#phase!=='playing')throw Error('inactive round');}
+ #player(id){const p=this.#players.get(id);if(!p)throw Error('unknown player');return p;}
+ #weights(classId,at){return [...this.#players.values()].filter(p=>p.status==='support'&&p.identity.classId===classId).map(p=>({p,w:supportWeight(p.lastSupport,at,this)})).filter(x=>x.w>0);}
+ #finish(reason,at,winner=null){this.#phase='finished';this.#result={round:this.#round,reason,winner,at,rows:[...this.#players.values()].map(p=>({...p.identity,status:p.status,eliminatedAt:p.eliminatedAt,attacks:p.attacks,defended:p.defended,received:p.received}))};this.#results.push(clone(this.#result));this.#emit('round-end',{reason,winner},at);}
+ #resolveVictory(at){const alive=this.#live();if(!alive.length){this.#finish('all-eliminated',at);return;}if(this.mode==='individual'&&alive.length===1)this.#finish('last-player',at,{playerId:alive[0].identity.id});else if(this.mode==='class'&&new Set(alive.map(p=>p.identity.classId)).size===1)this.#finish('last-class',at,{classId:alive[0].identity.classId});}
+ startRound(now){this.#checkClock(now);if(!['lobby','finished'].includes(this.#phase)||this.#round>=100)throw Error('cannot start round');
+  this.#time=now;this.#round++;this.#phase='playing';this.#deadline=now+this.durationMs;this.#result=null;this.#events=[];this.#eventSeq=0;this.#attackSeq=0;
+  for(const p of this.#players.values())Object.assign(p,{status:'alive',queue:[],lastSupport:null,lastSeq:-1,credit:0,eliminatedAt:null,attacks:0,defended:0,received:0,assigned:0});
+  this.#emit('round-start',{deadline:this.#deadline},now);return this.#round;
+ }
+ advance(now){this.#checkClock(now);this.#time=now;if(this.#phase!=='playing')return;
+  const cutoff=Math.min(now,this.#deadline);
+  for(const p of this.#live()){
+   if(this.mode==='class'&&!this.#weights(p.identity.classId,cutoff).length)p.credit=0;
+   for(const row of p.queue){
+    if(row.state!=='waiting'||row.due>cutoff)continue;
+    // Attributed, recent real support only. A fractional accumulator avoids random
+    // swings; reset when nobody is active. No permanent or pre-banked immunity.
+    const active=this.mode==='class'?this.#weights(p.identity.classId,row.due):[];
+    if(!active.length){p.credit=0;row.state='ready';continue;}
+    const effective=active.reduce((n,x)=>n+x.w,0);
+    p.credit+=defenseFraction(this.#classLive(p.identity.classId).length,effective);
+    if(p.credit+1e-9<1){row.state='ready';continue;}
+    p.credit=Math.max(0,p.credit-1);row.state='blocked';
+    // Credit a real eligible supporter; distribute credit among contributors.
+    active.sort((a,b)=>a.p.defended/a.w-b.p.defended/b.w||a.p.identity.id.localeCompare(b.p.identity.id));
+    const helper=active[0].p;helper.defended++;this.#emit('defense',{target:p.identity.id,helper:helper.identity.id,attackId:row.id,rocks:row.rocks},row.due);
+   }
+   p.queue=p.queue.filter(row=>row.state!=='blocked');
+  }
+  if(now>=this.#deadline)this.#finish('time-limit',this.#deadline); // No invented tiebreak; adapter/PO must approve one.
+ }
+ #command({round,id,seq},now,status){this.#assertRound(round);const p=this.#player(id);if(p.status!==status||!int(seq,0,100000)||seq<=p.lastSeq)throw Error('invalid or repeated action');this.advance(now);this.#assertRound(round);return p;}
+ attack({round,id,seq,rows,rocks=0},now){
+  if(!int(rows,1,32)||!int(rocks,0,3))throw Error('invalid attack');
+  const p=this.#command({round,id,seq},now,'alive');
+  const targets=this.#live().filter(q=>q!==p&&(this.mode==='individual'||q.identity.classId!==p.identity.classId));
+  if(!targets.length)throw Error('no opponent');
+  // One target per original attack burst. Favor lower recent queue load / lifetime assignment.
+  targets.sort((a,b)=>a.queue.length-b.queue.length||a.assigned-b.assigned||a.identity.id.localeCompare(b.identity.id));
+  const q=targets[0];if(q.queue.length+rows>4096)throw Error('attack queue capacity');
+  p.lastSeq=seq;p.attacks+=rows;q.assigned+=rows;const ids=[];
+  for(let i=0;i<rows;i++){const row={id:++this.#attackSeq,source:id,rocks:i===0?rocks:0,due:now+this.graceMs,state:'waiting'};q.queue.push(row);ids.push(row.id);}
+  this.#emit('attack',{source:id,target:q.identity.id,rows,rocks,attackIds:ids,due:now+this.graceMs},now);return {target:q.identity.id,attackIds:ids};
+ }
+ support({round,id,seq,removed},now){
+  if(this.mode!=='class'||!int(removed,3,256))throw Error('invalid support');
+  const p=this.#command({round,id,seq},now,'support');if(!this.#classLive(p.identity.classId).length)throw Error('class eliminated');
+  p.lastSeq=seq;p.lastSupport=now;return true;
+ }
+ // Game adapter consumes at most one ready row between shots. No mid-flight mutation.
+ takeRow({round,id},now){this.#assertRound(round);const p=this.#player(id);if(p.status!=='alive')throw Error('not alive');this.advance(now);if(this.#phase!=='playing')return null;const i=p.queue.findIndex(q=>q.state==='ready');if(i<0)return null;const [row]=p.queue.splice(i,1);p.received++;this.#emit('land',{target:id,attackId:row.id,rocks:row.rocks},now);return clone(row);}
+ // Batch losses from the same simulation step to avoid arbitrary sequential winners.
+ eliminate({round,ids},now){this.#assertRound(round);if(!Array.isArray(ids)||!ids.length||ids.length>150||new Set(ids).size!==ids.length)throw Error('invalid losses');const players=ids.map(id=>this.#player(id));this.advance(now);if(this.#phase!=='playing')return false;
+  for(const p of players){if(p.status!=='alive')continue;p.status=this.mode==='class'?'support':'out';p.eliminatedAt=now;p.lastSupport=null;p.credit=0;p.queue=[];this.#emit('eliminate',{id:p.identity.id,status:p.status},now);}
+  for(const p of this.#players.values())if(p.status==='support'&&!this.#classLive(p.identity.classId).length)p.status='out';
+  this.#resolveVictory(now);return true;
+ }
+ view(id,now,after=0){const p=this.#player(id);this.advance(now);
+  return {schema:1,round:this.#round,phase:this.#phase,mode:this.mode,deadline:this.#deadline,selfId:id,players:[...this.#players.values()].map(q=>({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0})),pending:clone(p.queue||[]),events:this.#events.filter(e=>e.seq>after&&(e.type!=='land'||e.target===id)&&(e.type!=='defense'||e.target===id||e.helper===id)).map(clone),result:clone(this.#result)};
+ }
+ history(){return clone(this.#results);}
+}
