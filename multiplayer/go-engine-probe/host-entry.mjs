@@ -4,8 +4,10 @@ import {MatchRoom} from '../platform/match-room.mjs';
 import {bubbleGame} from '../advanced/bubble-game.mjs';
 import {createRosterEncoder,createFieldEncoder} from '../platform/match-wire.mjs';
 import {B_SKILLS} from '../../src/shared/bubble-rules.mjs';
+import {CLASS_COLORS} from '../platform/admission.mjs';
 globalThis.hojaCreateRoom=raw=>{
- const config=JSON.parse(raw),room=new MatchRoom({classes:config.classes,capacity:config.capacity,game:bubbleGame(config.options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
+ const config=JSON.parse(raw),makeRoom=(classes,options)=>new MatchRoom({classes,capacity:config.capacity,game:bubbleGame(options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
+ let room=makeRoom(config.classes,config.options),settings={classes:config.classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length})),mode:config.options.mode,durationMs:config.options.durationMs,expected:null};
  let reportedRound=0;
  const result=(body,frames=[],close=[])=>({ok:true,body,frames,close});
  const error=message=>({ok:false,error:message,frames:[],close:[]});
@@ -21,11 +23,20 @@ globalThis.hojaCreateRoom=raw=>{
  function dispatch(c){
   const m=c.message??{};
   switch(c.op){
+   case 'setup':{
+    if(m.sessionId!==room.sessionId||room.roster().length||room.startAt!==null||room.phase!=='waiting'||peers.size)return error('setup locked or stale session');
+    if(!['individual','class'].includes(m.mode)||!Array.isArray(m.classes)||m.classes.length!==(m.mode==='class'?2:1)||!Number.isInteger(m.durationMs)||m.durationMs<10000||m.durationMs>300000)return error('invalid settings');
+    let total=0;const classes=[];for(const [i,c] of m.classes.entries()){if(!c||typeof c.label!=='string'||!Number.isInteger(c.capacity)||c.capacity<1||c.capacity>150)return error('invalid class');total+=c.capacity;classes.push({id:String.fromCharCode(65+i),label:c.label,color:CLASS_COLORS[i],numbers:Array.from({length:c.capacity},(_,j)=>j+1)});}
+    if(total<2||total>config.capacity||!(m.expected===null||Number.isInteger(m.expected)&&m.expected>=2&&m.expected<=total))return error('invalid capacity or expected count');
+    try{room=makeRoom(classes,{...config.options,mode:m.mode,durationMs:m.durationMs});}catch(e){return error(String(e.message));}
+    settings={classes:classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length})),mode:m.mode,durationMs:m.durationMs,expected:m.expected};reportedRound=0;return result({sessionId:room.sessionId});
+   }
+   case 'teacherStatus':return result({sessionId:room.sessionId,phase:room.phase,round:room.round,startAt:room.startAt,capacity:config.capacity,settings,roster:room.teacherRoster().map(p=>({...p,connected:bySeat.has(p.id)})),connected:bySeat.size,lagMs:room.lag});
    case 'invitations':return result({sessionId:room.sessionId,classes:room.invitations()});
    case 'status':return result({phase:room.phase,round:room.round,connected:peers.size,roster:room.roster(),lagMs:room.lag,fault:null});
    case 'invitation':try{return result(room.available(m.entryToken));}catch(e){return error(String(e.message));}
    case 'join':try{return result(room.claim(m));}catch(e){return error(String(e.message));}
-   case 'prepare':{let body;try{body=room.prepare(c.now,m.delayMs);}catch(e){return error(String(e.message));}return result(body,broadcast());}
+   case 'prepare':{if(m.sessionId!==undefined&&m.sessionId!==room.sessionId)return error('stale session');let body;try{body=room.prepare(c.now,m.delayMs);}catch(e){return error(String(e.message));}return result(body,broadcast());}
    case 'tick':room.advance(c.now);return result(null);
    case 'broadcast':room.advance(c.now);return result(null,broadcast());
    case 'disconnect':disconnect(c.key);return result(null);

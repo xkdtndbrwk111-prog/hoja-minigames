@@ -12,6 +12,8 @@ export class MatchRoom{
  claim({entryToken,number,name}){const p=this.#admission.claim(entryToken,number,name);this.#admission.ready(p.playerToken);this.#ids.add(p.id);return {...p,sessionId:this.sessionId};}
  authenticate(token){return this.#admission.self(token);}
  roster(){return this.#admission.publicRoster();}
+ teacherRoster(){return this.#admission.teacherRoster();}
+ get startAt(){return this.#startAt;}
  history(){return this.#engine?.history?.()??[];}
  #clock(now){if(!Number.isFinite(now)||now<this.#lastNow)throw Error('clock regression');this.#lastNow=now;}
  prepare(now,delayMs){
