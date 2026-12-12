@@ -40,3 +40,13 @@ export function coopModel(d){
  for(const v of d.metrics){if(!v||typeof v.key!=='string'||keys.has(v.key)||typeof v.label!=='string'||v.label.length>24||!Number.isSafeInteger(v.value)||v.value<0||v.value>1e9||typeof v.unit!=='string'||v.unit.length>8)return null;keys.add(v.key);metrics.push({key:v.key,label:v.label,value:v.value,unit:v.unit});}
  return {game:d.game,metrics,role:typeof d.role==='string'?d.role.slice(0,60):'',turn:typeof d.turn==='string'?d.turn.slice(0,60):'',final:d.final===true};
 }
+
+// Student lobby projection: own class only, no names or credentials.
+export function lobbyModel(view){
+ if(view?.phase!=='waiting'||!Array.isArray(view.players)||view.players.length>150||typeof view.selfId!=='string')return null;
+ const self=view.players.find(p=>p?.id===view.selfId);if(!self||typeof self.classId!=='string')return null;
+ const ids=new Set(),numbers=new Set(),rows=[];
+ for(const p of view.players){if(!p||p.classId!==self.classId)continue;if(typeof p.id!=='string'||!Number.isInteger(p.number)||p.number<1||p.number>150||ids.has(p.id)||numbers.has(p.number))return null;ids.add(p.id);numbers.add(p.number);rows.push({number:p.number,own:p.id===view.selfId,online:typeof p.online==='boolean'?p.online:null});}
+ rows.sort((a,b)=>a.number-b.number);const total=Number.isInteger(view.lobbyTotal)&&view.lobbyTotal>=rows.length&&view.lobbyTotal<=150?view.lobbyTotal:null;
+ return {rows,joined:rows.length,total,connected:rows.every(p=>p.online!==null)?rows.filter(p=>p.online).length:null};
+}

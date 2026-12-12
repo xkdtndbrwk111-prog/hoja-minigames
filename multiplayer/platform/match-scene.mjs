@@ -1,6 +1,7 @@
 // Transport-neutral student match lifecycle. Games supply only presentation/input adapters.
 import {mountLandscapeGame} from './landscape-game.mjs';
 import {mountHud} from './hud-renderer.mjs';
+import {lobbyModel} from './hud-model.mjs';
 import {mountCharacterPicker} from './character-picker.mjs';
 export function acceptMatchSnapshot(previous,next){
  if(!next||!Number.isSafeInteger(next.round)||next.round<1||!['waiting','playing','finished'].includes(next.phase))return false;
@@ -16,8 +17,16 @@ export function mountMatchScene(host,{adapter,sendChoice,sendInput}={}){
  if(!host||!adapter?.layout||typeof adapter.mount!=='function'||typeof sendInput!=='function'||adapter.cards&&typeof sendChoice!=='function')throw Error('invalid match scene');
  const lobby=document.createElement('section');lobby.className='hoja-match-lobby';host.append(lobby);
  const waiting=document.createElement('p');waiting.className='match-waiting';waiting.textContent='경기 시작 대기 중';lobby.append(waiting);
+ const body=document.createElement('div');body.className='match-lobby-body';lobby.append(body);
+ const status=document.createElement('aside');status.className='match-lobby-presence';status.hidden=true;status.setAttribute('aria-label','우리 반 참여 현황');
+ const title=document.createElement('h2');title.textContent='우리 반 참여 현황';const counts=document.createElement('strong');counts.className='lobby-counts';counts.setAttribute('aria-live','polite');const note=document.createElement('p');note.className='lobby-note';const markers=document.createElement('div');markers.className='lobby-markers';status.append(title,counts,note,markers);body.append(status);
+ let lobbyKey='';
+ function paintLobby(){const m=lobbyModel(snapshot);if(!m){status.hidden=true;body.classList.remove('has-presence');lobbyKey='';return;}status.hidden=false;body.classList.add('has-presence');const key=JSON.stringify([m,connection]);if(key===lobbyKey)return;lobbyKey=key;
+  const stale=connection!=='connected';status.dataset.stale=String(stale);counts.textContent=m.connected===null?m.joined+'명 입장':m.connected+'명 접속 중';note.textContent=(m.total===null?m.joined+'명 입장':m.joined+' / '+m.total+'명 입장')+(stale?' · 마지막 확인':m.connected===null?' · 접속 상태 미확인':' · 실시간');
+  markers.replaceChildren();for(const p of m.rows){const chip=document.createElement('span');chip.className='lobby-student'+(p.own?' own':'');chip.dataset.online=p.online===null?'unknown':p.online?'yes':'no';chip.textContent=p.number+'번'+(p.own?' 나':'');const label=p.online===null?'입장':p.online?'접속 중':'재접속 대기';chip.title=chip.textContent+' · '+label;chip.setAttribute('aria-label',chip.title);markers.append(chip);}
+ }
  let snapshot=null,shell=null,game=null,huds=[],destroyed=false,epoch=0,connection='connected';
- const picker=adapter.cards?mountCharacterPicker(lobby,{cards:adapter.cards,submitChoice:async cmd=>{
+ const picker=adapter.cards?mountCharacterPicker(body,{cards:adapter.cards,submitChoice:async cmd=>{
   const v=await sendChoice(cmd);if(!destroyed&&v)update(v);return v;
  }}):null;
  function teardown(){epoch++;for(const h of huds)h.view.destroy();huds=[];try{game?.destroy();}finally{game=null;shell?.destroy();shell=null;}}
@@ -28,8 +37,8 @@ export function mountMatchScene(host,{adapter,sendChoice,sendInput}={}){
  function update(next){
   if(destroyed||!acceptMatchSnapshot(snapshot,next))return false;
   const newRound=snapshot?.round!==next.round;snapshot=next;
-  if(next.phase==='waiting'){if(shell)teardown();lobby.hidden=false;waiting.hidden=false;waiting.textContent=Number.isFinite(next.startAt)&&Number.isFinite(next.serverNow)?'경기 시작까지 '+Math.max(0,Math.ceil((next.startAt-next.serverNow)/1000))+'초':'경기 시작 대기 중';picker?.update(next);return true;}
-  lobby.hidden=true;picker?.update(next);
+  if(next.phase==='waiting'){if(shell)teardown();lobby.hidden=false;waiting.hidden=false;waiting.textContent=Number.isFinite(next.startAt)&&Number.isFinite(next.serverNow)?'경기 시작까지 '+Math.max(0,Math.ceil((next.startAt-next.serverNow)/1000))+'초':'경기 시작 대기 중';picker?.update(next);paintLobby();return true;}
+  lobby.hidden=true;paintLobby();picker?.update(next);
   if(newRound&&shell)teardown();
   if(!shell){shell=mountLandscapeGame({layout:adapter.layout,releaseInputs:r=>game?.releaseInputs?.(r),onGeometryChange:g=>game?.geometryChanged?.(g)});
    try{
@@ -40,5 +49,5 @@ export function mountMatchScene(host,{adapter,sendChoice,sendInput}={}){
   if(next.phase==='finished')game.releaseInputs?.('finished');game.update(next);
   for(const {spec,view} of huds)view.update(spec.project?spec.project(next):next);return true;
  }
- return {update,setConnection(status){connection=status;if(status!=='connected')game?.releaseInputs?.('connection');game?.connectionChanged?.(status);},get snapshot(){return snapshot;},requestLandscape(){return shell?.requestLandscape()??Promise.resolve(false);},destroy(){if(destroyed)return;destroyed=true;try{teardown();}finally{picker?.destroy();lobby.remove();}}};
+ return {update,setConnection(status){connection=status;paintLobby();if(status!=='connected')game?.releaseInputs?.('connection');game?.connectionChanged?.(status);},get snapshot(){return snapshot;},requestLandscape(){return shell?.requestLandscape()??Promise.resolve(false);},destroy(){if(destroyed)return;destroyed=true;try{teardown();}finally{picker?.destroy();lobby.remove();}}};
 }

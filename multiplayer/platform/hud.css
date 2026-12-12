@@ -38,3 +38,19 @@
 .hoja-hud-coop{display:grid;gap:5px;background:var(--hud-paper);border-radius:var(--hud-radius);padding:6px;max-height:100%;overflow:hidden;font-variant-numeric:tabular-nums}
 .hud-coop-metrics{display:flex;flex-wrap:wrap;gap:5px 12px}.hud-coop-metric{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px}.hud-coop-metric strong{font-size:14px}.hud-coop-role,.hud-coop-turn{font-weight:700;overflow:hidden;text-overflow:ellipsis}
 .hoja-hud-position-y{position:relative}.hud-axis-max,.hud-axis-min{position:absolute;font-size:9px;color:#fff;white-space:nowrap;left:50%;transform:translateX(-50%)}.hud-axis-max{top:0}.hud-axis-min{bottom:0}
+
+/* Waiting only: live class board outside gameplay. */
+.hoja-match-lobby[hidden],.match-lobby-presence[hidden]{display:none!important}
+.hoja-match-lobby{width:100%;max-width:1440px;margin:0 auto;box-sizing:border-box}
+.match-waiting{text-align:center;margin:4px 0 8px;font-weight:700}
+.match-lobby-body{display:grid;gap:12px;align-items:stretch;min-width:0}
+.match-lobby-body.has-presence:has(.hoja-character-picker:not([hidden])){grid-template-columns:minmax(0,1fr) clamp(176px,25vw,320px)}
+.match-lobby-body>.hoja-character-picker{grid-column:1;grid-row:1}
+.match-lobby-presence{grid-column:2;grid-row:1;box-sizing:border-box;min-width:0;background:#f5e8cd;color:#493321;border-radius:12px;padding:clamp(10px,1.6vw,18px);align-self:stretch;font:14px system-ui,sans-serif;display:flex;flex-direction:column;gap:8px}
+.match-lobby-body:not(:has(.hoja-character-picker:not([hidden])))>.match-lobby-presence{grid-column:1;max-width:720px;width:100%;margin:0 auto}
+.match-lobby-presence h2{font-size:clamp(14px,1.6vw,20px);margin:0}.lobby-counts{font-size:clamp(20px,3vw,34px);font-variant-numeric:tabular-nums}.lobby-note{margin:0;font-size:12px;color:#66543e}
+.lobby-markers{display:grid;grid-template-columns:repeat(auto-fit,minmax(43px,1fr));gap:5px;align-content:start;max-height:48dvh;overflow-y:auto}
+.lobby-student{padding:7px 3px;border-radius:6px;text-align:center;background:#ddd3bf;font-size:12px;font-weight:700;border:1px solid #b8aa94}
+.lobby-student[data-online=yes]{background:#d8ebd4;color:#244b30;border-color:#9ebc92}.lobby-student[data-online=no]{background:#ddd3bf;color:#6d655b}.lobby-student.own{outline:2px solid #a66b1c;outline-offset:-2px}
+.match-lobby-presence[data-stale=true] .lobby-markers{opacity:.55}
+@media(max-width:650px){.match-lobby-body.has-presence:has(.hoja-character-picker:not([hidden])){grid-template-columns:minmax(0,1fr)}.match-lobby-body>.match-lobby-presence{grid-column:1;grid-row:2}.lobby-markers{max-height:24dvh}}

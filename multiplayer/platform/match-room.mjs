@@ -41,10 +41,10 @@ export class MatchRoom{
   if(character==='random')this.#prefs.delete(id);else this.#prefs.set(id,character);return true;
  }
  command(id,input,now){this.advance(now);if(this.phase!=='playing'||this.#lag>100)return false;return this.#engine.command(id,input);}
- view(id,{after=0,fieldAfter=0,batch=null}={}){
+ view(id,{after=0,fieldAfter=0,batch=null,online=null}={}){
   if(!this.#ids.has(id))throw Error('unknown seat');
   let v;if(this.#engine)v=this.#engine.view(id,{after,fieldAfter,batch});
   else v={round:1,phase:'waiting',...(this.#factory.eligible?.length?{selection:{waiting:true,eligible:[...this.#factory.eligible],choice:this.#prefs.get(id)??null,assigned:null}}:{})};
-  return {...v,revision:++this.#revision,sessionId:this.sessionId,selfId:id,serverNow:this.#lastNow,startAt:this.#startAt,admissionOpen:this.admissionOpen,...(v.phase==='waiting'?{players:batch?(batch.waitingRoster??=Object.freeze(this.roster().map(Object.freeze))):this.roster()}: {})};
+  return {...v,revision:++this.#revision,sessionId:this.sessionId,selfId:id,serverNow:this.#lastNow,startAt:this.#startAt,admissionOpen:this.admissionOpen,...(v.phase==='waiting'?{lobbyTotal:this.#admission.lobbyCapacity(id),players:batch?(batch.waitingRoster??=Object.freeze(this.roster().map(p=>Object.freeze(online?{...p,online:online.has(p.id)}:p)))):this.roster().map(p=>online?{...p,online:online.has(p.id)}:p)}: {})};
  }
 }

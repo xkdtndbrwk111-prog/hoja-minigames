@@ -14,7 +14,7 @@ globalThis.hojaCreateRoom=raw=>{
  function disconnect(key){const p=peers.get(key);if(!p)return;if(bySeat.get(p.id)===key)bySeat.delete(p.id);peers.delete(key);}
  function frame(p,type,extra={},baseline=false,batch=null){
   if(p.round!==room.round){p.after=0;p.fieldAfter=0;}
-  const v=room.view(p.id,{after:baseline?Number.MAX_SAFE_INTEGER:p.after,fieldAfter:baseline?Number.MAX_SAFE_INTEGER:p.fieldAfter,batch});
+  const v=room.view(p.id,{after:baseline?Number.MAX_SAFE_INTEGER:p.after,fieldAfter:baseline?Number.MAX_SAFE_INTEGER:p.fieldAfter,batch,online:room.phase==='waiting'?(batch?(batch.online??=new Set(bySeat.keys())):new Set(bySeat.keys())):null});
   let wire=p.roster?p.roster.encode(v,{baseline}):v;if(p.field)wire=p.field.encode(wire,{baseline});
   p.after=v.eventSeq??0;p.fieldAfter=v.field?.eventSeq??0;p.round=v.round;
   return {key:p.key,message:JSON.stringify({type,...extra,view:wire})};

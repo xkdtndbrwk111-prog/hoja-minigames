@@ -52,6 +52,7 @@ export class AdmissionRoster {
  // Teacher/controller only; releasing a pre-start seat invalidates its old credential.
  release(id){if(this.#locked)bad('admission closed');const p=this.#players.get(id);if(!p)bad('unknown seat');this.#players.delete(id);this.#keys.delete(p.key);this.#occupied.delete(p.classId+':'+p.number);}
  lock(){if(this.#locked||this.#players.size<2||[...this.#players.values()].some(p=>!p.ready))bad('not ready');this.#locked=true;return this.publicRoster();}
+ lobbyCapacity(id){const p=this.#players.get(id);return p?this.#classes.get(p.classId).numbers.length:null;}
  publicRoster(){return [...this.#players.values()].map(p=>this.#public(p)).sort((a,b)=>a.classId.localeCompare(b.classId)||a.number-b.number);}
  teacherRoster(){return this.publicRoster().map(p=>({...p,name:this.#players.get(p.id).name,linked:this.#players.get(p.id).linked}));}
 }
