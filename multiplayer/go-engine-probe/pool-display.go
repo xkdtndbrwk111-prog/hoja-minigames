@@ -14,7 +14,7 @@ func(h *matchHost) servePoolDisplay(w http.ResponseWriter,r *http.Request){
  for nonce,end:=range p.seen{if end<=now.UnixMilli(){delete(p.seen,nonce)}}
  if p.requests>16||len(p.seen)>=256||q.ExpiresAt<=now.UnixMilli()||q.ExpiresAt>now.UnixMilli()+10000||p.seen[q.Nonce]!=0{p.mu.Unlock();http.Error(w,"stale or limited",409);return}
  p.seen[q.Nonce]=q.ExpiresAt;p.mu.Unlock()
- reply,e:=h.call("poolDisplay","",nil);if e!=nil||!reply.OK||len(reply.Body)>8192{http.Error(w,"display unavailable",503);return}
+ reply,e:=h.call("poolDisplay","",nil);if e!=nil||!reply.OK||len(reply.Body)>32768{http.Error(w,"display unavailable",503);return}
  sum:=sha256.Sum256(reply.Body);sig:=displayMAC(p.key,"hoja-display-response-v1",q.ID,q.Boot,q.Nonce,q.ExpiresAt,hex.EncodeToString(sum[:]))
  jsonReply(w,200,map[string]string{"payload":string(reply.Body),"mac":hex.EncodeToString(sig)})
 }
