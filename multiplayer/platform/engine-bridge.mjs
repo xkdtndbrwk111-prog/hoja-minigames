@@ -22,6 +22,15 @@ export function createEngineBridge({gameId,roster,options={}}){
    case 'step':if(cmd.round!==engine.round||!Number.isSafeInteger(cmd.count)||cmd.count<1||cmd.count>240)throw Error('invalid step');{let advanced=0;while(advanced<cmd.count&&engine.phase==='playing'){engine.step();advanced++;}return {...state(),advanced};}
    case 'input':checkId(cmd.id);return {accepted:engine.command(cmd.id,{round:cmd.round,seq:cmd.seq,action:cmd.action,angle:cmd.angle,slot:cmd.slot}),...state()};
    case 'view':checkId(cmd.id);if(!Number.isSafeInteger(cmd.after??0)||(cmd.after??0)<0||!Number.isSafeInteger(cmd.fieldAfter??0)||(cmd.fieldAfter??0)<0)throw Error('invalid cursor');return engine.view(cmd.id,{after:cmd.after??0,fieldAfter:cmd.fieldAfter??0});
+   case 'views':{
+    // Trusted host only: one synchronous read scope, never crosses a tick/input.
+    if(!Array.isArray(cmd.seats)||cmd.seats.length<1||cmd.seats.length>ids.size)throw Error('invalid seat batch');
+    const seen=new Set();
+    for(const seat of cmd.seats){if(!seat||typeof seat!=='object'||seen.has(seat.id))throw Error('duplicate or invalid seat');checkId(seat.id);seen.add(seat.id);if(!Number.isSafeInteger(seat.after??0)||(seat.after??0)<0||!Number.isSafeInteger(seat.fieldAfter??0)||(seat.fieldAfter??0)<0)throw Error('invalid cursor');}
+    const batch={},views=[];let players=null;
+    for(const seat of cmd.seats){const v=engine.view(seat.id,{after:seat.after??0,fieldAfter:seat.fieldAfter??0,batch});const {players:roster,...privateView}=v;if(roster){if(players&&players!==roster)throw Error('inconsistent public projection');players=roster;}views.push({id:seat.id,view:privateView});}
+    return {players,views};
+   }
    case 'history':return engine.history();
    default:throw Error('unknown engine op');
   }

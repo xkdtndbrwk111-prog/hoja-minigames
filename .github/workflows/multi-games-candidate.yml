@@ -121,11 +121,27 @@ jobs:
           cache: false
       - run: npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
       - run: node multiplayer/go-engine-probe/fixture.mjs
-      - run: go mod init hoja-engine-probe && go get github.com/dop251/goja@9b5d4e4 && go mod tidy && go list -m all && go run .
+      - run: go mod tidy && go mod verify && go list -m all && go run .
         working-directory: multiplayer/go-engine-probe
         env:
           GOTOOLCHAIN: local
-      - run: GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -buildmode=pie -o engine-android-arm64 . && file engine-android-arm64
+      - run: go build -trimpath -o engine-linux-amd64 . && ./engine-linux-amd64 describe && ./engine-linux-amd64 bench | tee bench-results.log
+        shell: bash
         working-directory: multiplayer/go-engine-probe
         env:
           GOTOOLCHAIN: local
+      - run: GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -buildmode=pie -o engine-android-arm64 . && file engine-android-arm64
+        working-directory: multiplayer/go-engine-probe
+        env:
+          GOTOOLCHAIN: local
+      - run: |
+          mkdir -p package
+          cp engine-android-arm64 engine-linux-amd64 bench-results.log go.mod go.sum package/
+          printf '%s\n' "$GITHUB_SHA" > package/SOURCE_COMMIT
+          sha256sum engine.bundle.js > package/BUNDLE_SHA256
+          (cd package && sha256sum engine-android-arm64 engine-linux-amd64 go.mod go.sum SOURCE_COMMIT BUNDLE_SHA256 > SHA256SUMS)
+        working-directory: multiplayer/go-engine-probe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-engine-probe
+          path: multiplayer/go-engine-probe/package/
