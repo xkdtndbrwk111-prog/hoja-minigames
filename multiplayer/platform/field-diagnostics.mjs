@@ -34,7 +34,26 @@ export function mountFieldDiagnostics(){
  document.addEventListener('visibilitychange',onVisibility);window.addEventListener('error',onError);window.addEventListener('unhandledrejection',onReject);
  // Access on a real iPad via Web Inspector, or select the report at the end of the round.
  let panel=null,reportBox=null,shownRound=null;
- function show(){if(panel)return;panel=document.createElement('section');panel.className='field-diagnostics';panel.setAttribute('aria-label','시험용 진단');const h=document.createElement('h2');h.textContent='시험용 진단 결과';const text=document.createElement('p');text.textContent='현재 페이지에서만 수집한 기록입니다. 학생 이름과 토큰은 포함되지 않습니다. 아래 결과를 복사하세요.';reportBox=document.createElement('textarea');reportBox.readOnly=true;reportBox.rows=9;reportBox.setAttribute('aria-label','진단 JSON');const update=document.createElement('button');update.textContent='결과 갱신';update.onclick=()=>{reportBox.value=JSON.stringify(d.report(),null,2);reportBox.focus();reportBox.select();};const close=document.createElement('button');close.textContent='닫기';close.onclick=()=>{panel.remove();panel=null;reportBox=null;};panel.append(h,text,reportBox,update,close);document.body.append(panel);reportBox.value=JSON.stringify(d.report(),null,2);}
+ function show(){
+  if(panel)return;
+  panel=document.createElement('section');panel.className='field-diagnostics';panel.setAttribute('aria-label','시험용 진단');
+  const h=document.createElement('h2');h.textContent='시험용 진단 결과';
+  const text=document.createElement('p');text.textContent='현재 페이지에서만 수집한 기록입니다. 학생 이름과 토큰은 포함되지 않습니다.';
+  reportBox=document.createElement('textarea');reportBox.readOnly=true;reportBox.rows=9;reportBox.setAttribute('aria-label','진단 JSON');
+  const status=document.createElement('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  const update=document.createElement('button');update.textContent='결과 갱신';update.onclick=()=>{reportBox.value=JSON.stringify(d.report(),null,2);status.textContent='결과를 갱신했습니다.';};
+  const copy=document.createElement('button');copy.textContent='진단 결과 복사';
+  copy.onclick=async()=>{
+   reportBox.value=JSON.stringify(d.report(),null,2);reportBox.focus();reportBox.select();
+   // A real user click is required. Plain HTTP iPad sessions may not have Clipboard API access.
+   let copied=false;
+   if(document.execCommand){try{copied=document.execCommand('copy')===true;}catch{}}
+   if(!copied&&navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(reportBox.value);copied=true;}catch{}}
+   status.textContent=copied?'진단 결과를 복사했습니다.':'자동 복사를 허용하지 않았습니다. 선택된 결과를 길게 눌러 복사하세요.';
+  };
+  const close=document.createElement('button');close.textContent='닫기';close.onclick=()=>{panel.remove();panel=null;reportBox=null;};
+  panel.append(h,text,reportBox,update,copy,status,close);document.body.append(panel);reportBox.value=JSON.stringify(d.report(),null,2);
+ }
  Object.defineProperty(window,'hojaFieldReport',{value:()=>d.report(),configurable:true});
  return {view(v){d.view(v);if(v?.phase==='finished'&&shownRound!==v.round){shownRound=v.round;show();}else if(v?.phase==='waiting'&&shownRound!==null&&shownRound!==v.round){panel?.remove();panel=reportBox=null;shownRound=null;}},leave(){d.leave();panel?.remove();panel=reportBox=null;shownRound=null;},connection:s=>d.connection(s),input:(send,payload)=>d.input(send,payload)};
 }

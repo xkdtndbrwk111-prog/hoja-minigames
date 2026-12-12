@@ -5,3 +5,24 @@ test('input outcomes unchanged; count actual accepted RTT and reconnects',async(
 test('last 4096 samples bounded',()=>{const f=fixture(),d=f.d;d.view({round:1,phase:'playing'});for(let i=0;i<5002;i++)f.advance(16);const r=d.report();assert.equal(r.animation_frame_interval.count,5001);assert.equal(r.animation_frame_interval.window,4096);assert.equal(r.animation_frame_interval.p95_ms,16);d.dispose();});
 
 test('leaving the match stops sampling until new visible play',()=>{const f=fixture(),d=f.d;d.view({round:1,phase:'playing'});f.advance(16);d.leave();assert.equal(f.pending(),0);f.advance(1000);assert.equal(d.report().visible_play_ms,16);d.view({round:1,phase:'playing'});assert.equal(f.pending(),1);d.dispose();});
+
+test('finished report copy handles success and blocked clipboard without claiming success', async()=>{
+ const saved={document:globalThis.document,window:globalThis.window,navigator:globalThis.navigator,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight,devicePixelRatio:globalThis.devicePixelRatio};
+ try{
+  for(const permitted of [true,false]){
+   const body={children:[],append(...items){this.children.push(...items);}};
+   const doc={body,visibilityState:'visible',addEventListener(){},execCommand(command){assert.equal(command,'copy');return permitted;},createElement(tag){return {tag,children:[],textContent:'',value:'',setAttribute(){},append(...items){this.children.push(...items);},focus(){},select(){this.selected=true;},remove(){}};}};
+   Object.defineProperty(globalThis,'document',{value:doc,configurable:true});
+   Object.defineProperty(globalThis,'window',{value:{addEventListener(){}},configurable:true});
+   Object.defineProperty(globalThis,'navigator',{value:{},configurable:true});
+   for(const [k,v] of Object.entries({innerWidth:834,innerHeight:696,devicePixelRatio:2}))Object.defineProperty(globalThis,k,{value:v,configurable:true});
+   const {mountFieldDiagnostics}=await import('../platform/field-diagnostics.mjs');
+   const d=mountFieldDiagnostics();d.view({phase:'finished',round:1});
+   const panel=body.children[0],box=panel.children.find(x=>x.tag==='textarea');
+   const button=panel.children.find(x=>x.tag==='button'&&x.textContent==='진단 결과 복사');
+   await button.onclick();assert.equal(JSON.parse(box.value).phase,'finished');assert.equal(box.selected,true);
+   const status=panel.children.find(x=>x.textContent.includes(permitted?'복사했습니다':'자동 복사를 허용하지'));
+   assert.ok(status);
+  }
+ } finally {for(const [k,v] of Object.entries(saved)){if(v===undefined)delete globalThis[k];else Object.defineProperty(globalThis,k,{value:v,configurable:true});}}
+});
