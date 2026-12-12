@@ -36,7 +36,7 @@ export function mountSurvivalHud(bar){
    }
   }
   if(plan.overflowRow)parts.push(make('div','survival-omitted','외 '+plan.omittedClasses+'개 반'));
-  else if(plan.omittedClasses){head.title+=' · 외 '+plan.omittedClasses+'개 반';head.setAttribute('aria-label',head.title);}
+  else if(plan.omittedClasses){head.title+=' · 외 '+plan.omittedClasses+'개 반';head.setAttribute('aria-label',head.title);head.append(make('small','survival-extra','외 '+plan.omittedClasses+'개 반'));}
   if(plan.noticeHeight){const n=make('div','survival-notice',notice?.text??'');n.setAttribute('aria-live','polite');if(notice)accent(n,notice.color);parts.push(n);}
   body.replaceChildren(...parts);
  }
@@ -44,7 +44,7 @@ export function mountSurvivalHud(bar){
  return {update(next){
   if(destroyed)return false;const r=survivalRoster(next);if(!r){data=null;roster=null;cursor=null;round=null;asOf=-Infinity;clearNotice();last='';body.replaceChildren();fx.replaceChildren();markers.clear();return false;}
   const t=Number.isFinite(next.asOf)?next.asOf:null;
-  if(round!==null&&(r.round<round||r.round===round&&t!==null&&t<asOf))return true;
+  if(round!==null&&(r.round<round||r.round===round&&t!==null&&(t<asOf||t===asOf&&Number.isSafeInteger(next.eventSeq)&&next.eventSeq<cursor.seq)))return true;
   if(round!==r.round){clearNotice();fx.replaceChildren();last='';asOf=-Infinity;}
   const delta=survivalEvents(next,cursor);cursor=delta.cursor;round=r.round;if(t!==null)asOf=t;
   for(const e of delta.fresh){if(e.type==='eliminate')drop(e.id);const n=survivalNotice(e,r);if(n)flash(n);}

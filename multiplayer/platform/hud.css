@@ -23,3 +23,5 @@
 .survival-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}.survival-fall{position:absolute!important;animation:survival-drop .52s ease-in forwards;pointer-events:none}
 @keyframes survival-drop{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:0;transform:translateY(60px) rotate(22deg)}}
 @media(prefers-reduced-motion:reduce){.survival-fall{animation:none;display:none}}
+
+.survival-summary:has(.survival-extra){line-height:10px}.survival-extra{font-size:9px;line-height:10px}.survival-summary strong{font-size:10px;letter-spacing:-.35px}.survival-summary span{font-size:8px;letter-spacing:-.4px}
