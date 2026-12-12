@@ -16,6 +16,7 @@ jobs:
       - run: node --check multiplayer/suite/player.mjs && node --check multiplayer/suite/server.mjs && node --check multiplayer/client.mjs && node --check multiplayer/server.mjs
       - run: node multiplayer/suite/browser-smoke.mjs
       - run: node multiplayer/suite/layout-browser.mjs
+      - run: node multiplayer/suite/character-picker-browser.mjs
       - run: node multiplayer/camera-browser.mjs
       - run: node multiplayer/load-loopback.mjs
       - run: node --check multiplayer/action/server.mjs && node --check multiplayer/action/player.mjs
