@@ -2,7 +2,7 @@
 // Game adapter must validate real gameplay before issuing attack/support/loss.
 const int=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
 const idOK=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(x);
-const clone=structuredClone;
+const clone=value=>structuredClone(value);
 export function supportWeight(last,now,{fullMs=5000,windowMs=15000}={}){
  if(last===null||!Number.isFinite(last)||now<last)return 0;
  const age=now-last;return age<=fullMs?1:Math.max(0,(windowMs-age)/(windowMs-fullMs));
