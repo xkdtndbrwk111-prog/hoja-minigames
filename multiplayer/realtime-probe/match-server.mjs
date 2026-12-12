@@ -35,10 +35,10 @@ export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capa
  wss.on('connection',ws=>{let p=null,count=0,windowAt=performance.now();ws.alive=true;ws.on('pong',()=>ws.alive=true);ws.on('error',()=>{});const timeout=setTimeout(()=>{if(!p)ws.close(1008,'authenticate');},5000);
   ws.on('message',(buf,binary)=>{try{
    const now=performance.now();if(now-windowAt>=1000){windowAt=now;count=0;}if(binary||++count>60){ws.close(1008,'rate');return;}
-   const m=JSON.parse(buf.toString());if(!p){
+   const m=JSON.parse(buf.toString());if(!m||typeof m!=='object'||Array.isArray(m)){ws.close(1008,'invalid message');return;}if(!p){
     if(m.type!=='hello'||m.version!==1||m.sessionId!==room.sessionId||fault){send(ws,{type:'fatal'});ws.close(1008);return;}
     let seat;try{seat=room.authenticate(m.playerToken);}catch{send(ws,{type:'fatal'});ws.close(1008);return;}
-    const old=peers.get(seat.id);if(old)old.ws.close(1000,'replaced');p={ws,id:seat.id,after:0,fieldAfter:0,round:0,lastRequest:0};peers.set(p.id,p);clearTimeout(timeout);room.advance(now);sendView(p,'welcome',{},true);return;
+    const old=peers.get(seat.id);if(old)old.ws.close(4001,'replaced');p={ws,id:seat.id,after:0,fieldAfter:0,round:0,lastRequest:0};peers.set(p.id,p);clearTimeout(timeout);room.advance(now);sendView(p,'welcome',{},true);return;
    }
    if(peers.get(p.id)!==p||fault){ws.close(1008);return;}
    if(!Number.isSafeInteger(m.requestId)||m.requestId<=p.lastRequest||!['choice','input'].includes(m.type)){ws.close(1008,'invalid request');return;}p.lastRequest=m.requestId;

@@ -7,7 +7,7 @@ async function api(path,data){const r=await fetch('/api/'+path,{method:'POST',he
 function launch(seat){
  $('entry').hidden=true;scene=mountMatchScene($('scene'),{adapter:bubbleAdapter,sendChoice:c=>transport.choose(c),sendInput:c=>transport.input(c)});
  scene.setConnection('connecting');transport=createMatchTransport({url:(location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/match',sessionId:seat.sessionId,playerToken:seat.playerToken,onView:v=>scene.update(v),onStatus:s=>{
-  scene.setConnection(s);$('netStatus').textContent=s==='connected'?'':s==='unauthorized'?'입장 정보가 만료되었습니다. 다시 입장하세요.':'서버 연결 중';
+  scene.setConnection(s);$('netStatus').textContent=s==='connected'?'':s==='unauthorized'?'입장 정보가 만료되었습니다. 다시 입장하세요.':s==='replaced'?'다른 창에서 접속했습니다.':'서버 연결 중';
   if(s==='unauthorized'){sessionStorage.removeItem(key);transport.close();scene.destroy();$('entry').hidden=false;loadEntry();}
  }});transport.start();
 }
