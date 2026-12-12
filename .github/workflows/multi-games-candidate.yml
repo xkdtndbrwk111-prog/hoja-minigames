@@ -122,7 +122,7 @@ jobs:
       - run: npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
       - run: node multiplayer/go-engine-probe/fixture.mjs
       - run: npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js && node multiplayer/go-engine-probe/pack-web.mjs
-      - run: go mod tidy && go mod verify && go list -m all && go run .
+      - run: go mod tidy && go mod verify && go test -v ./... && go list -m all && go run .
         working-directory: multiplayer/go-engine-probe
         env:
           GOTOOLCHAIN: local
