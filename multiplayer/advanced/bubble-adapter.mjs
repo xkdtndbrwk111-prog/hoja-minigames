@@ -11,13 +11,13 @@ export const bubbleAdapter=Object.freeze({
  huds:[{kind:'survival',slot:'right'}],
  mount({shell,command}){
   shell.root.classList.add('bubble-match');const canvas=make('canvas','bubble-match-canvas');canvas.setAttribute('aria-label','퍼즐버블 게임판');canvas.width=Math.ceil(B_W);canvas.height=Math.ceil(B_FH);shell.game.append(canvas);
-  const g=canvas.getContext('2d',{alpha:false}),left=make('aside','bubble-match-status'),round=make('strong','bubble-round'),clock=make('strong','bubble-clock'),score=make('strong','bubble-score'),portrait=make('img','bubble-character'),skill=make('span','bubble-skill'),role=make('span','bubble-role'),pending=make('div','bubble-pending');
-  portrait.alt='';pending.setAttribute('aria-label','대기 공격');left.append(round,clock,score,portrait,skill,role,pending);shell.slots.left.append(left);
-  let state=null,angle=0,pid=null,seq=0,busy=false,destroyed=false,raf=0,lastTick=-1,lastEvent=0,roundId=null,fx=[],traceKey='',trace=null,portraitPath='';
+  const g=canvas.getContext('2d',{alpha:false}),left=make('aside','bubble-match-status'),round=make('strong','bubble-round'),clock=make('strong','bubble-clock'),score=make('strong','bubble-score'),portrait=make('img','bubble-character'),skill=make('span','bubble-skill'),role=make('span','bubble-role'),connection=make('span','bubble-connection'),pending=make('div','bubble-pending');
+  portrait.alt='';pending.setAttribute('aria-label','대기 공격');left.append(round,clock,score,portrait,skill,role,connection,pending);shell.slots.left.append(left);
+  let online=true,state=null,angle=0,pid=null,seq=0,busy=false,destroyed=false,raf=0,lastTick=-1,lastEvent=0,roundId=null,fx=[],traceKey='',trace=null,portraitPath='';
   const reduced=()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches===true;
   const sprites=makeBubbleSprites(()=>{});
   function releaseInputs(){if(pid!==null){try{canvas.releasePointerCapture(pid);}catch{}pid=null;}if(state?.field)angle=state.field.angle;}
-  function enabled(){return !destroyed&&state?.phase==='playing'&&!state.field?.lost&&['alive','support'].includes(state.players?.find(p=>p.id===state.selfId)?.status)&&!state.field?.shot&&!busy;}
+  function enabled(){return online&&!destroyed&&state?.phase==='playing'&&!state.field?.lost&&['alive','support'].includes(state.players?.find(p=>p.id===state.selfId)?.status)&&!state.field?.shot&&!busy;}
   async function send(data){if(!enabled())return;busy=true;const n=seq++;try{await command({...data,seq:n});}finally{busy=false;}}
   const listen=(type,fn)=>canvas.addEventListener(type,fn,{passive:false});
   listen('pointerdown',e=>{if(!enabled()||pid!==null||e.pointerType==='mouse'&&e.button!==0)return;const p=shell.toGamePoint(e);if(!p)return;e.preventDefault();shell.requestLandscape();const c=bubbleControl(p,state.field.skill.kind==='pocket');if(c){send(c);return;}pid=e.pointerId;angle=bubbleAim(p,angle);try{canvas.setPointerCapture(pid);}catch{}});
@@ -64,6 +64,6 @@ export const bubbleAdapter=Object.freeze({
    g.setTransform(1,0,0,1,0,0);
   }
   raf=requestAnimationFrame(draw);
-  return {update,releaseInputs,destroy(){destroyed=true;releaseInputs();cancelAnimationFrame(raf);sprites.destroy();canvas.remove();left.remove();}};
+  return {update,releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online)releaseInputs();},destroy(){destroyed=true;releaseInputs();cancelAnimationFrame(raf);sprites.destroy();canvas.remove();left.remove();}};
  }
 });

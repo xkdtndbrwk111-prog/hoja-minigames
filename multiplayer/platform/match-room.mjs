@@ -1,0 +1,42 @@
+// Game-neutral, in-memory candidate session. Teacher owns admission/start; game adapter owns simulation.
+import {AdmissionRoster} from './admission.mjs';
+export class MatchRoom{
+ #admission;#factory;#engine=null;#prefs=new Map();#startAt=null;#nextTick=0;#revision=0;#lastNow=0;#lag=0;
+ constructor({classes,capacity=150,game}){
+  if(!game||typeof game.create!=='function'||!Number.isFinite(game.hz)||game.hz<=0||game.hz>240)throw Error('invalid game');
+  this.#admission=new AdmissionRoster({classes,capacity});this.#factory=game;
+ }
+ get sessionId(){return this.#admission.sessionId;}get phase(){return this.#engine?.waiting?'waiting':this.#engine?.phase??'waiting';}get round(){return (this.#engine?.round??0)+(this.phase==='waiting'?1:0);}get lag(){return this.#lag;}
+ invitations(){return this.#admission.classInvitations();}
+ available(token){return this.#admission.available(token);}
+ claim({entryToken,number,name}){const p=this.#admission.claim(entryToken,number,name);this.#admission.ready(p.playerToken);return {...p,sessionId:this.sessionId};}
+ authenticate(token){return this.#admission.self(token);}
+ roster(){return this.#admission.publicRoster();}
+ #clock(now){if(!Number.isFinite(now)||now<this.#lastNow)throw Error('clock regression');this.#lastNow=now;}
+ prepare(now,delayMs){
+  this.advance(now);if(!Number.isInteger(delayMs)||delayMs<0||delayMs>60000||this.#startAt!==null||this.phase==='playing')throw Error('invalid preparation');
+  if(!this.#engine){const roster=this.roster();if(roster.length<2)throw Error('need two players');const engine=this.#factory.create(roster);this.#admission.lock();this.#engine=engine;for(const [id,c] of this.#prefs)this.#engine.choose(id,c);this.#prefs.clear();}
+  else if(this.phase==='finished')this.#engine.prepareNextRound();else throw Error('already preparing');
+  this.#startAt=now+delayMs;this.advance(now);return {round:this.round,phase:this.phase,startAt:this.#startAt};
+ }
+ advance(now){
+  this.#clock(now);const e=this.#engine;if(!e)return;
+  if(this.#startAt!==null&&now>=this.#startAt){const at=this.#startAt;this.#startAt=null;e.startRound(at);this.#nextTick=at+1000/this.#factory.hz;}
+  let n=0;const dt=1000/this.#factory.hz;
+  while(e.phase==='playing'&&now+1e-7>=this.#nextTick&&n<240){e.step();this.#nextTick+=dt;n++;}
+  this.#lag=e.phase==='playing'?Math.max(0,now-this.#nextTick):0;
+ }
+ choose(id,{round,character},now){
+  this.advance(now);if(this.phase!=='waiting'||round!==this.round||!this.#factory.eligible?.length||!this.roster().some(p=>p.id===id))return false;
+  if(character!=='random'&&!this.#factory.eligible.includes(character))return false;
+  if(this.#engine)return this.#engine.choose(id,character);
+  if(character==='random')this.#prefs.delete(id);else this.#prefs.set(id,character);return true;
+ }
+ command(id,input,now){this.advance(now);if(this.phase!=='playing'||this.#lag>100)return false;return this.#engine.command(id,input);}
+ view(id,{after=0,fieldAfter=0}={}){
+  if(!this.roster().some(p=>p.id===id))throw Error('unknown seat');
+  let v;if(this.#engine)v=this.#engine.view(id,{after,fieldAfter});
+  else v={round:1,phase:'waiting',...(this.#factory.eligible?.length?{selection:{waiting:true,eligible:[...this.#factory.eligible],choice:this.#prefs.get(id)??null,assigned:null}}:{})};
+  return {...v,revision:++this.#revision,sessionId:this.sessionId,selfId:id,serverNow:this.#lastNow,startAt:this.#startAt,...(v.phase==='waiting'?{players:this.roster()}: {})};
+ }
+}
