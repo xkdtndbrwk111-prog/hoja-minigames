@@ -131,7 +131,7 @@ jobs:
         working-directory: multiplayer/go-engine-probe
         env:
           GOTOOLCHAIN: local
-      - run: npm install --ignore-scripts --no-audit --no-fund && node go-host.test.mjs
+      - run: npm install --ignore-scripts --no-audit --no-fund && node go-host.test.mjs && node go-host-browser.mjs
         working-directory: multiplayer/realtime-probe
       - run: GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -buildmode=pie -o engine-android-arm64 . && file engine-android-arm64
         working-directory: multiplayer/go-engine-probe
