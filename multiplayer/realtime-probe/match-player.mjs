@@ -2,6 +2,8 @@ import {createMatchTransport} from '../platform/match-transport.mjs';
 import {mountMatchScene} from '../platform/match-scene.mjs';
 import {bubbleAdapter} from '../advanced/bubble-adapter.mjs';
 import {unlock} from '../advanced/art-client.mjs';
+import {mountFieldDiagnostics} from '../platform/field-diagnostics.mjs';
+const diagnostics=new URLSearchParams(location.search).get('field')==='1'?mountFieldDiagnostics():null;
 document.addEventListener('pointerdown',()=>unlock(),{once:true});
 const $=id=>document.getElementById(id),key='hoja-match-seat-v1';
 let transport=null,scene=null,seat=null,self=null,editing=false,busy=false,view=null,invitation=null,entryToken=new URLSearchParams(location.hash.slice(1)).get('entry');
@@ -14,9 +16,9 @@ function leaveEdit(){editing=false;$('entry').hidden=true;$('scene').hidden=fals
 function forget(){const t=transport;transport=null;t?.close();scene?.destroy();scene=null;seat=self=view=null;editing=false;sessionStorage.removeItem(key);$('scene').hidden=false;$('identityBar').hidden=true;$('entry').hidden=false;loadEntry();}
 async function refreshSelf(){const current=seat;if(!current)return;try{const v=await api('self',credentials());if(seat===current){self=v;identity();}}catch{}}
 function launch(s){
- seat=s;self=s.name?s:null;$('entry').hidden=true;$('scene').hidden=false;editing=false;scene=mountMatchScene($('scene'),{adapter:bubbleAdapter,sendChoice:c=>transport.choose(c),sendInput:c=>transport.input(c)});
- scene.setConnection('connecting');transport=createMatchTransport({url:(location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/match',sessionId:s.sessionId,playerToken:s.playerToken,onView:v=>{view=v;scene?.update(v);if(editing&&!v.admissionOpen)leaveEdit();identity();},onStatus:state=>{
-  scene?.setConnection(state);$('netStatus').textContent=state==='connected'?'':state==='unauthorized'?'입장 정보가 만료되었습니다. 다시 입장하세요.':state==='replaced'?'다른 창에서 접속했습니다.':'서버 연결 중';
+ seat=s;self=s.name?s:null;$('entry').hidden=true;$('scene').hidden=false;editing=false;scene=mountMatchScene($('scene'),{adapter:bubbleAdapter,sendChoice:c=>transport.choose(c),sendInput:c=>diagnostics?diagnostics.input(x=>transport.input(x),c):transport.input(c)});
+ scene.setConnection('connecting');transport=createMatchTransport({url:(location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/match',sessionId:s.sessionId,playerToken:s.playerToken,onView:v=>{diagnostics?.view(v);view=v;scene?.update(v);if(editing&&!v.admissionOpen)leaveEdit();identity();},onStatus:state=>{
+  diagnostics?.connection(state);scene?.setConnection(state);$('netStatus').textContent=state==='connected'?'':state==='unauthorized'?'입장 정보가 만료되었습니다. 다시 입장하세요.':state==='replaced'?'다른 창에서 접속했습니다.':'서버 연결 중';
   if(state==='unauthorized'){forget();return;}if(state==='connected')refreshSelf();identity();
  }});transport.start();identity();
 }
