@@ -73,5 +73,5 @@ export class BubbleField{
   if(f.lost&&this.#role==='support'){this.#resetCount++;this.#reset();this.#emit('support-reset');}
   return {settled:true,...result};
  }
- view(after=0){const f=this.#f;return {tick:this.#tick,role:this.#role,stage:this.#stage,character:this.#character,rows:copy(f.rows),shift:f.shift,score:f.score,combo:f.combo,angle:f.angle,cur:f.cur,next:f.next,keep:f.keep,shot:copy(f.shot),skill:copy(f.skill),pushT:f.pushT,slide:f.slide,lost:f.lost,events:this.#events.filter(e=>e.seq>after).map(copy)};}
+ view(after=0){const f=this.#f;return {tick:this.#tick,eventSeq:this.#seq,nextInputSeq:this.#lastSeq+1,role:this.#role,stage:this.#stage,character:this.#character,rows:copy(f.rows),shift:f.shift,score:f.score,combo:f.combo,angle:f.angle,cur:f.cur,next:f.next,keep:f.keep,shot:copy(f.shot),skill:copy(f.skill),pushT:f.pushT,slide:f.slide,lost:f.lost,events:this.#events.filter(e=>e.seq>after).map(copy)};}
 }

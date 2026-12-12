@@ -20,3 +20,6 @@ Sixth mountHud kind survival, directly consumes trusted SurvivalSession view (ro
 
 ## Adaptive survival bubble density (2026-12-12)
 User revision: shrink numbered bubbles before omitting students. Logical slot dimensions and roster select largest complete tier 24/22/20/18/16 CSS px (compact starts 20; three-digit student numbers minimum 18). If no tier fits the entire roster, choose highest visible count, then fewer omitted classes, then larger diameter. Class headers use compact 18px rows, keep exact counts and own marker priority, no scrolling; gameRect unchanged. Size is based on total roster, not survivors, so elimination does not change density mid-round. Tier sizes are candidate readability defaults pending device review; no 150-person all-visible guarantee on narrow slots. Notice remains reserved where supported. Browser fixture and unit tests updated. No production change.
+
+## Common match scene
+See MATCH_SCENE.md for game-agnostic lifecycle, optional picker and HUD adapter contract. First Bubble screen candidate mounts common landscape and survival HUD; no live network or production deployment.
