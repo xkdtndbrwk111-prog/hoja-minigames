@@ -33,3 +33,8 @@
 .survival-marker[data-status=support]{border-width:1px}
 .survival-state{right:-1px;bottom:-1px;min-width:8px;font-size:7px;line-height:8px}
 .hoja-hud-survival[data-diameter="16"] .survival-marker.own,.hoja-hud-survival[data-diameter="18"] .survival-marker.own{outline-offset:-1px}
+
+/* Cooperative status only; no click targets and no overlap with the game. */
+.hoja-hud-coop{display:grid;gap:5px;background:var(--hud-paper);border-radius:var(--hud-radius);padding:6px;max-height:100%;overflow:hidden;font-variant-numeric:tabular-nums}
+.hud-coop-metrics{display:flex;flex-wrap:wrap;gap:5px 12px}.hud-coop-metric{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px}.hud-coop-metric strong{font-size:14px}.hud-coop-role,.hud-coop-turn{font-weight:700;overflow:hidden;text-overflow:ellipsis}
+.hoja-hud-position-y{position:relative}.hud-axis-max,.hud-axis-min{position:absolute;font-size:9px;color:#fff;white-space:nowrap;left:50%;transform:translateX(-50%)}.hud-axis-max{top:0}.hud-axis-min{bottom:0}
