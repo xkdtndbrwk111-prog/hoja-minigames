@@ -10,3 +10,6 @@ V1 hello fieldDelta:true is independently negotiated; older clients retain full 
 
 ## Optional roster row patch
 Prior 150-seat class fast-stage sample failed the 5% incremental field-delta gate (3.66%); rapidly changing support roster caused whole roster retransmission. V1 hello rosterPatch:true requires rosterCache:true. For equal-length, same ordered IDs, encoder may send rosterBase (prior rosterVersion) and rosterPatch [[index,fullPlayerRow],...] rather than full players, when shorter. Version advances only on content change. Decoder requires exact base, next generation, unique valid indices and same identity. Membership/order change, dense patch, welcome/reconnect send full roster. All public event delivery remains unchanged. Field delta remains independent. Class load now compares field-delta baseline with roster patch, 15s each, separate historical results retained in CI 48923306195. Not a physical device capacity decision.
+
+## Phone integration candidate
+See PHONE_HOST_ABI.md and engine-bridge.mjs for trusted host boundary. No Android runtime implementation or deployment yet.
