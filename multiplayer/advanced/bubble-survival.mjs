@@ -51,10 +51,10 @@ export class BubbleSurvival{
   if(losses.size){this.#session.eliminate({round:this.round,ids:[...losses]},this.#now);const roster=this.#session.view(this.#ids[0],this.#now).players;for(const p of roster){this.#status.set(p.id,p.status);const f=this.#fields.get(p.id);if(p.status==='support'&&f.role==='alive')f.enterSupport();}}
   return this.phase==='playing';
  }
- view(id,{after=0,fieldAfter=0}={}){
+ view(id,{after=0,fieldAfter=0,batch=null}={}){
   const selection=this.#selection.view(id);
   if(this.phase==='lobby'||this.waiting)return {phase:'waiting',round:this.round+1,selection};
-  return {...this.#session.view(id,this.#now,after),selection,field:this.#fields.get(id).view(fieldAfter)};
+  return {...this.#session.view(id,this.#now,after,batch),selection,field:this.#fields.get(id).view(fieldAfter)};
  }
  history(){return this.#session.history();}
 }

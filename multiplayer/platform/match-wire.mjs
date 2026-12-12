@@ -1,11 +1,13 @@
 // Optional roster-cache extension of V1. Full snapshots remain supported.
 // Ordered WebSocket frames carry the roster generation; never guess missing state.
+const signatures=new WeakMap();
+function rosterSignature(players){let x=signatures.get(players);if(x)return x;x={sig:JSON.stringify(players),rows:players.map(p=>({id:p.id,sig:JSON.stringify(p)}))};if(Object.isFrozen(players)&&players.every(Object.isFrozen))signatures.set(players,x);return x;}
 export function createRosterEncoder({patch=false}={}){
  let previous=null,version=0,rows=null;
  return {encode(view,{baseline=false}={}){
   if(!Array.isArray(view.players))return view;
-  const sig=JSON.stringify(view.players),changed=sig!==previous,base=version;
-  const nextRows=patch?view.players.map(p=>({id:p.id,sig:JSON.stringify(p)})):null;
+  const prepared=patch?rosterSignature(view.players):null,sig=prepared?.sig??JSON.stringify(view.players),changed=sig!==previous,base=version;
+  const nextRows=prepared?.rows??null;
   if(changed){previous=sig;version++;}
   const out={...view,rosterVersion:version};
   if(!changed&&!baseline)delete out.players;

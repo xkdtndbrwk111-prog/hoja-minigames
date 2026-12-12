@@ -37,9 +37,10 @@ export class SurvivalSession{
   this.#emit('round-start',{deadline:this.#deadline},now);return this.#round;
  }
  advance(now){this.#checkClock(now);this.#time=now;if(this.#phase!=='playing')return;
-  const cutoff=Math.min(now,this.#deadline);
-  for(const p of this.#live()){
-   if(this.mode==='class'&&!this.#weights(p.identity.classId,cutoff).length)p.credit=0;
+  const cutoff=Math.min(now,this.#deadline),live=this.#live(),cutoffWeights=new Map(),aliveCounts=new Map();
+  for(const p of live)aliveCounts.set(p.identity.classId,(aliveCounts.get(p.identity.classId)??0)+1);
+  for(const p of live){
+   if(this.mode==='class'){const c=p.identity.classId;if(!cutoffWeights.has(c))cutoffWeights.set(c,this.#weights(c,cutoff));if(!cutoffWeights.get(c).length)p.credit=0;}
    for(const row of p.queue){
     if(row.state!=='waiting'||row.due>cutoff)continue;
     // Attributed, recent real support only. A fractional accumulator avoids random
@@ -47,7 +48,7 @@ export class SurvivalSession{
     const active=this.mode==='class'?this.#weights(p.identity.classId,row.due):[];
     if(!active.length){p.credit=0;row.state='ready';continue;}
     const effective=active.reduce((n,x)=>n+x.w,0);
-    p.credit+=defenseFraction(this.#classLive(p.identity.classId).length,effective);
+    p.credit+=defenseFraction(aliveCounts.get(p.identity.classId),effective);
     if(p.credit+1e-9<1){row.state='ready';continue;}
     p.credit=Math.max(0,p.credit-1);row.state='blocked';
     // Credit a real eligible supporter; distribute credit among contributors.
@@ -91,8 +92,10 @@ export class SurvivalSession{
   for(const p of this.#players.values())if(p.status==='support'&&!this.#classLive(p.identity.classId).length)p.status='out';
   this.#resolveVictory(now);return true;
  }
- view(id,now,after=0){const p=this.#player(id);this.advance(now);
-  return {schema:1,round:this.#round,phase:this.#phase,mode:this.mode,deadline:this.#deadline,asOf:now,eventSeq:this.#eventSeq,selfId:id,players:[...this.#players.values()].map(q=>({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0})),pending:clone(p.queue||[]),events:this.#events.filter(e=>e.seq>after&&(e.type!=='land'||e.target===id)&&(e.type!=='defense'||e.target===id||e.helper===id)).map(clone),result:clone(this.#result)};
+ view(id,now,after=0,batch=null){const p=this.#player(id);
+  // batch is a host-owned, synchronous, read-only broadcast scope; never reuse across commands/ticks.
+  if(!batch?.publicProjection){this.advance(now);if(batch)batch.publicProjection={players:Object.freeze([...this.#players.values()].map(q=>Object.freeze({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0}))),result:clone(this.#result)};}
+  return {schema:1,round:this.#round,phase:this.#phase,mode:this.mode,deadline:this.#deadline,asOf:now,eventSeq:this.#eventSeq,selfId:id,players:batch?.publicProjection?.players??[...this.#players.values()].map(q=>({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0})),pending:clone(p.queue||[]),events:this.#events.filter(e=>e.seq>after&&(e.type!=='land'||e.target===id)&&(e.type!=='defense'||e.target===id||e.helper===id)).map(clone),result:batch?.publicProjection?batch.publicProjection.result:clone(this.#result)};
  }
  history(){return clone(this.#results);}
 }

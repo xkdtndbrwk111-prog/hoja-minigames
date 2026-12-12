@@ -8,7 +8,7 @@ const staticFiles=new Map(clientFiles.map(p=>['/multiplayer/'+p,'../'+p]));stati
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"};
 const json=(res,status,data)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
 async function body(req){let n=0,parts=[];for await(const b of req){n+=b.length;if(n>4096)throw Error('body too large');parts.push(b);}return JSON.parse(Buffer.concat(parts).toString()||'{}');}
-export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capacity=150,host='127.0.0.1',port=0,snapshotHz=15,rosterCache=true,fieldDelta=true,rosterPatch=true}={}){
+export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capacity=150,host='127.0.0.1',port=0,snapshotHz=15,rosterCache=true,fieldDelta=true,rosterPatch=true,sharedProjection=true}={}){
  if(!Number.isFinite(snapshotHz)||snapshotHz<1||snapshotHz>30)throw Error('invalid snapshot rate');
  const room=new MatchRoom({classes,game,capacity}),admin=randomBytes(24).toString('hex'),peers=new Map(),wss=new WebSocketServer({noServer:true,maxPayload:4096,perMessageDeflate:false});
  let stopped=false,fault=null,clockTimer=null,pushTimer=null,pingTimer=null;
@@ -29,10 +29,10 @@ export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capa
  }catch(e){return json(res,400,{error:String(e.message).slice(0,100)});}});
  server.on('upgrade',(req,socket,head)=>{if(req.url!=='/match'||req.headers.origin!=='http://'+req.headers.host||wss.clients.size>=capacity+20){socket.destroy();return;}wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));});
  function send(ws,m){if(ws.readyState!==1)return false;if(ws.bufferedAmount>262144){metrics.slow++;ws.close(1013,'slow connection');return false;}const payload=JSON.stringify(m),bytes=Buffer.byteLength(payload);ws.send(payload);metrics.frames++;metrics.bytes+=bytes;if(m.type==='state'){metrics.stateFrames++;metrics.stateBytes+=bytes;}if(m.type==='ack'){metrics.ackFrames++;metrics.ackBytes+=bytes;}return true;}
- function view(p,baseline=false){const v=room.view(p.id,{after:baseline?Number.MAX_SAFE_INTEGER:p.after,fieldAfter:baseline?Number.MAX_SAFE_INTEGER:p.fieldAfter});return v;}
+ function view(p,baseline=false,batch=null){const v=room.view(p.id,{after:baseline?Number.MAX_SAFE_INTEGER:p.after,fieldAfter:baseline?Number.MAX_SAFE_INTEGER:p.fieldAfter,batch});return v;}
  function cursor(p,v){p.after=v.eventSeq??0;p.fieldAfter=v.field?.eventSeq??0;p.round=v.round;}
- function sendView(p,type,extra={},baseline=false){if(p.round!==room.round){p.after=0;p.fieldAfter=0;}const v=view(p,baseline);let wire=p.encoder?p.encoder.encode(v,{baseline}):v;if(p.fieldEncoder)wire=p.fieldEncoder.encode(wire,{baseline});if(send(p.ws,{type,...extra,view:wire}))cursor(p,v);}
- function broadcast(){if(fault)return;for(const p of peers.values())sendView(p,'state');}
+ function sendView(p,type,extra={},baseline=false,batch=null){if(p.round!==room.round){p.after=0;p.fieldAfter=0;}const v=view(p,baseline,batch);let wire=p.encoder?p.encoder.encode(v,{baseline}):v;if(p.fieldEncoder)wire=p.fieldEncoder.encode(wire,{baseline});if(send(p.ws,{type,...extra,view:wire}))cursor(p,v);}
+ function broadcast(){if(fault)return;const batch=sharedProjection?{}:null;for(const p of peers.values())sendView(p,'state',{},false,batch);}
  function fail(e){if(fault)return;fault=String(e?.message??e).slice(0,160);for(const p of peers.values())p.ws.close(1011,'match fault');}
  wss.on('connection',ws=>{let p=null,count=0,windowAt=performance.now();ws.alive=true;ws.on('pong',()=>ws.alive=true);ws.on('error',()=>{});const timeout=setTimeout(()=>{if(!p)ws.close(1008,'authenticate');},5000);
   ws.on('message',(buf,binary)=>{try{

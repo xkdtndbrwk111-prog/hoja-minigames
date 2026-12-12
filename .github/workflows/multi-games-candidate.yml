@@ -86,3 +86,46 @@ jobs:
         with:
           name: bubble-class-delta-results
           path: multiplayer/realtime-probe/match-class-delta-results.json
+  shared-roster-cpu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+        working-directory: multiplayer/realtime-probe
+      - run: node match-load.mjs
+        working-directory: multiplayer/realtime-probe
+        env:
+          LOAD_SIZES: '60,150'
+          LOAD_MS: '15000'
+          LOAD_BATTLE: class
+          LOAD_CPU: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: match-shared-results
+          path: multiplayer/realtime-probe/match-shared-results.json
+  go-engine-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+      - run: node multiplayer/go-engine-probe/fixture.mjs
+      - run: go mod init hoja-engine-probe && go get github.com/dop251/goja@9b5d4e4 && go mod tidy && go list -m all && go run .
+        working-directory: multiplayer/go-engine-probe
+        env:
+          GOTOOLCHAIN: local
+      - run: GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -buildmode=pie -o engine-android-arm64 . && file engine-android-arm64
+        working-directory: multiplayer/go-engine-probe
+        env:
+          GOTOOLCHAIN: local
