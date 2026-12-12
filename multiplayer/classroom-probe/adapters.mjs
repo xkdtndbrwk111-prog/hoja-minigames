@@ -4,7 +4,7 @@ const roleLabels={prep:'반죽',mold:'굽기',throw:'정리',pack:'포장',dismi
 const fills=['팥','슈크림','초코'];
 export function adapterFor(game){
  const vertical=game==='stairs';
- return {layout:vertical?{axis:'vertical',gameWidth:360,gameHeight:640,slots:{right:{min:55,ideal:90,required:true},left:{min:65,ideal:120}}}:{axis:'both',gameWidth:850,gameHeight:580,slots:{right:{min:104,ideal:200,required:true}}},huds:vertical?[spec('position-y','right','position')]:[spec('coop','right','coop')],
+ return {layout:vertical?{axis:'vertical',gameWidth:360,gameHeight:640,slots:{right:{min:55,ideal:90,required:true},left:{min:65,ideal:120}}}:{axis:'both',gameWidth:640,gameHeight:580,slots:{right:{min:104,ideal:200,required:true}}},huds:vertical?[spec('position-y','right','position')]:[spec('coop','right','coop')],
  mount({shell,command}){
   shell.root.classList.add('classroom-probe');const main=el('section','','probe-game'),heading=el('h2'),info=el('p'),field=el('div','','probe-field'),controls=el('div','','probe-controls');main.append(heading,info,field,controls);shell.game.append(main);
   let last='',view=null,busy=false,connected=true,seq=-1,frame=0;
