@@ -5,7 +5,7 @@ import {bubbleGame} from '../advanced/bubble-game.mjs';
 import {createRosterEncoder,createFieldEncoder} from '../platform/match-wire.mjs';
 import {B_SKILLS} from '../../src/shared/bubble-rules.mjs';
 globalThis.hojaCreateRoom=raw=>{
- const config=JSON.parse(raw),room=new MatchRoom({classes:config.classes,capacity:config.capacity,game:bubbleGame(config.options)}),peers=new Map(),bySeat=new Map();
+ const config=JSON.parse(raw),room=new MatchRoom({classes:config.classes,capacity:config.capacity,game:bubbleGame(config.options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
  const result=(body,frames=[],close=[])=>({ok:true,body,frames,close});
  const error=message=>({ok:false,error:message,frames:[],close:[]});
  function disconnect(key){const p=peers.get(key);if(!p)return;if(bySeat.get(p.id)===key)bySeat.delete(p.id);peers.delete(key);}

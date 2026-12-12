@@ -6,16 +6,18 @@ const token=()=>randomBytes(24).toString('hex');
 const bad=m=>{throw Error(m);};
 const validId=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(s);
 const labelOK=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=24&&!/\p{C}/u.test(s);
-const segmenter=new Intl.Segmenter('ko',{granularity:'grapheme'});
-function nickname(raw){
+let segmenter;
+function defaultNicknameCheck(s){segmenter??=new Intl.Segmenter('ko',{granularity:'grapheme'});return [...segmenter.segment(s)].length<=5&&/^[\p{L}\p{M}\p{N} ]+$/u.test(s);}
+function nickname(raw,check){
  if(typeof raw!=='string'||raw.length>64)bad('invalid nickname');
  const s=raw.normalize('NFC').trim();
- if(!s||[...segmenter.segment(s)].length>5||!/^[\p{L}\p{M}\p{N} ]+$/u.test(s))bad('invalid nickname');
+ if(!s||check(s)!==true)bad('invalid nickname');
  return s;
 }
 export class AdmissionRoster {
- #classes=new Map();#entry=new Map();#players=new Map();#keys=new Map();#occupied=new Map();#locked=false;
- constructor({classes,capacity=150}){
+ #classes=new Map();#entry=new Map();#players=new Map();#keys=new Map();#occupied=new Map();#locked=false;#nicknameCheck;
+ constructor({classes,capacity=150,nicknameCheck=defaultNicknameCheck}){
+  if(typeof nicknameCheck!=='function')bad('invalid nickname policy');this.#nicknameCheck=nicknameCheck;
   if(!Number.isInteger(capacity)||capacity<2||capacity>150||!Array.isArray(classes)||classes.length<1||classes.length>CLASS_COLORS.length)bad('invalid roster');
   let total=0;const usedColors=new Set(),usedLabels=new Set();
   for(const c of classes){
@@ -35,7 +37,7 @@ export class AdmissionRoster {
   const c=this.#classFor(entryToken);if(this.#locked)bad('admission closed');
   if(!c.numbers.includes(number))bad('invalid student number');const slot=this.#slot(c,number);
   if(this.#occupied.has(slot))bad('number occupied');
-  const name=nickname(rawName),id=token(),key=token(),p={id,key,classId:c.id,classLabel:c.label,color:c.color,number,name,ready:false};
+  const name=nickname(rawName,this.#nicknameCheck),id=token(),key=token(),p={id,key,classId:c.id,classLabel:c.label,color:c.color,number,name,ready:false};
   this.#players.set(id,p);this.#keys.set(key,p);this.#occupied.set(slot,id);
   return {...this.#public(p),name,playerToken:key};
  }
