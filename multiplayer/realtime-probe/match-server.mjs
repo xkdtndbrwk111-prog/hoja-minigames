@@ -1,14 +1,14 @@
 // Independent candidate server; no change to existing production/probe endpoints.
 import http from 'node:http';import {randomBytes,timingSafeEqual} from 'node:crypto';import {readFile} from 'node:fs/promises';import {WebSocketServer} from 'ws';
 import {MatchRoom} from '../platform/match-room.mjs';import {bubbleGame} from '../advanced/bubble-game.mjs';import {serveAsset} from '../advanced/assets-server.mjs';
-import {createRosterEncoder} from '../platform/match-wire.mjs';
+import {createRosterEncoder,createFieldEncoder} from '../platform/match-wire.mjs';
 const defaultClasses=[{id:'A',label:'1반',color:'#3779ca',numbers:Array.from({length:30},(_,i)=>i+1)},{id:'B',label:'2반',color:'#c94b4b',numbers:Array.from({length:30},(_,i)=>i+1)}];
 const clientFiles=['platform/match-transport.mjs','platform/match-wire.mjs','platform/match-scene.mjs','platform/landscape-game.mjs','platform/game-layout.mjs','platform/character-picker.mjs','platform/character-picker-model.mjs','platform/character-picker.css','platform/hud.css','platform/hud-model.mjs','platform/hud-renderer.mjs','platform/survival-hud-model.mjs','platform/survival-hud-renderer.mjs','advanced/bubble-adapter.mjs','advanced/bubble-input.mjs','advanced/bubble-sprites.mjs','advanced/bubble-motion.mjs','advanced/bubble-effects.mjs','advanced/bubble-audio.mjs','advanced/art-client.mjs','advanced/bubble-character-cards.mjs','advanced/bubble-match.css','realtime-probe/match-player.mjs','realtime-probe/match.css'];
 const staticFiles=new Map(clientFiles.map(p=>['/multiplayer/'+p,'../'+p]));staticFiles.set('/','./match.html');staticFiles.set('/src/shared/bubble-rules.mjs','../../src/shared/bubble-rules.mjs');
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"};
 const json=(res,status,data)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
 async function body(req){let n=0,parts=[];for await(const b of req){n+=b.length;if(n>4096)throw Error('body too large');parts.push(b);}return JSON.parse(Buffer.concat(parts).toString()||'{}');}
-export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capacity=150,host='127.0.0.1',port=0,snapshotHz=15,rosterCache=true}={}){
+export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capacity=150,host='127.0.0.1',port=0,snapshotHz=15,rosterCache=true,fieldDelta=true}={}){
  if(!Number.isFinite(snapshotHz)||snapshotHz<1||snapshotHz>30)throw Error('invalid snapshot rate');
  const room=new MatchRoom({classes,game,capacity}),admin=randomBytes(24).toString('hex'),peers=new Map(),wss=new WebSocketServer({noServer:true,maxPayload:4096,perMessageDeflate:false});
  let stopped=false,fault=null,clockTimer=null,pushTimer=null,pingTimer=null;
@@ -31,7 +31,7 @@ export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capa
  function send(ws,m){if(ws.readyState!==1)return false;if(ws.bufferedAmount>262144){metrics.slow++;ws.close(1013,'slow connection');return false;}const payload=JSON.stringify(m),bytes=Buffer.byteLength(payload);ws.send(payload);metrics.frames++;metrics.bytes+=bytes;if(m.type==='state'){metrics.stateFrames++;metrics.stateBytes+=bytes;}if(m.type==='ack'){metrics.ackFrames++;metrics.ackBytes+=bytes;}return true;}
  function view(p,baseline=false){const v=room.view(p.id,{after:baseline?Number.MAX_SAFE_INTEGER:p.after,fieldAfter:baseline?Number.MAX_SAFE_INTEGER:p.fieldAfter});return v;}
  function cursor(p,v){p.after=v.eventSeq??0;p.fieldAfter=v.field?.eventSeq??0;p.round=v.round;}
- function sendView(p,type,extra={},baseline=false){if(p.round!==room.round){p.after=0;p.fieldAfter=0;}const v=view(p,baseline);const wire=p.encoder?p.encoder.encode(v,{baseline}):v;if(send(p.ws,{type,...extra,view:wire}))cursor(p,v);}
+ function sendView(p,type,extra={},baseline=false){if(p.round!==room.round){p.after=0;p.fieldAfter=0;}const v=view(p,baseline);let wire=p.encoder?p.encoder.encode(v,{baseline}):v;if(p.fieldEncoder)wire=p.fieldEncoder.encode(wire,{baseline});if(send(p.ws,{type,...extra,view:wire}))cursor(p,v);}
  function broadcast(){if(fault)return;for(const p of peers.values())sendView(p,'state');}
  function fail(e){if(fault)return;fault=String(e?.message??e).slice(0,160);for(const p of peers.values())p.ws.close(1011,'match fault');}
  wss.on('connection',ws=>{let p=null,count=0,windowAt=performance.now();ws.alive=true;ws.on('pong',()=>ws.alive=true);ws.on('error',()=>{});const timeout=setTimeout(()=>{if(!p)ws.close(1008,'authenticate');},5000);
@@ -40,7 +40,7 @@ export function createMatchServer({classes=defaultClasses,game=bubbleGame(),capa
    const m=JSON.parse(buf.toString());if(!m||typeof m!=='object'||Array.isArray(m)){ws.close(1008,'invalid message');return;}if(!p){
     if(m.type!=='hello'||m.version!==1||m.sessionId!==room.sessionId||fault){send(ws,{type:'fatal'});ws.close(1008);return;}
     let seat;try{seat=room.authenticate(m.playerToken);}catch{send(ws,{type:'fatal'});ws.close(1008);return;}
-    const old=peers.get(seat.id);if(old)old.ws.close(4001,'replaced');p={ws,id:seat.id,after:0,fieldAfter:0,round:0,lastRequest:0,encoder:rosterCache&&m.rosterCache===true?createRosterEncoder():null};peers.set(p.id,p);clearTimeout(timeout);room.advance(now);sendView(p,'welcome',{},true);return;
+    const old=peers.get(seat.id);if(old)old.ws.close(4001,'replaced');p={ws,id:seat.id,after:0,fieldAfter:0,round:0,lastRequest:0,encoder:rosterCache&&m.rosterCache===true?createRosterEncoder():null,fieldEncoder:fieldDelta&&m.fieldDelta===true?createFieldEncoder():null};peers.set(p.id,p);clearTimeout(timeout);room.advance(now);sendView(p,'welcome',{},true);return;
    }
    if(peers.get(p.id)!==p||fault){ws.close(1008);return;}
    if(!Number.isSafeInteger(m.requestId)||m.requestId<=p.lastRequest||!['choice','input'].includes(m.type)){ws.close(1008,'invalid request');return;}p.lastRequest=m.requestId;

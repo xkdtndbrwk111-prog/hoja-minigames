@@ -65,3 +65,24 @@ jobs:
         with:
           name: bubble-load-results
           path: multiplayer/realtime-probe/match-load-results.json
+  bubble-class-delta:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+        working-directory: multiplayer/realtime-probe
+      - run: node match-load.mjs
+        working-directory: multiplayer/realtime-probe
+        env:
+          LOAD_SIZES: '30,60,150'
+          LOAD_MS: '15000'
+          LOAD_BATTLE: class
+          LOAD_DELTA: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bubble-class-delta-results
+          path: multiplayer/realtime-probe/match-class-delta-results.json

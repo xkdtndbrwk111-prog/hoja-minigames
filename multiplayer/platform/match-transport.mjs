@@ -1,18 +1,18 @@
 // One WS connection per seat. No input replay after ambiguous ACK or reconnect.
-import {createRosterDecoder} from './match-wire.mjs';
+import {createRosterDecoder,createFieldDecoder} from './match-wire.mjs';
 export function createMatchTransport({url,sessionId,playerToken,onView=()=>{},onStatus=()=>{},WebSocket:WS=globalThis.WebSocket}={}){
  if(!url||!sessionId||!playerToken||!WS)throw Error('invalid transport');
- let ws=null,closed=false,ready=false,retry=0,reconnect=null,authTimer=null,serial=0,epoch=0,revision=-1,terminal=false;const pending=new Map(),decoder=createRosterDecoder();
+ let ws=null,closed=false,ready=false,retry=0,reconnect=null,authTimer=null,serial=0,epoch=0,revision=-1,terminal=false;const pending=new Map(),decoder=createRosterDecoder(),fieldDecoder=createFieldDecoder();
  const status=s=>{onStatus(s);};
  function failPending(){for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('connection lost'));}pending.clear();}
- function connect(){if(closed||terminal)return;const mine=++epoch;ready=false;decoder.reset();status('connecting');const sock=new WS(url);ws=sock;
+ function connect(){if(closed||terminal)return;const mine=++epoch;ready=false;decoder.reset();fieldDecoder.reset();status('connecting');const sock=new WS(url);ws=sock;
   authTimer=setTimeout(()=>sock.close(),5000);
-  sock.addEventListener('open',()=>{if(mine===epoch)sock.send(JSON.stringify({type:'hello',version:1,sessionId,playerToken,rosterCache:true}));});
+  sock.addEventListener('open',()=>{if(mine===epoch)sock.send(JSON.stringify({type:'hello',version:1,sessionId,playerToken,rosterCache:true,fieldDelta:true}));});
   sock.addEventListener('message',e=>{
    if(mine!==epoch||closed)return;let m;try{m=JSON.parse(String(e.data));}catch{sock.close();return;}
    if(m.type==='fatal'){terminal=true;status('unauthorized');sock.close();return;}
    if(m.type==='welcome'){clearTimeout(authTimer);ready=true;retry=0;status('connected');}
-   if((m.type==='welcome'||m.type==='state'||m.type==='ack')&&ready&&m.view?.sessionId===sessionId&&Number.isSafeInteger(m.view.revision)){try{m.view=decoder.decode(m.view);}catch{sock.close();return;}if(m.view.revision>revision){revision=m.view.revision;onView(m.view);}}
+   if((m.type==='welcome'||m.type==='state'||m.type==='ack')&&ready&&m.view?.sessionId===sessionId&&Number.isSafeInteger(m.view.revision)){try{m.view=fieldDecoder.decode(decoder.decode(m.view));}catch{sock.close();return;}if(m.view.revision>revision){revision=m.view.revision;onView(m.view);}}
    if(m.type==='ack'){const p=pending.get(m.requestId);if(p){pending.delete(m.requestId);clearTimeout(p.timer);p.resolve({accepted:m.accepted===true,view:m.view});}}
   });
   sock.addEventListener('error',()=>{if(mine===epoch)status('reconnecting');});
