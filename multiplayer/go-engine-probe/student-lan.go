@@ -39,6 +39,7 @@ func(h *matchHost) studentHandler(host string)http.Handler {
   // Do not accept arbitrary Host, forwarded headers, cross-origin requests, or admin credentials.
   w.Header().Set("Cache-Control","no-store");w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Referrer-Policy","no-referrer")
   if r.Host!=host||r.Header.Get("Authorization")!=""||r.Header.Get("Forwarded")!=""||r.Header.Get("X-Forwarded-Host")!=""||r.Header.Get("X-Forwarded-Proto")!=""||r.Header.Get("Sec-Fetch-Site")=="cross-site"||(r.Header.Get("Origin")!=""&&!sameOrigin(r)){http.Error(w,"forbidden",403);return}
+  if h.pool!=nil&&r.URL.Path=="/pool/v1/display"{h.servePoolDisplay(w,r);return}
   if h.pool!=nil&&(r.URL.Path=="/pool/v1/hello"||r.URL.Path=="/pool/v1/prove"){h.pool.serve(w,r);return}
   if !studentRoute(r.Method,r.URL.Path){http.NotFound(w,r);return}
   inner.ServeHTTP(w,r)

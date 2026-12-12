@@ -33,6 +33,12 @@ globalThis.hojaCreateRoom=raw=>{
     try{room=makeRoom(classes,{...config.options,mode:m.mode,durationMs:m.durationMs});}catch(e){return error(String(e.message));}
     settings={classes:classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length,...(c.roster?{roster:c.roster}: {})})),mode:m.mode,durationMs:m.durationMs,expected:m.expected};reportedRound=0;if(bound){reservation={reservationId:m.reservationId,priorSessionId:m.sessionId,setupDigest:c.setupDigest};return result({...reservation,sessionId:room.sessionId,hostBoot:config.hostBoot});}return result({sessionId:room.sessionId});
    }
+   case 'poolDisplay':{
+    if(!reservation)return error('not bound');
+    const board=room.scoreboard(),roster=room.roster(),players=new Map((board?.players??[]).map(p=>[p.id,p]));
+    const classes=settings.classes.map((cls,i)=>{const seats=roster.filter(p=>p.classId===cls.id);let alive=0,support=0,out=0,score=0;for(const p of seats){const q=players.get(p.id);if(q?.status==='alive')alive++;else if(q?.status==='support')support++;else if(q?.status==='out')out++;score+=Number.isSafeInteger(q?.score)&&q.score>=0?q.score:0;}return {slot:i+1,capacity:cls.capacity,joined:seats.length,connected:seats.filter(p=>bySeat.has(p.id)).length,alive,support,out,score};});
+    return result({schema:1,reservationId:reservation.reservationId,sessionId:room.sessionId,hostBoot:config.hostBoot,phase:room.phase,round:room.round,remainingMs:board?.remainingMs==null?null:Math.max(0,Math.ceil(board.remainingMs)),classes});
+   }
    case 'teacherStatus':return result({hostBoot:config.hostBoot,reservation:reservation?{...reservation}:null,sessionId:room.sessionId,phase:room.phase,round:room.round,startAt:room.startAt,admissionOpen:room.admissionOpen,capacity:config.capacity,settings,roster:room.teacherRoster().map(p=>({...p,connected:bySeat.has(p.id)})),connected:bySeat.size,lagMs:room.lag,scoreboard:room.scoreboard()});
    case 'invitations':return result({sessionId:room.sessionId,classes:room.invitations()});
    case 'status':return result({phase:room.phase,round:room.round,connected:peers.size,roster:room.roster(),lagMs:room.lag,fault:null});
