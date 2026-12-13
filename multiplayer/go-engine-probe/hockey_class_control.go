@@ -10,13 +10,16 @@ import (
  "sync"
  "unicode"
  "unicode/utf8"
+ "unicode/utf16"
+ "sort"
+ "bytes"
 
  "hoja-engine-probe/internal/poolcontrol"
 )
 
 // P5-compatible class control backend. No network listener is opened by this
 // type. Production/private-LAN wiring stays gated until embedded browser CI.
-// One class per process; fixed contiguous even 2–20 pilot seats.
+// One class per process; even 2–20 seats, ordered by actual student number.
 type hockeyClassControl struct{
  mu sync.Mutex
  boot,prior string
@@ -26,6 +29,15 @@ type hockeyClassControl struct{
  reservation *hockeyReservation
  stopped bool
  studentWeb bool
+}
+type hockeyRosterSeat struct{Number int `json:"number"`;Name string `json:"name"`}
+func decodeHockeyRoster(raw json.RawMessage,n int)([]hockeyRosterSeat,error){
+ if raw==nil{return nil,nil}
+ var rows []hockeyRosterSeat
+ if bytes.Equal(bytes.TrimSpace(raw),[]byte("null"))||strictDecode(raw,&rows)!=nil||len(rows)!=n{return nil,errors.New("invalid linked roster")}
+ sort.Slice(rows,func(i,j int)bool{return rows[i].Number<rows[j].Number})
+ last:=0;for _,p:=range rows{if p.Number<=last||p.Number>150||p.Name==""||strings.TrimSpace(p.Name)!=p.Name||!utf8.ValidString(p.Name)||len(utf16.Encode([]rune(p.Name)))>64{return nil,errors.New("invalid roster seat")};for _,r:=range p.Name{if unicode.In(r,unicode.C){return nil,errors.New("invalid roster name")}};last=p.Number}
+ return rows,nil
 }
 type hockeyReservation struct {
  ReservationID string `json:"reservationId"`
@@ -39,7 +51,7 @@ func newHockeyClassControl(boot string,maxSeats int,dir string)(*hockeyClassCont
 }
 func(x *hockeyClassControl) close(){x.mu.Lock();defer x.mu.Unlock();if x.stopped{return};x.stopped=true;if x.active!=nil{x.active.shutdown()}}
 func validHockeyClassLabel(s string)bool{
- if strings.TrimSpace(s)!=s||s==""||!utf8.ValidString(s)||utf8.RuneCountInString(s)>40{return false}
+ if strings.TrimSpace(s)!=s||s==""||!utf8.ValidString(s)||len(utf16.Encode([]rune(s)))>24{return false}
  for _,r:=range s{if unicode.IsControl(r){return false}};return true
 }
 func(x *hockeyClassControl) statusLocked()(json.RawMessage,error){
@@ -64,7 +76,7 @@ func(x *hockeyClassControl) execute(q poolcontrol.Request,receipts *controlRecei
  if x.stopped&&q.Action!="results"&&q.Action!="resultAck"{return fail("unavailable")}
  if q.Action=="capabilities"{
   if string(q.Payload)!="{}"{return fail("rejected")}
-  return "ok",object(map[string]any{"schema":1,"games":[]string{"air-hockey"},"modes":map[string]bool{"individual":true},"maxClasses":1,"maxSeats":x.maxSeats,"maxRounds":1,"formats":[]string{"single"},"cancelWaiting":false,"end":false,"rematch":false,"resultAck":true,"durationMs":90000})
+  return "ok",object(map[string]any{"schema":1,"games":[]string{"air-hockey"},"linkedRoster":true,"modes":map[string]bool{"individual":true},"maxClasses":1,"maxSeats":x.maxSeats,"maxRounds":1,"formats":[]string{"single"},"cancelWaiting":false,"end":false,"rematch":false,"resultAck":true,"durationMs":90000})
  }
  if status,payload,found:=receipts.check(q);found{return status,payload}
  if q.Action=="cancel-waiting"{return fail("unsupported")}
@@ -96,16 +108,17 @@ func(x *hockeyClassControl) execute(q poolcontrol.Request,receipts *controlRecei
    ReservationID string `json:"reservationId"`
    GameID string `json:"gameId"`
    Mode string `json:"mode"`
-   Classes []struct{Label string `json:"label"`;Capacity int `json:"capacity"`;Roster []json.RawMessage `json:"roster,omitempty"`} `json:"classes"`
+   Classes []struct{Label string `json:"label"`;Capacity int `json:"capacity"`;Roster json.RawMessage `json:"roster,omitempty"`} `json:"classes"`
    DurationMS int `json:"durationMs"`
    Expected *int `json:"expected"`
   }
   if strictDecode(q.Payload,&v)!=nil||!safeSessionID.MatchString(q.ReservationID)||v.ReservationID!=q.ReservationID||q.ReservationID==x.prior||v.SessionID!=x.prior||v.GameID!="air-hockey"||v.Mode!="individual"||v.DurationMS!=90000||len(v.Classes)!=1{return fail("rejected")}
   cls:=v.Classes[0]
-  if !validHockeyClassLabel(cls.Label)||cls.Capacity<2||cls.Capacity>x.maxSeats||cls.Capacity%2!=0||len(cls.Roster)!=0||v.Expected!=nil&&*v.Expected!=cls.Capacity{return fail("rejected")}
+  if !validHockeyClassLabel(cls.Label)||cls.Capacity<2||cls.Capacity>x.maxSeats||cls.Capacity%2!=0||v.Expected!=nil&&*v.Expected!=cls.Capacity{return fail("rejected")}
+  roster,e:=decodeHockeyRoster(cls.Roster,cls.Capacity);if e!=nil{return fail("rejected")}
   if x.active!=nil{return fail("rejected")}
   return receipts.transact(q,func()(string,json.RawMessage){
-   c,e:=newHockeyClass(cls.Capacity,x.store.dir);if e!=nil{return fail("quarantined")}
+   c,e:=newHockeyClassWithRoster(cls.Capacity,x.store.dir,cls.Label,roster);if e!=nil{return fail("quarantined")}
    if c.id==x.prior||c.id==q.ReservationID{c.shutdown();return fail("quarantined")}
    c.label=cls.Label;c.studentWeb=x.studentWeb
    // No embedded LAN enabling here. Student route tests explicitly opt in.

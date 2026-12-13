@@ -1,0 +1,50 @@
+name: Hockey linked roster host candidate (NOT ENABLED)
+on:
+  push:
+    branches: ['candidate/common-linked-roster-hockey-20261214']
+permissions:
+  contents: read
+jobs:
+  shared-games:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test multiplayer/*.test.mjs multiplayer/suite/*.test.mjs
+      - run: node --check multiplayer/classroom-probe/native-player.mjs
+      - run: node --test multiplayer/hockey-student/*.test.mjs
+  real-native-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: |
+          node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
+          node --test multiplayer/go-engine-probe/hockey-portable.test.mjs
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          node multiplayer/go-engine-probe/pack-web.mjs
+      - run: go mod tidy && go mod verify && go test -race ./... && go build -trimpath -o engine-linux-amd64 .
+        working-directory: multiplayer/go-engine-probe
+      - run: npm install --ignore-scripts --no-audit --no-fund && node go-host.test.mjs && node extra-native-host.test.mjs && node hockey-native-host.test.mjs && node hockey-class20.test.mjs
+        working-directory: multiplayer/realtime-probe
+      - name: Actual embedded Go class server + Chromium, no Node proxy
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hockey-browser" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/hockey-browser/node_modules/.bin/playwright" install chromium --with-deps
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/hockey-browser/node_modules/playwright/index.mjs" HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64" node multiplayer/hockey-student/embedded-browser-e2e.mjs
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/hockey-browser/node_modules/playwright/index.mjs" HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64" node multiplayer/hockey-student/embedded-tablet-touch-e2e.mjs
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/hockey-browser/node_modules/playwright/index.mjs" HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64" node multiplayer/hockey-student/embedded-goal-special-e2e.mjs
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/hockey-browser/node_modules/playwright/index.mjs" HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64" node multiplayer/hockey-student/embedded-full-match-e2e.mjs
+      - run: GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -buildmode=pie -o engine-android-arm64 .
+        working-directory: multiplayer/go-engine-probe

@@ -32,20 +32,23 @@ type hockeyClass struct {
  bySession map[string]*hockeyDuel
  sockets chan struct{}
  started, fault bool
+ linked bool
  studentWeb bool
  ledger *hockeyClassLedger
 }
-func newHockeyClass(n int,dir string)(*hockeyClass,error){
+func newHockeyClass(n int,dir string)(*hockeyClass,error){return newHockeyClassWithRoster(n,dir,"1반",nil)}
+func newHockeyClassWithRoster(n int,dir,label string,roster []hockeyRosterSeat)(*hockeyClass,error){
  if n<2||n>20||n%2!=0||dir==""{return nil,errors.New("pilot needs 2–20 even seats and result directory")}
- c:=&hockeyClass{id:hostToken(),entry:hostToken(),admin:hostToken(),label:"1반",byNumber:map[int]*hockeyDuel{},bySession:map[string]*hockeyDuel{},sockets:make(chan struct{},n*3+10)}
+ c:=&hockeyClass{id:hostToken(),entry:hostToken(),admin:hostToken(),label:label,linked:roster!=nil,byNumber:map[int]*hockeyDuel{},bySession:map[string]*hockeyDuel{},sockets:make(chan struct{},n*3+10)}
  store,e:=openGameResultStore(dir,"air-hockey");if e!=nil{return nil,e}
  for i:=0;i<n;i+=2{
   nums:=[]int{i+1,i+2}
-  h,e:=newMatchHostWithNumbers(2,90000,"air-hockey",nums,1234+i);if e!=nil{return nil,e};h.store=store
+  var pair []hockeyRosterSeat;if roster!=nil{if len(roster)!=n{return nil,errors.New("invalid linked class capacity")};pair=roster[i:i+2];nums=[]int{pair[0].Number,pair[1].Number}}
+  h,e:=newMatchHostWithRoster(2,90000,"air-hockey",nums,1234+i,label,pair);if e!=nil{return nil,e};h.store=store
   reply,e:=h.call("invitations","",json.RawMessage(`{}`));if e!=nil||!reply.OK{return nil,errors.New("duel invitation")}
   var inv struct{SessionID string;Classes []struct{EntryToken string}}
   if json.Unmarshal(reply.Body,&inv)!=nil||!safeSessionID.MatchString(inv.SessionID)||len(inv.Classes)!=1||!safeSessionID.MatchString(inv.Classes[0].EntryToken)||c.bySession[inv.SessionID]!=nil{return nil,errors.New("duel identity")}
-  d:=&hockeyDuel{h:h,session:inv.SessionID,entry:inv.Classes[0].EntryToken,numbers:[2]int{i+1,i+2}};c.duels=append(c.duels,d);c.bySession[d.session]=d;for _,n:=range d.numbers{c.byNumber[n]=d}
+  d:=&hockeyDuel{h:h,session:inv.SessionID,entry:inv.Classes[0].EntryToken,numbers:[2]int{nums[0],nums[1]}};c.duels=append(c.duels,d);c.bySession[d.session]=d;for _,n:=range d.numbers{c.byNumber[n]=d}
  }
  return c,nil
 }
@@ -114,7 +117,7 @@ func(c *hockeyClass) handler()http.Handler{
    if req.EntryToken!=c.entry{bad("invalid invitation");return}
    numbers:=[]json.RawMessage{}
    for _,d:=range c.duels{b,_:=json.Marshal(map[string]string{"entryToken":d.entry});q,e:=d.h.call("invitation","",b);var v struct{Numbers []json.RawMessage};if e!=nil||!q.OK||json.Unmarshal(q.Body,&v)!=nil{bad("duel unavailable");return};numbers=append(numbers,v.Numbers...)}
-   jsonReply(w,200,map[string]any{"sessionId":c.id,"classId":"A","classLabel":c.label,"color":"#3779ca","closed":c.started||c.fault,"linked":false,"numbers":numbers})
+   jsonReply(w,200,map[string]any{"sessionId":c.id,"classId":"A","classLabel":c.label,"color":"#3779ca","closed":c.started||c.fault,"linked":c.linked,"numbers":numbers})
   case "/api/join":
    d:=c.byNumber[req.Number];if c.started||c.fault||req.EntryToken!=c.entry||d==nil{bad("invalid invitation or seat");return}
    b,_:=json.Marshal(map[string]any{"entryToken":d.entry,"number":req.Number,"name":req.Name});q,e:=d.h.call("join","",b);replyClass(w,q,e)

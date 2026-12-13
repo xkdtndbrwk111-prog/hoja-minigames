@@ -40,13 +40,15 @@ type matchHost struct { gameID string; profile hostProfile; mu sync.Mutex; vm *g
 func hostToken()string{b:=make([]byte,24);if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b)}
 func newMatchHost(n,duration int)(*matchHost,error){return newMatchHostForGame(n,duration,"puzzle-bubble")}
 func newMatchHostForGame(n,duration int,gameID string)(*matchHost,error){return newMatchHostWithNumbers(n,duration,gameID,nil,1234)}
-func newMatchHostWithNumbers(n,duration int,gameID string,duelNumbers []int,seed int)(*matchHost,error){
+func newMatchHostWithNumbers(n,duration int,gameID string,duelNumbers []int,seed int)(*matchHost,error){return newMatchHostWithRoster(n,duration,gameID,duelNumbers,seed,"",nil)}
+func newMatchHostWithRoster(n,duration int,gameID string,duelNumbers []int,seed int,label string,roster []hockeyRosterSeat)(*matchHost,error){
  if duelNumbers!=nil&&(gameID!="air-hockey"||n!=2||len(duelNumbers)!=2||duelNumbers[0]<1||duelNumbers[1]>150||duelNumbers[0]>=duelNumbers[1]){return nil,errors.New("invalid duel numbers")}
  if gameID!="puzzle-bubble"&&!validExtraGame(gameID,n){return nil,errors.New("unsupported extra game or capacity")}
  if n<2||n>150||duration<10000||duration>300000{return nil,errors.New("invalid settings")}
  vm:=goja.New();if err:=vm.Set("hojaToken",hostToken);err!=nil{return nil,err};if err:=vm.Set("hojaNicknameCheck",func(s string)bool{if s==""{return false};for _,r:=range s{if r!=' '&&!unicode.IsLetter(r)&&!unicode.IsMark(r)&&!unicode.IsNumber(r){return false}};return uniseg.GraphemeClusterCount(s)<=5});err!=nil{return nil,err}
  program,err:=compiledHostProgram();if err!=nil{return nil,err};if _,err=vm.RunProgram(program);err!=nil{return nil,err};create,ok:=goja.AssertFunction(vm.Get("hojaCreateRoom"));if !ok{return nil,errors.New("missing host factory")}
  groups:=2;if n>60{groups=(n+29)/30};if gameID!="puzzle-bubble"{groups=1};colors:=[]string{"#3779ca","#c94b4b","#278965","#a37420","#8553ae"};classes:=[]map[string]any{};for i:=0;i<groups;i++{count:=n/groups;if i<n%groups{count++};numbers:=make([]int,count);for j:=range numbers{numbers[j]=j+1};if duelNumbers!=nil{numbers=append([]int(nil),duelNumbers...)};classes=append(classes,map[string]any{"id":string(rune('A'+i)),"label":fmt.Sprintf("%d반",i+1),"color":colors[i],"numbers":numbers})}
+ if label!=""&&gameID=="air-hockey"{classes[0]["label"]=label};if roster!=nil{if gameID!="air-hockey"||len(roster)!=2{return nil,errors.New("invalid linked duel")};classes[0]["roster"]=roster}
  boot:=hostToken(); raw,err:=json.Marshal(map[string]any{"hostBoot":boot,"gameId":gameID,"classes":classes,"capacity":n,"options":map[string]any{"mode":"class","stage":"fast","seed":seed,"durationMs":duration}});if err!=nil{return nil,err};v,err:=create(goja.Undefined(),vm.ToValue(string(raw)));if err!=nil{return nil,err};d,ok:=goja.AssertFunction(v);if !ok{return nil,errors.New("missing dispatch")}
  profile,err:=profileFor(gameID,0);if err!=nil{return nil,err};return &matchHost{gameID:gameID,profile:profile,vm:vm,dispatch:d,peers:map[string]*hostPeer{},start:time.Now(),admin:hostToken(),boot:boot,stop:make(chan struct{}),capacity:n},nil
 }

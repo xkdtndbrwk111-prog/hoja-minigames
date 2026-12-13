@@ -42,8 +42,9 @@ type hockeyClassProgress struct{
 func validHockeyManifest(m hockeyClassManifest)bool{
  if m.Schema!=1||!safeSessionID.MatchString(m.ClassSessionID)||len(m.Duels)<1||len(m.Duels)>10{return false}
  sessions,ids:=map[string]bool{m.ClassSessionID:true},map[string]bool{}
- for i,d:=range m.Duels{
-  if !safeSessionID.MatchString(d.SessionID)||sessions[d.SessionID]||d.Numbers!=[2]int{i*2+1,i*2+2}{return false};sessions[d.SessionID]=true
+ last:=0
+ for _,d:=range m.Duels{
+  if !safeSessionID.MatchString(d.SessionID)||sessions[d.SessionID]||d.Numbers[0]<=last||d.Numbers[1]<=d.Numbers[0]||d.Numbers[1]>150{return false};sessions[d.SessionID]=true;last=d.Numbers[1]
   for _,id:=range d.PlayerIDs{if !safeSessionID.MatchString(id)||ids[id]{return false};ids[id]=true}
  };return true
 }
