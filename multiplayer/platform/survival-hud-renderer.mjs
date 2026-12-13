@@ -29,7 +29,7 @@ export function mountSurvivalHud(bar,{side='all'}={}){
    if(g.markerRows){
     const grid=make('div','survival-markers');grid.style.height=(g.markerRows*plan.rowHeight)+'px';
     for(const p of g.markers){
-     const m=make('span','survival-marker'+(p.id===plan.self.id?' own':'')+(p.active?' active':''),p.bot?'BOT':String(p.number));if(p.bot)m.style.fontSize=Math.max(9,Math.floor(plan.diameter*.27))+'px';accent(m,p.color);m.dataset.status=p.status;
+     const m=make('span','survival-marker'+(p.id===plan.self.id?' own':'')+(p.active?' active':''),p.bot?'BOT':String(p.number));if(p.bot)m.style.fontSize=Math.max(9,Math.floor(plan.diameter*.27))+'px';accent(m,p.color);m.dataset.status=p.status;m.dataset.playerId=p.id;
      if(p.status!=='alive')m.append(make('small','survival-state',p.status==='support'?'＋':'×'));
      m.title=(p.bot?'BOT':playerLabel(p))+(p.id===plan.self.id?' (본인)':'')+' '+labelState[p.status]+(p.active?' 활동 중':'');m.setAttribute('aria-label',m.title);grid.append(m);markers.set(p.id,m);
     }parts.push(grid);
