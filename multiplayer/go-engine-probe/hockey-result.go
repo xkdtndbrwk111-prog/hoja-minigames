@@ -13,7 +13,7 @@ func validateHockeyResult(raw json.RawMessage)error{
  d:=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
  if d.Decode(&v)!=nil||d.Decode(new(any))!=io.EOF||v.Schema!=2||v.Round!=1||v.GameID!="air-hockey"||v.Mode!="duel"||v.Stage!="basic"||v.Profile.W!=1440||v.Profile.H!=760||v.DurationTicks<1||v.BestRally<0||v.Pauses<0||v.Rewards.HallOfFame==nil||*v.Rewards.HallOfFame||v.Rewards.Coins==nil||*v.Rewards.Coins||len(v.Rows)!=2{return bad}
  chars:=map[string]bool{"HOJA":true,"NAHANSANG":true,"SUMAKSAE":true,"CHILJIDO_ELDER":true,"MURYEONG_KING":true,"BANGASAYUSANG":true,"GWANGGAETO_KING":true}
- for i,p:=range v.Rows{if !safeSessionID.MatchString(p.ID)||p.ClassID!="A"||p.Number<1||p.Number>2||p.Side!=i||!chars[p.Character]||p.Score<0||p.Score>5||p.Smash<0||p.Special<0{return bad}}
+ for i,p:=range v.Rows{if !safeSessionID.MatchString(p.ID)||p.ClassID!="A"||p.Number<1||p.Number>150||p.Side!=i||!chars[p.Character]||p.Score<0||p.Score>5||p.Smash<0||p.Special<0{return bad}}
  a,b:=v.Rows[0],v.Rows[1];if a.ID==b.ID||a.Number==b.Number{return bad}
  if v.Reason=="disconnect-timeout"||v.Reason=="teacher-stop"{if v.Decision!="pending"||v.WinnerID!=nil||a.Outcome!="undecided"||b.Outcome!="undecided"{return bad};return nil}
  if v.Decision!="final"||v.WinnerID==nil||a.Score==b.Score{return bad}
