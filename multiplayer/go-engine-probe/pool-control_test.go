@@ -250,6 +250,11 @@ func TestControlTLSActualRequests(t *testing.T) {
 		t.Fatal("prepare accepted before setup")
 	}
 	setup := map[string]any{"sessionId": status.SessionID, "reservationId": res, "mode": "individual", "classes": []any{map[string]any{"label": "synthetic", "capacity": 2}}, "durationMs": 30000, "expected": nil}
+	mismatched := map[string]any{"sessionId": status.SessionID, "reservationId": strings.Repeat("e", 48), "mode": "individual", "classes": []any{map[string]any{"label": "synthetic", "capacity": 2}}, "durationMs": 30000, "expected": nil}
+	blocked, _ := call("setup", strings.Repeat("c", 48), mismatched)
+	if blocked.Status != "rejected" {
+		t.Fatal("envelope/payload reservation mismatch accepted")
+	}
 	cmd := strings.Repeat("2", 48)
 	parallel := func(action, id string, payload any) poolcontrol.Response {
 		results := make([]poolcontrol.Response, 4)

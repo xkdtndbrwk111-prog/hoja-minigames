@@ -115,10 +115,11 @@ func TestControlSeparateProcessRestart(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	var childOutput bytes.Buffer
 	start := func() *exec.Cmd {
 		p := exec.Command(executable, "-test.run=^TestControlChild$")
 		p.Env = append(os.Environ(), "HOJA_CONTROL_TEST_CHILD=1", "HOJA_STUDENT_BIND="+student, "HOJA_POOL_CONFIG="+poolPath, "HOJA_CONTROL_CONFIG="+configPath, "HOJA_RESULT_DIR="+resultDir, "HOJA_HOST_SEATS=3")
-		p.Stdout = io.Discard
+		p.Stdout = &childOutput
 		p.Stderr = io.Discard
 		if e := p.Start(); e != nil {
 			t.Fatal(e)
@@ -238,6 +239,16 @@ func TestControlSeparateProcessRestart(t *testing.T) {
 	}
 	stop(p)
 	p = nil
+	readyLine := ""
+	for _, line := range strings.Split(childOutput.String(), "\n") {
+		if strings.HasPrefix(line, "GO_HOST_READY ") {
+			readyLine = line
+		}
+	}
+	if !strings.HasSuffix(strings.TrimSpace(readyLine), " control") {
+		t.Fatal("control-mode readiness exposed or omitted")
+	}
+	childOutput.Reset()
 	p = start()
 	nextBoot := boot()
 	if nextBoot == firstBoot {

@@ -118,7 +118,8 @@ func serveHost(){
   defer ss.Close();go func(){if err:=ss.Serve(student);err!=nil&&err!=http.ErrServerClosed{fmt.Fprintln(os.Stderr,"GO_STUDENT_LISTENER_FAILED");ln.Close()}}()
   fmt.Printf("GO_STUDENT_READY %s\n",student.Addr().String())
  }
- fmt.Printf("GO_HOST_READY %s %s\n",ln.Addr().String(),h.admin)
+ if os.Getenv("HOJA_CONTROL_CONFIG")!=""{fmt.Printf("GO_HOST_READY %s control\n",ln.Addr().String())}else{fmt.Printf("GO_HOST_READY %s %s\n",ln.Addr().String(),h.admin)}
  srv:=&http.Server{Handler:h.handler(),ReadHeaderTimeout:5*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16384};must(srv.Serve(ln))
 }
+
 

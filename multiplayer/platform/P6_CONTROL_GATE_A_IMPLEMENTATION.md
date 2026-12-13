@@ -33,6 +33,10 @@ does not prove wall-clock synchronization. Signed response input is
 The request MAC binds the response to the request, including nonce, action and
 reservation. Payload digests cover exact compact JSON bytes on the wire.
 Cross-language test vectors are in `internal/poolcontrol/response_test.go`.
+`VerifyBoundResponse` checks the server ID, boot, command ID, original request
+MAC, payload digest and response MAC, and rejects unknown or duplicate keys.
+The caller still has to pin and verify the TLS certificate and retain the
+exact request MAC it sent. This function has not yet been integrated into P5.
 
 Receipts are stored in `control-receipts.json` as schema 1, ordered records
 and a SHA-256 digest of their compact JSON array. Each mutation persists a
@@ -47,4 +51,5 @@ Result recovery requires the old durable setup receipt to match reservation,
 boot, session and setup digest. The result store validates the result digest
 and game/session identity. No P5-side result import, revision fencing or
 three-process recovery claim follows from this host candidate alone.
+
 
