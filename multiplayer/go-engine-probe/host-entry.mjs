@@ -18,6 +18,12 @@ globalThis.hojaCreateRoom=raw=>{
  function frame(p,type,extra={},baseline=false,batch=null){
   if(p.round!==room.round){p.after=0;p.fieldAfter=0;}
   const v=room.view(p.id,{after:baseline?Number.MAX_SAFE_INTEGER:p.after,fieldAfter:baseline?Number.MAX_SAFE_INTEGER:p.fieldAfter,batch,online:room.phase==='waiting'?(batch?(batch.online??=new Set(bySeat.keys())):new Set(bySeat.keys())):null});
+  // Only authenticated peers of the locked two-seat hockey match. No names
+  // in open invitation/discovery or other duels; no credential fields.
+  if(hockey&&!room.admissionOpen){
+   const named=batch?(batch.duelIdentity??=room.teacherRoster().map(({id,classId,classLabel,color,number,name})=>({id,classId,classLabel,color,number,name}))):room.teacherRoster().map(({id,classId,classLabel,color,number,name})=>({id,classId,classLabel,color,number,name}));
+   if(named.length===2&&named[v.side]?.id===p.id)v.duelIdentity=named;
+  }
   let wire=p.roster?p.roster.encode(v,{baseline}):v;if(p.field)wire=p.field.encode(wire,{baseline});
   p.after=v.eventSeq??0;p.fieldAfter=v.field?.eventSeq??0;p.round=v.round;
   return {key:p.key,message:JSON.stringify({type,...extra,view:wire})};

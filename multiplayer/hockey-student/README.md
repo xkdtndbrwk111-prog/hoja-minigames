@@ -45,3 +45,6 @@ E2E는 실제 Goja 호스트와 분리된 Chrome 두 화면에서 입장, 선택
 학생 경기 화면에는 다른 경기나 대진표를 추가하지 않는다. 공통 duel HUD를 기존 가로 경기장 바깥 슬롯에 배치하고 양쪽 점수·시간·양쪽 기세를 표시한다. 이름은 인증된 본인 `/self` 응답을 우선한다. 상대방 이름을 현 계약에서 받지 못하므로 경기 중 `상대`, 최종 결과에 번호가 있으면 번호로 표시한다. 공통 HUD와 대기실은 좁은 공간에서 번호로 대체한다. 원본 엔진·퍽·필살기·음원은 수정하지 않았다.
 
 `review/rounds.html`은 가상 데이터로만 구성한 팀 색상·라운드 대기/결과·교사용 대진표 화면 검토 모형이다. 서버에 연결하지 않고, 진출·팀 결과·다음 상대를 판정하거나 기능을 활성화하지 않는다. 실제 이름/팀/대진/상위 라운드 정보는 담당 서버 계약과 인증된 투영이 준비된 뒤 연결한다. 실제 기기와 음향 청취 검증은 별도다.
+
+## Locked duel identity integration candidate
+Authenticated WS views for a locked hockey duel now include exactly two `duelIdentity` rows in engine side order: id,classId,classLabel,color,number,name. No credentials, other matches, or open admission roster names. Own and opponent HUD use this projection with legacy fallback, including reconnect. Single-class existing pilot only; board-linked roster and tournament transport remain separate. No production deployment.
