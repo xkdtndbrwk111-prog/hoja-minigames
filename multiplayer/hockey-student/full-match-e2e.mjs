@@ -1,0 +1,26 @@
+// Actual loopback Go host and two isolated Chromium student contexts.
+import {spawn} from 'node:child_process';import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import assert from 'node:assert/strict';
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright-core');
+const hostBin=process.env.HOCKEY_HOST_BIN;if(!hostBin)throw Error('set HOCKEY_HOST_BIN');
+const dir=await mkdtemp(join(tmpdir(),'hoja-browser-'));let host,proxy,browser;const out=[];
+function start(cmd,args,env,regex){return new Promise((resolve,reject)=>{const p=spawn(cmd,args,{env:{...process.env,...env},stdio:['ignore','pipe','pipe']});let data='';p.stdout.on('data',d=>{data+=d;const m=data.match(regex);if(m)resolve({p,m});});p.stderr.on('data',d=>out.push(String(d)));p.on('exit',code=>reject(Error('process exited '+code+' '+out.join('').slice(-3000))));});}
+async function post(base,path,body,token){const r=await fetch(base+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(path+': '+JSON.stringify(j));return j;}
+try{
+ const classMode=process.env.HOCKEY_CLASS==='1';let h=await start(hostBin,[classMode?'serve-hockey-class':'serve'],{HOJA_HOCKEY_CLASS_LOOPBACK:classMode?'1':'',HOJA_HOST_GAME:'air-hockey',HOJA_HOST_SEATS:'2',HOJA_HOCKEY_LOOPBACK_CANDIDATE:'1',HOJA_RESULT_DIR:dir,HOJA_STUDENT_BIND:'',HOJA_POOL_CONFIG:'',HOJA_CONTROL_CONFIG:''},/GO_(?:HOCKEY_CLASS|HOST)_READY ([^ ]+) ([a-f0-9]+)\n/);host=h.p;const base='http://'+h.m[1],admin=h.m[2];
+ let p=await start(process.execPath,[new URL('./dev-proxy.mjs',import.meta.url).pathname],{HOCKEY_HOST:base},/HOCKEY_PROXY_READY (\d+)/);proxy=p.p;const front='http://127.0.0.1:'+p.m[1];
+ const inv=(await post(base,'admin/invitations',{},admin)).classes[0];browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',args:['--no-sandbox']});
+ const contexts=await Promise.all([0,1].map(()=>browser.newContext({viewport:{width:1200,height:800}})));const pages=await Promise.all(contexts.map(c=>c.newPage()));for(const page of pages){page.on('pageerror',e=>out.push('PAGEERROR '+e.stack));await page.addInitScript(()=>{const Native=window.WebSocket;window.WebSocket=class extends Native{constructor(...a){super(...a);window.testSocket=this;this.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.view?.final)window.testFinal={result:m.view.final,selfId:m.view.selfId,side:m.view.side};});}};});}
+ for(let i=0;i<2;i++){const page=pages[i];await page.goto(front+'/#entry='+inv.entryToken);await page.waitForSelector('#joinForm:not([hidden])');await page.selectOption('#number',String(i+1));await page.fill('#name',i?'학생나':'학생가');await page.click('#join');await page.waitForSelector('[data-character=HOJA]');await page.click('[data-character='+(i?'SUMAKSAE':'HOJA')+']');}
+ await post(base,'admin/prepare',{delayMs:600},admin);for(const page of pages)await page.waitForSelector('canvas[aria-label="에어하키 경기장"]');
+ const read=page=>page.locator('canvas').evaluate(e=>({state:e.dataset.state,side:+e.dataset.side,m:JSON.parse(e.dataset.mallets),tick:+e.dataset.tick}));
+ await pages[0].waitForFunction(()=>document.querySelector('canvas')?.dataset.state==='live');assert.deepEqual((await Promise.all(pages.map(read))).map(x=>x.side),[0,1]);
+ // Let the real server run to completion. No score, timer or result is injected.
+ for(const page of pages)await page.waitForFunction(()=>window.testFinal?.result?.decision==='final',null,{timeout:110000});
+ const finals=await Promise.all(pages.map(page=>page.evaluate(()=>({wire:window.testFinal,hud:document.querySelector('[data-scores]').dataset.scores,visible:[...document.querySelectorAll('.hoja-game-protected div')].filter(e=>getComputedStyle(e).display!=='none').map(e=>e.textContent)}))));
+ assert.deepEqual(finals[0].wire.result,finals[1].wire.result);const result=finals[0].wire.result;assert.equal(result.gameId,'air-hockey');assert.equal(result.decision,'final');assert.ok(result.rows.some(r=>r.score>0));
+ assert.equal(finals[0].hud,result.rows.map(r=>r.score).join(','));assert.equal(finals[1].hud,finals[0].hud);
+ for(const f of finals){const me=result.rows.find(r=>r.id===f.wire.selfId);assert.ok(me);const text=me.outcome==='win'?'승리!':me.outcome==='loss'?'패배':'무승부';assert.ok(f.visible.includes(text),JSON.stringify({expected:text,visible:f.visible}));if(me.outcome==='win')assert.equal(result.winnerId,me.id);}
+ const deliveries=(await post(base,'admin/results',{},admin)).results;assert.equal(deliveries.length,1);assert.deepEqual(deliveries[0].result,result);
+ console.log('HOCKEY_FULL_MATCH_PASS actual server final, durable result, both student scoreboards and win/loss screens',JSON.stringify({reason:result.reason,scores:result.rows.map(r=>r.score),outcomes:result.rows.map(r=>r.outcome)}));
+ if(out.some(s=>s.includes('PAGEERROR')))throw Error(out.join('\n'));
+}finally{proxy?.kill();host?.kill();if(browser){for(const c of browser.contexts())await c.setOffline(false).catch(()=>{});await browser.close();}await rm(dir,{recursive:true,force:true});}
