@@ -25,6 +25,7 @@ type hockeyClassControl struct{
  active *hockeyClass
  reservation *hockeyReservation
  stopped bool
+ studentWeb bool
 }
 type hockeyReservation struct {
  ReservationID string `json:"reservationId"`
@@ -106,7 +107,7 @@ func(x *hockeyClassControl) execute(q poolcontrol.Request,receipts *controlRecei
   return receipts.transact(q,func()(string,json.RawMessage){
    c,e:=newHockeyClass(cls.Capacity,x.store.dir);if e!=nil{return fail("quarantined")}
    if c.id==x.prior||c.id==q.ReservationID{c.shutdown();return fail("quarantined")}
-   c.label=cls.Label
+   c.label=cls.Label;c.studentWeb=x.studentWeb
    // No embedded LAN enabling here. Student route tests explicitly opt in.
    c.start();x.active=c;x.reservation=&hockeyReservation{q.ReservationID,x.prior,q.PayloadSHA256}
    return "ok",object(map[string]any{"reservationId":q.ReservationID,"priorSessionId":x.prior,"setupDigest":q.PayloadSHA256,"sessionId":c.id,"hostBoot":x.boot})

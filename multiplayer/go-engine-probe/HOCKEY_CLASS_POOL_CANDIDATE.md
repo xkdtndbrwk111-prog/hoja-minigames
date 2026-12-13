@@ -1,0 +1,2 @@
+# Enrolled class host candidate
+Explicit command serve-hockey-class-pool + HOJA_HOCKEY_CLASS_POOL_CANDIDATE=1, dedicated result/receipt directories and exact RFC1918 student/control interfaces. Existing pool challenge, pinned TLS control, durable intent/receipt. No local admin bypass. Student static renderer opt-in separate. Signed display includes number-only rows and per-duel state/time/score; no names, tokens or student IDs. Existing games unchanged. One class per process, even 2–20 adjacent numbers. Candidate test only, not approved field or production.
