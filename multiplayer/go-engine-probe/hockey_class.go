@@ -6,6 +6,7 @@ import (
  "errors"
  "fmt"
  "io"
+ "io/fs"
  "net"
  "net/http"
  "os"
@@ -31,6 +32,7 @@ type hockeyClass struct {
  bySession map[string]*hockeyDuel
  sockets chan struct{}
  started, fault bool
+ studentWeb bool
 }
 func newHockeyClass(n int,dir string)(*hockeyClass,error){
  if n<2||n>20||n%2!=0||dir==""{return nil,errors.New("pilot needs 2–20 even seats and result directory")}
@@ -77,10 +79,22 @@ func(c *hockeyClass) prepare(delay int)(any,error){
  c.started=true;return map[string]any{"classSessionId":c.id,"matches":len(c.duels),"started":true},nil
 }
 func(c *hockeyClass) handler()http.Handler{
+ web,_:=fs.Sub(webFiles,"web");files:=http.FileServer(http.FS(web))
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   w.Header().Set("Cache-Control","no-store");w.Header().Set("Referrer-Policy","no-referrer");w.Header().Set("X-Content-Type-Options","nosniff")
   if r.URL.Path=="/match"&&r.Method=="GET"{c.ws(w,r);return}
   if r.URL.Path=="/api/config"&&r.Method=="GET"{jsonReply(w,200,map[string]any{"gameId":"air-hockey","classPilot":true});return}
+  if r.Method=="GET"&&c.studentWeb&&!strings.HasPrefix(r.URL.Path,"/api/"){
+   // Explicit embedded-only paths; never expose development proxy, source tree, or teacher assets.
+   path:=strings.TrimPrefix(r.URL.Path,"/")
+   if path==""||path=="index.html"{path="multiplayer/hockey-student/index.html"}
+   allowed:=strings.HasPrefix(path,"multiplayer/hockey-student/")||strings.HasPrefix(path,"multiplayer/platform/")||path=="multiplayer/advanced/art-client.mjs"||path=="multiplayer/advanced/bubble-match.css"||path=="multiplayer/realtime-probe/match.css"||path=="shared/audio-config.mjs"||strings.HasPrefix(path,"art/images/")||strings.HasPrefix(path,"art/audio/")
+   if !allowed||strings.Contains(path,"..")||strings.Contains(path,"\\"){http.NotFound(w,r);return}
+   info,e:=fs.Stat(web,path);if e!=nil||info.IsDir(){http.NotFound(w,r);return}
+   w.Header().Set("Content-Security-Policy","default-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self' ws:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
+   if path=="multiplayer/hockey-student/index.html"{b,e:=fs.ReadFile(web,path);if e!=nil{http.NotFound(w,r);return};w.Header().Set("Content-Type","text/html; charset=utf-8");w.Write(b);return}
+   if strings.HasSuffix(path,".mjs"){w.Header().Set("Content-Type","text/javascript; charset=utf-8")};files.ServeHTTP(w,r);return
+  }
   if r.Method!="POST"{http.Error(w,"class pilot: renderer not qualified",503);return}
   if r.Header.Get("Origin")!=""&&!sameOrigin(r){jsonReply(w,403,map[string]string{"error":"origin"});return}
   if strings.HasPrefix(r.URL.Path,"/api/admin/")&&subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),[]byte("Bearer "+c.admin))!=1{jsonReply(w,403,map[string]string{"error":"forbidden"});return}
@@ -124,7 +138,7 @@ func(c *hockeyClass) handler()http.Handler{
 }
 func serveHockeyClass(){
  if os.Getenv("HOJA_HOCKEY_CLASS_LOOPBACK")!="1"||os.Getenv("HOJA_CONTROL_CONFIG")!=""||os.Getenv("HOJA_POOL_CONFIG")!=""||os.Getenv("HOJA_STUDENT_BIND")!=""{must(errors.New("class hockey loopback candidate only"))}
- c,e:=newHockeyClass(envInt("HOJA_HOST_SEATS",20),os.Getenv("HOJA_RESULT_DIR"));must(e);c.start();defer c.shutdown()
+ c,e:=newHockeyClass(envInt("HOJA_HOST_SEATS",20),os.Getenv("HOJA_RESULT_DIR"));must(e);c.studentWeb=os.Getenv("HOJA_HOCKEY_EMBEDDED_STUDENT_CANDIDATE")=="1";c.start();defer c.shutdown()
  ln,e:=net.Listen("tcp","127.0.0.1:0");must(e);defer ln.Close()
  fmt.Printf("GO_HOCKEY_CLASS_READY %s %s\n",ln.Addr().String(),c.admin)
  srv:=&http.Server{Handler:c.handler(),ReadHeaderTimeout:5*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16384};must(srv.Serve(ln))

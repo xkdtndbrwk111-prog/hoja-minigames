@@ -12,3 +12,8 @@ for(const name of new Set([...Object.values(SFX_FILES).flat(),...Object.values(B
 // Explicit isolated extra-game client allowlist; no production entrypoint change.
 for(const name of ['native.html','native-player.mjs','adapters.mjs','style.css'])copy('multiplayer/classroom-probe/'+name);
 for(const name of ['match-scene.mjs','landscape-game.mjs','game-layout.mjs','hud-model.mjs','hud-renderer.mjs','survival-hud-model.mjs','survival-hud-renderer.mjs','character-picker.mjs','character-picker-model.mjs','hud.css','match-transport.mjs','match-wire.mjs','character-picker.css'])copy('multiplayer/platform/'+name);
+
+// Pinned hockey student candidate: only runtime modules and exact art allowlist.
+for(const name of ['index.html','player.mjs','hockey-adapter.mjs','canonical-audio.mjs','input.mjs','presentation.mjs','rink-renderer.mjs','special-cut.css','special-cut.mjs'])copy('multiplayer/hockey-student/'+name);
+for(const name of ['mallet_hoja','mallet_nahan','puck','item_box'])copy('src/assets/images/core/art/'+name+'.webp','art/images/core/art/'+name+'.webp');
+for(const name of ['flame','core','slash','star'])copy('src/assets/images/hockey/'+name+'.webp','art/images/hockey/'+name+'.webp');

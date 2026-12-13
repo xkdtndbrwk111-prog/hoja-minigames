@@ -14,9 +14,10 @@ jobs:
           node-version: '22'
       - run: node --test multiplayer/*.test.mjs multiplayer/suite/*.test.mjs
       - run: node --check multiplayer/classroom-probe/native-player.mjs
+      - run: node --test multiplayer/hockey-student/*.test.mjs
   real-native-host:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,5 +38,10 @@ jobs:
         working-directory: multiplayer/go-engine-probe
       - run: npm install --ignore-scripts --no-audit --no-fund && node go-host.test.mjs && node extra-native-host.test.mjs && node hockey-native-host.test.mjs && node hockey-class20.test.mjs
         working-directory: multiplayer/realtime-probe
+      - name: Actual embedded Go class server + Chromium, no Node proxy
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hockey-browser" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/hockey-browser/node_modules/.bin/playwright" install chromium --with-deps
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/hockey-browser/node_modules/playwright/index.mjs" HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64" node multiplayer/hockey-student/embedded-browser-e2e.mjs
       - run: GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -buildmode=pie -o engine-android-arm64 .
         working-directory: multiplayer/go-engine-probe
