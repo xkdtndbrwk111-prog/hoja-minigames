@@ -23,7 +23,7 @@ export function mountMatchScene(host,{adapter,sendChoice,sendInput}={}){
  let lobbyKey='';
  function paintLobby(){const m=lobbyModel(snapshot);if(!m){status.hidden=true;body.classList.remove('has-presence');lobbyKey='';return;}status.hidden=false;body.classList.add('has-presence');const key=JSON.stringify([m,connection]);if(key===lobbyKey)return;lobbyKey=key;
   const stale=connection!=='connected';status.dataset.stale=String(stale);counts.textContent=m.connected===null?m.joined+'명 입장':m.connected+'명 접속 중';note.textContent=(m.total===null?m.joined+'명 입장':m.joined+' / '+m.total+'명 입장')+(stale?' · 마지막 확인':m.connected===null?' · 접속 상태 미확인':' · 실시간');
-  progress.hidden=m.total===null;fill.style.width=m.total?Math.min(100,m.joined/m.total*100)+'%':'0%';const cols=Math.max(1,Math.min(5,Math.ceil(Math.sqrt(m.rows.length||1))));markers.style.setProperty('--lobby-cols',String(cols));markers.style.setProperty('--lobby-rows',String(Math.max(1,Math.ceil(m.rows.length/cols))));markers.replaceChildren();for(const p of m.rows){const chip=document.createElement('span');chip.className='lobby-student'+(p.own?' own':'');chip.dataset.online=p.online===null?'unknown':p.online?'yes':'no';chip.textContent=p.number+'번'+(p.own?' 나':'');const label=p.online===null?'입장':p.online?'접속 중':'재접속 대기';chip.title=chip.textContent+' · '+label;chip.setAttribute('aria-label',chip.title);markers.append(chip);}
+  progress.hidden=m.total===null;fill.style.width=m.total?Math.min(100,m.joined/m.total*100)+'%':'0%';const cols=Math.max(1,Math.min(5,Math.ceil(Math.sqrt(m.rows.length||1))));markers.style.setProperty('--lobby-cols',String(cols));markers.style.setProperty('--lobby-rows',String(Math.max(1,Math.ceil(m.rows.length/cols))));markers.replaceChildren();for(const p of m.rows){const chip=document.createElement('span');chip.className='lobby-student'+(p.own?' own':'');chip.dataset.online=p.online===null?'unknown':p.online?'yes':'no';chip.textContent=p.number+'번';const label=p.online===null?'입장':p.online?'접속 중':'재접속 대기';chip.title=chip.textContent+(p.own?' (본인)':'')+' · '+label;chip.setAttribute('aria-label',chip.title);markers.append(chip);}
  }
  let snapshot=null,shell=null,game=null,huds=[],destroyed=false,epoch=0,connection='connected';
  const picker=adapter.cards?mountCharacterPicker(body,{cards:adapter.cards,submitChoice:async cmd=>{
@@ -47,7 +47,7 @@ export function mountMatchScene(host,{adapter,sendChoice,sendInput}={}){
    }catch(e){teardown();throw e;}
   }
   if(next.phase==='finished')game.releaseInputs?.('finished');game.update(next);
-  for(const {spec,view} of huds)view.update(spec.project?spec.project(next):next);return true;
+  for(const {spec,view} of huds)view.update(spec.project?spec.project(next):next);game.afterHudUpdate?.(next);return true;
  }
  return {update,setConnection(status){connection=status;paintLobby();if(status!=='connected')game?.releaseInputs?.('connection');game?.connectionChanged?.(status);},get snapshot(){return snapshot;},requestLandscape(){return shell?.requestLandscape()??Promise.resolve(false);},destroy(){if(destroyed)return;destroyed=true;try{teardown();}finally{picker?.destroy();lobby.remove();}}};
 }
