@@ -9,7 +9,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk && fc-match ':lang=ko'
+      - name: Install Korean font from signed Ubuntu sources only
+        run: |
+          set -euo pipefail
+          if ! fc-list :lang=ko | grep -q 'Noto Sans CJK'; then
+            test -f /etc/apt/sources.list.d/ubuntu.sources
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y fonts-noto-cjk
+          fi
+          fc-match ':lang=ko'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -27,7 +35,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk && fc-match ':lang=ko'
+      - name: Install Korean font from signed Ubuntu sources only
+        run: |
+          set -euo pipefail
+          if ! fc-list :lang=ko | grep -q 'Noto Sans CJK'; then
+            test -f /etc/apt/sources.list.d/ubuntu.sources
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y fonts-noto-cjk
+          fi
+          fc-match ':lang=ko'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -43,7 +59,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk && fc-match ':lang=ko'
+      - name: Install Korean font from signed Ubuntu sources only
+        run: |
+          set -euo pipefail
+          if ! fc-list :lang=ko | grep -q 'Noto Sans CJK'; then
+            test -f /etc/apt/sources.list.d/ubuntu.sources
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y fonts-noto-cjk
+          fi
+          fc-match ':lang=ko'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -57,7 +81,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk && fc-match ':lang=ko'
+      - name: Install Korean font from signed Ubuntu sources only
+        run: |
+          set -euo pipefail
+          if ! fc-list :lang=ko | grep -q 'Noto Sans CJK'; then
+            test -f /etc/apt/sources.list.d/ubuntu.sources
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y fonts-noto-cjk
+          fi
+          fc-match ':lang=ko'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -74,7 +106,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk && fc-match ':lang=ko'
+      - name: Install Korean font from signed Ubuntu sources only
+        run: |
+          set -euo pipefail
+          if ! fc-list :lang=ko | grep -q 'Noto Sans CJK'; then
+            test -f /etc/apt/sources.list.d/ubuntu.sources
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y fonts-noto-cjk
+          fi
+          fc-match ':lang=ko'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -96,7 +136,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk && fc-match ':lang=ko'
+      - name: Install Korean font from signed Ubuntu sources only
+        run: |
+          set -euo pipefail
+          if ! fc-list :lang=ko | grep -q 'Noto Sans CJK'; then
+            test -f /etc/apt/sources.list.d/ubuntu.sources
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y fonts-noto-cjk
+          fi
+          fc-match ':lang=ko'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -119,7 +167,15 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk && fc-match ':lang=ko'
+      - name: Install Korean font from signed Ubuntu sources only
+        run: |
+          set -euo pipefail
+          if ! fc-list :lang=ko | grep -q 'Noto Sans CJK'; then
+            test -f /etc/apt/sources.list.d/ubuntu.sources
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y fonts-noto-cjk
+          fi
+          fc-match ':lang=ko'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
