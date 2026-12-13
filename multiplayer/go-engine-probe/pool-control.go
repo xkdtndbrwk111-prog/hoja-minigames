@@ -252,7 +252,7 @@ func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage
 			return "rejected", object(map[string]any{})
 		}
 		if c.h.gameID!="puzzle-bubble"{duration:=map[string]int{"infinite-stairs":40000,"fish-bread":120000,"dance":63000}[c.h.gameID];if duration==0{return "rejected",object(map[string]any{})};return "ok",object(map[string]any{"schema":1,"games":[]string{c.h.gameID},"modes":map[string]bool{"individual":true},"maxClasses":1,"maxSeats":c.h.capacity,"maxRounds":1,"formats":[]string{"single"},"cancelWaiting":false,"end":false,"rematch":false,"resultAck":true,"durationMs":duration})}
-		return "ok", object(map[string]any{"schema": 1, "games": []string{"puzzle-bubble"}, "modes": map[string]bool{"individual": true, "class": true, "team": false}, "maxClasses": 2, "maxSeats": c.h.capacity, "maxRounds": 1, "formats": []string{"single"}, "cancelWaiting": false, "end": false, "rematch": false, "resultAck": true})
+		return "ok", object(map[string]any{"schema": 1, "games": []string{"puzzle-bubble"}, "linkedRoster": true, "modes": map[string]bool{"individual": true, "class": true, "team": false}, "maxClasses": 2, "maxSeats": c.h.capacity, "maxRounds": 1, "formats": []string{"single"}, "cancelWaiting": false, "end": false, "rematch": false, "resultAck": true})
 	}
 	if status, payload, found := c.receipts.check(q); found {
 		return status, payload
