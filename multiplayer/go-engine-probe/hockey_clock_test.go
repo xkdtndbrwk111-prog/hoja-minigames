@@ -45,7 +45,10 @@ func TestTenIndependentHockeyHostsWebSocket(t *testing.T){
    if e=c.WriteJSON(map[string]any{"type":"choice","requestId":1,"round":1,"character":"HOJA"});e!=nil{return e}
    v,e=read(c,func(v wire)bool{return v.Type=="ack"&&v.RequestID==1});if e!=nil||!v.Accepted{return fmt.Errorf("choice %v",e)}
   }
-  // Tokens from another duel must not work; each match owns its own session.
+  // Reject a valid seat token paired with a different duel's session ID.
+  foreign,e:=rooms[(i+1)%matches].h.call("invitations","",json.RawMessage(`{}`));if e!=nil{return e};var other struct{SessionID string};if e=json.Unmarshal(foreign.Body,&other);e!=nil{return e};if other.SessionID==creds[0].SessionID{return fmt.Errorf("duplicate session")}
+  bad,_,e:=websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(r.server.URL,"http")+"/match",map[string][]string{"Origin":{r.server.URL}});if e!=nil{return e}
+  if e=bad.WriteJSON(map[string]any{"type":"hello","version":1,"sessionId":other.SessionID,"playerToken":creds[0].PlayerToken});e!=nil{bad.Close();return e};v,e:=read(bad,func(v wire)bool{return v.Type=="fatal"||v.Type=="welcome"});bad.Close();if e!=nil||v.Type!="fatal"{return fmt.Errorf("foreign session not rejected: %v",e)}
   if e:=call("prepare",map[string]any{"delayMs":150},nil);e!=nil{return e}
   for j,c:=range peers{
    v,e:=read(c,func(v wire)bool{return v.View.Phase=="playing"});if e!=nil{return e}

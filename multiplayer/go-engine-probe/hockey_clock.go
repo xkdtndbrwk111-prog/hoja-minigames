@@ -38,7 +38,8 @@ func(h *matchHost) loopHockey(slot int){
   select{case <-h.stop:return;default:}
   now:=time.Now()
   due:=next
-  next,missed:=nextDuelDeadline(due,now,hockeyTickPeriod)
+  var missed uint64
+  next,missed=nextDuelDeadline(due,now,hockeyTickPeriod)
   h.hockeyClock.observe(now.Sub(due),missed)
   if _,err:=h.call("tick","",nil);err!=nil{return}
   now=time.Now()

@@ -100,7 +100,7 @@ func(h *matchHost) handler()http.Handler{
 }
 func(h *matchHost) nativeAdmin(w http.ResponseWriter,op string,raw []byte){
  h.mu.Lock();defer h.mu.Unlock()
- if op=="metrics"{var u syscall.Rusage;syscall.Getrusage(syscall.RUSAGE_SELF,&u);cpu:=float64(u.Utime.Sec+u.Stime.Sec)*1000+float64(u.Utime.Usec+u.Stime.Usec)/1000;jsonReply(w,200,map[string]any{"cpuMs":cpu,"elapsedMs":millis(time.Since(h.start)),"rssMiB":rssMiB(),"frames":h.sentFrames.Load(),"bytes":h.sentBytes.Load(),"slow":h.slow.Load(),"maxLagMs":h.maxLag,"fault":h.fault,"hockeyClock":h.hockeyClock.snapshot()});return}
+ if op=="metrics"{var u syscall.Rusage;syscall.Getrusage(syscall.RUSAGE_SELF,&u);cpu:=float64(u.Utime.Sec+u.Stime.Sec)*1000+float64(u.Utime.Usec+u.Stime.Usec)/1000;metrics:=map[string]any{"cpuMs":cpu,"elapsedMs":millis(time.Since(h.start)),"rssMiB":rssMiB(),"frames":h.sentFrames.Load(),"bytes":h.sentBytes.Load(),"slow":h.slow.Load(),"maxLagMs":h.maxLag,"fault":h.fault};if h.profile.isolatedDuels{metrics["hockeyClock"]=h.hockeyClock.snapshot()};jsonReply(w,200,metrics);return}
  if h.store==nil{jsonReply(w,503,map[string]string{"error":"result store not configured"});return}
  if op=="results"{rows,e:=h.store.list();if e!=nil{jsonReply(w,503,map[string]string{"error":"result store unavailable"});return};jsonReply(w,200,map[string]any{"results":rows});return}
  var a struct{ResultID string `json:"resultId"`;Digest string `json:"digest"`};if json.Unmarshal(raw,&a)!=nil{jsonReply(w,400,map[string]string{"error":"invalid acknowledgement"});return}
