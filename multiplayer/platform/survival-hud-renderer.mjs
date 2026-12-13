@@ -18,9 +18,9 @@ export function mountSurvivalHud(bar,{side='all'}={}){
  function render(){
   if(destroyed||!roster)return;
   const width=bar.clientWidth,height=bar.clientHeight,compact=bar.dataset.size==='compact'||width<120;
-  const plan=survivalPlan(roster,{width,height,compact});if(!plan)return;
+  const expanded=!!bar.closest('.bubble-match');const plan=survivalPlan(roster,{width,height,compact,expanded});if(!plan)return;
   const sig=JSON.stringify([plan,notice]);if(last===sig)return;last=sig;bar.dataset.insufficient=String(plan.insufficient);
-  bar.dataset.diameter=String(plan.diameter);bar.style.setProperty('--survival-diameter',plan.diameter+'px');bar.style.setProperty('--survival-font',Math.max(10,Math.floor(plan.diameter*.57))+'px');bar.style.setProperty('--survival-class-row',plan.classHeight+'px');bar.style.setProperty('--survival-row',plan.rowHeight+'px');bar.style.setProperty('--survival-cols',String(plan.columns));
+  bar.dataset.diameter=String(plan.diameter);bar.style.setProperty('--survival-diameter',plan.diameter+'px');bar.style.setProperty('--survival-font',Math.max(10,Math.floor(plan.diameter*.57))+'px');bar.style.setProperty('--survival-class-row',plan.classHeight+'px');bar.style.setProperty('--survival-row',plan.rowHeight+'px');bar.style.setProperty('--survival-cols',String(plan.columns));if(expanded){bar.style.setProperty('--survival-head-row',plan.headHeight+'px');bar.style.setProperty('--survival-head-font',plan.titleFont+'px');bar.style.setProperty('--survival-detail-font',plan.detailFont+'px');}
   markers.clear();
   const head=make('div','survival-summary');head.append(make('strong','','생존 '+plan.counts.alive+'/'+plan.counts.total),make('span','','지원 '+plan.counts.support+' · 탈락 '+plan.counts.out));head.title=head.textContent;
   const parts=[head];
