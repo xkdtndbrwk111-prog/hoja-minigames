@@ -25,6 +25,10 @@ let id;try{await until(async()=> (await wd('/status')).ready);id=(await wd('/ses
  await exec('const v=individual.view("s0");iscene.update({...v,asOf:v.asOf+1,eventSeq:v.eventSeq+1,pending:[{id:999,rocks:2,state:"waiting"}],events:[{type:"attack",round:v.round,seq:v.eventSeq+1,source:"s1",target:"s0",attackIds:[999],rows:1,rocks:2}]});');
  assert.equal(await exec('const q=document.querySelector("[data-attack-id=\\\"999\\\"]");return !!q&&q.dataset.inflight==="true"&&getComputedStyle(q).visibility==="hidden"'),true);
  await until(()=>exec('const q=document.querySelector("[data-attack-id=\\\"999\\\"]");return !!q&&q.dataset.inflight==="false"&&getComputedStyle(q).visibility==="visible"'));
+ // A real cancellation event removes exactly its row, once, with the original sprite dimensions.
+ await exec('const v=iscene.snapshot;iscene.update({...v,asOf:v.asOf+1,eventSeq:v.eventSeq+1,pending:[],events:[{type:"self-cancel",round:v.round,seq:v.eventSeq+1,target:"s0",attackId:999}]});');
+ assert.equal(await exec('const q=document.querySelector(".bubble-row-cancel");return !!q&&q.dataset.attackId==="999"&&q.dataset.cancelKind==="self-cancel"&&q.querySelector("canvas").offsetWidth>0'),true);
+ await until(()=>exec('return !document.querySelector(".bubble-row-cancel")'));
  await exec('iscene.destroy()');
  // Different game without character selection uses same host and no picker.
  assert.equal(await exec('window.other=mountScene(document.querySelector("main"),{adapter:{layout:{axis:"horizontal",gameWidth:960,gameHeight:360,slots:{bottom:{min:34,ideal:50,required:true}}},huds:[{kind:"position-x",slot:"bottom",project:v=>v.position}],mount:({shell,command})=>{const b=document.createElement("button");b.textContent="다른 게임";b.onclick=()=>command({action:"jump"});shell.game.append(b);return {update(v){b.dataset.phase=v.phase;},destroy(){b.remove();}};}},sendInput:cmd=>{window.otherInput=cmd;return true;}});other.update({round:1,phase:"waiting"});return !document.querySelector(".hoja-character-picker")&&!document.querySelector(".hoja-game-viewport")'),true);
