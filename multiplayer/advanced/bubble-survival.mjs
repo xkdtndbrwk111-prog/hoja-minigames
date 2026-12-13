@@ -1,30 +1,53 @@
 // Trusted Puzzle Bubble survival coordinator. No transport or client-authentication layer here.
 import {BubbleField,BUBBLE_HZ} from './bubble-field.mjs';
-import {B_STAGES,B_SKILLS} from '../../src/shared/bubble-rules.mjs';
+import {B_STAGES,B_SKILLS,B_MAXANG,B_BOMB,bTrace,bNeighbors,bGet,bCluster,bRng} from '../../src/shared/bubble-rules.mjs';
 import {SurvivalSession} from '../platform/survival.mjs';
 import {CharacterSelection} from '../platform/character-selection.mjs';
+// Freeze team membership before starting the field. Bots have no human seat or credential.
+export function planBubbleTeams(roster,seed=1){
+ if(!Array.isArray(roster)||roster.length<2||roster.length>150||new Set(roster.map(p=>p.classId)).size!==1||new Set(roster.map(p=>p.id)).size!==roster.length||roster.some(p=>p.bot||p.id==='bot-team-red'))throw Error('invalid team humans');
+ const rng=bRng(seed>>>0),humans=[...roster].sort((a,b)=>a.id.localeCompare(b.id));
+ for(let i=humans.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[humans[i],humans[j]]=[humans[j],humans[i]];}
+ const rows=humans.map((p,i)=>({...p,teamId:i%2?'red':'blue',bot:false}));
+ if(rows.length%2)rows.push({id:'bot-team-red',classId:rows[0].classId,classLabel:rows[0].classLabel,color:rows[0].color,number:null,teamId:'red',bot:true});
+ return rows;
+}
+// A bounded, deliberately simple candidate bot: uses the original aiming guide and real fire commands.
+// It does not award itself points, emit attacks, change the board, or bypass the field.
+export function botAim(f){
+ let best=null;
+ for(let i=-6;i<=6;i++){
+  const angle=i*B_MAXANG/7,cell=bTrace(f,angle).cell;if(!cell)continue;
+  const [r,c]=cell,seen=new Set();let matches=0;
+  for(const [a,b] of bNeighbors(f,r,c))if(bGet(f,a,b)===f.cur&&!seen.has(a+','+b)){for(const [x,y] of bCluster(f,a,b)){const key=x+','+y;if(!seen.has(key)){seen.add(key);matches++;}}}
+  const value=(f.cur===B_BOMB?bNeighbors(f,r,c).filter(([a,b])=>bGet(f,a,b)).length:matches>=2?8+matches:matches)-r*.04-Math.abs(angle)*.02;
+  if(!best||value>best.value)best={angle,value};
+ }
+ return best?.angle??0;
+}
 export class BubbleSurvival{
- #session;#selection;#fields=new Map();#status=new Map();#seq=new Map();#ids;#stage;#seed;#now=0;#start=0;#tick=0;#classShield;#duration;
+ #session;#selection;#fields=new Map();#status=new Map();#seq=new Map();#ids;#stage;#seed;#now=0;#start=0;#tick=0;#classShield;#duration;#bots=new Set();#botSeq=new Map();
  constructor({roster,stage='std',seed=1,random=Math.random,classShield=true,...settings}={}){
   if(!B_STAGES.some(s=>s.id===stage)||!Number.isSafeInteger(seed)||typeof classShield!=='boolean')throw Error('invalid bubble survival settings');
-  this.#session=new SurvivalSession({roster,...settings});this.#ids=roster.map(p=>p.id).sort();
+  const participants=settings.mode==='team'?planBubbleTeams(roster,seed):roster;
+  this.#session=new SurvivalSession({roster:participants,...settings});this.#ids=participants.map(p=>p.id).sort();this.#bots=new Set(participants.filter(p=>settings.mode==='team'&&p.bot).map(p=>p.id));
   this.#stage=stage;this.#seed=seed;this.#classShield=classShield;this.#duration=this.#session.durationMs;
   this.#selection=new CharacterSelection({ids:this.#ids,eligible:Object.keys(B_SKILLS),random});
  }
  get round(){return this.#session.round;}get phase(){return this.#session.phase;}get now(){return this.#now;}get waiting(){return this.#selection.waiting;}
- choose(id,character){return this.#selection.choose(id,character);}
+ choose(id,character){return !this.#bots.has(id)&&this.#selection.choose(id,character);}
  prepareNextRound(){if(this.phase!=='finished')throw Error('round still active');this.#selection.reopen();}
  startRound(now=this.#now){
   if(!Number.isFinite(now)||now<this.#now||!['lobby','finished'].includes(this.phase)||!this.waiting||this.round>=100)throw Error('cannot start bubble round');
-  const selected=this.#selection.lock();const seed=(this.#seed+Math.imul(this.round,0x9e3779b9))>>>0;
+  for(const id of this.#bots)this.#selection.choose(id,'HOJA');const selected=this.#selection.lock();const seed=(this.#seed+Math.imul(this.round,0x9e3779b9))>>>0;
   this.#fields=new Map(this.#ids.map(id=>[id,new BubbleField({stage:this.#stage,seed,character:selected.get(id)})]));
-  this.#status=new Map(this.#ids.map(id=>[id,'alive']));this.#seq=new Map(this.#ids.map(id=>[id,0]));this.#start=this.#now=now;this.#tick=0;
+  this.#status=new Map(this.#ids.map(id=>[id,'alive']));this.#seq=new Map(this.#ids.map(id=>[id,0]));this.#start=this.#now=now;this.#tick=0;this.#botSeq=new Map([...this.#bots].map(id=>[id,0]));
   return this.#session.startRound(now);
  }
  #shieldAllowed(){return this.#session.mode==='individual'||this.#classShield;}
  #shield(id){if(!this.#shieldAllowed()||this.#status.get(id)!=='alive')return;const key={round:this.round,id},n=this.#session.pendingCount(key);if(n){const blocked=this.#fields.get(id).blockRows(n);if(blocked)this.#session.cancelRows({...key,rows:blocked,kind:'shield'},this.#now);}}
  command(id,input){
-  if(this.phase!=='playing'||!input||input.round!==this.round||!['alive','support'].includes(this.#status.get(id)))return false;
+  if(this.#bots.has(id)||this.phase!=='playing'||!input||input.round!==this.round||!['alive','support'].includes(this.#status.get(id)))return false;
   const f=this.#fields.get(id);const ok=f.command(input,{allowShield:this.#shieldAllowed()&&this.#status.get(id)==='alive'});if(ok&&input.action==='skill')this.#shield(id);return ok;
  }
  #serial(id){const n=this.#seq.get(id);this.#seq.set(id,n+1);return n;}
@@ -33,6 +56,8 @@ export class BubbleSurvival{
   if(this.phase!=='playing')return false;
   this.#tick++;this.#now=Math.min(this.#start+this.#tick*1000/BUBBLE_HZ,this.#start+this.#duration);
   this.#session.advance(this.#now);if(this.phase!=='playing')return false;
+  // At most one bot decision every 1.2 seconds. Uses the same field and authoritative simulation.
+  if(this.#tick%144===1)for(const id of this.#bots){const f=this.#fields.get(id);if(['alive','support'].includes(this.#status.get(id))&&!f.inFlight&&!f.lost){const seq=this.#botSeq.get(id);if(f.command({seq,action:'fire',angle:botAim(f.view())}))this.#botSeq.set(id,seq+1);}}
   const outcomes=new Map(),losses=new Set();
   for(const id of this.#ids){const status=this.#status.get(id);if(status==='out')continue;const f=this.#fields.get(id),r=f.step();if(r?.settled)outcomes.set(id,r);if(status==='alive'&&f.lost)losses.add(id);}
   // All fields step first. Trusted completed outcomes are committed before batch elimination.
@@ -52,7 +77,7 @@ export class BubbleSurvival{
   return this.phase==='playing';
  }
  view(id,{after=0,fieldAfter=0,batch=null}={}){
-  const selection=this.#selection.view(id);
+  if(this.#bots.has(id))throw Error('bot has no student view');const selection=this.#selection.view(id);
   if(this.phase==='lobby'||this.waiting)return {phase:'waiting',round:this.round+1,selection};
   return {...this.#session.view(id,this.#now,after,batch),selection,field:this.#fields.get(id).view(fieldAfter)};
  }
