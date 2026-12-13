@@ -1,7 +1,7 @@
 name: Multi-game candidate
 on:
   push:
-    branches: ['candidate/multi-games-20261212', 'candidate/p6-game-binding-20261212', 'candidate/p6c-presentation-20261212', 'candidate/p6-display-20261212', 'candidate/p6-roster-20261213', 'candidate/bubble-team-76-20261213', 'candidate/p6-control-plane-20261213']
+    branches: ['candidate/multi-games-20261212', 'candidate/p6-game-binding-20261212', 'candidate/p6c-presentation-20261212', 'candidate/p6-display-20261212', 'candidate/p6-roster-20261213', 'candidate/bubble-team-76-20261213', 'candidate/p6-control-plane-20261213', 'candidate/p6-field-bubble-integrated-20261213']
 permissions:
   contents: read
 jobs:
@@ -162,5 +162,19 @@ jobs:
         with:
           name: embedded-engine-probe
           path: multiplayer/go-engine-probe/package/
-
-
+  bubble-offline-review:
+    runs-on: ubuntu-24.04
+    if: github.ref_name == 'candidate/bubble-team-76-20261213' || github.ref_name == 'candidate/p6-field-bubble-integrated-20261213'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node multiplayer/suite/build-bubble-review.mjs /tmp/hoja-bubble-playable.html
+      - run: node multiplayer/suite/bubble-offline-review-browser.mjs /tmp/hoja-bubble-playable.html /tmp/hoja-bubble-playable.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bubble-playable-offline-review
+          path: |
+            /tmp/hoja-bubble-playable.html
+            /tmp/hoja-bubble-playable.png
