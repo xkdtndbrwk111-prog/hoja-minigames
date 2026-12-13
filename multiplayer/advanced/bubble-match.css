@@ -63,3 +63,8 @@
 .bubble-match .survival-marker.own{outline:2px solid #f5c75e;outline-offset:-2px}
 
 .bubble-match .bubble-pending{box-sizing:border-box}
+
+/* Reserve the destination while its beam is flying; reveal only on arrival. */
+.bubble-match .bubble-incoming-row[data-inflight=true]{visibility:hidden;animation:none}
+.bubble-match .bubble-incoming-row[data-inflight=false]{visibility:visible}
+.bubble-match .bubble-row-cancel{filter:drop-shadow(0 0 5px #9dffce)}

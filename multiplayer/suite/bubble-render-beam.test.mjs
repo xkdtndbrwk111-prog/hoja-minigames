@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {plan,attach} from '../platform/render-surface.mjs';
-import {beamProgress,canvasPoint,BEAM_ARRIVAL} from '../advanced/bubble-beams.mjs';
+import {beamProgress,canvasPoint,BEAM_ARRIVAL,attackSlot,beamPoint} from '../advanced/bubble-beams.mjs';
 import {shotOrigin} from '../advanced/bubble-survival.mjs';
 import {SurvivalSession} from '../platform/survival.mjs';
 import {survivalRoster,survivalPlan,survivalSide} from '../platform/survival-hud-model.mjs';
@@ -40,3 +40,5 @@ test('individual bubble rails split the same class without duplication, preserve
  const whole=survivalPlan(r,{width:270,height:600,expanded:true});for(const side of [l,q]){const p=survivalPlan(side,{width:270,height:600,expanded:true});assert.equal(p.hidden,0);assert.ok(p.diameter>=whole.diameter);}
  const changed=survivalRoster({...d,players:rows.map(p=>({...p,status:p.number%2?'out':'alive'}))});assert.deepEqual(survivalSide(changed,'left',{splitSingle:true}).classes[0].players.map(p=>p.id),l.classes[0].players.map(p=>p.id));
 });
+
+test('real incoming row is the attack destination, independent of unrelated queue entries',()=>{const row=id=>({dataset:{attackId:String(id)}}),items=[row(2),row(4),row(9)];assert.equal(attackSlot({attackIds:[4,9]},items),items[1]);assert.equal(attackSlot({attackIds:[99]},items),null);assert.equal(attackSlot({},items),null);const start=[20,40],dest=[200,80];assert.deepEqual(beamPoint(start,dest,0),start);const end=beamPoint(start,dest,1);assert.ok(Math.abs(end[0]-200)<1e-9&&Math.abs(end[1]-80)<1e-9);assert.ok(beamPoint(start,dest,.5)[1]<60);});

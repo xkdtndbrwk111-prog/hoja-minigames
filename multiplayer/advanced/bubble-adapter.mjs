@@ -29,20 +29,25 @@ export const bubbleAdapter=Object.freeze({
   function clearQueue(){arrival.clear();nodes.clear();nextArrival=Infinity;for(const t of removalTimers)clearTimeout(t);removalTimers.clear();incoming.replaceChildren();}
   function renderPending(now,blocked=new Set()){
    if(!state)return;const rows=state.pending??[],all=new Set(rows.map(r=>r.id));nextArrival=Infinity;
-   const visible=rows.filter(r=>{const at=arrival.get(r.id)??0;if(at>now){nextArrival=Math.min(nextArrival,at);return false;}return true;}).slice(0,12),ids=new Set(visible.map(r=>r.id));
-   for(const [id,node] of nodes)if(!ids.has(id)){nodes.delete(id);if(blocked.has(id)&&!reduced()){const x=node.offsetLeft,y=node.offsetTop,w=node.offsetWidth,h=node.offsetHeight;Object.assign(node.style,{position:'absolute',left:x+'px',top:y+'px',width:w+'px',height:h+'px',pointerEvents:'none'});node.classList.add('bubble-row-cancel');const timer=setTimeout(()=>{removalTimers.delete(timer);node.remove();},240);removalTimers.add(timer);}else node.remove();}
-   for(const row of visible){let node=nodes.get(row.id);if(!node){node=make('span','bubble-incoming-row bubble-row-arrive');node.dataset.attackId=String(row.id);nodes.set(row.id,node);const count=Math.min(3,row.rocks??0);for(const v of [1+((Math.imul(row.id,2654435761)>>>0)%5),...Array(count).fill(B_ROCK)]){const cv=make('canvas','bubble-pending-sprite');cv.width=cv.height=128;cv.dataset.value=String(v);sprites.drawIcon(cv,v);node.append(cv);}incoming.append(node);}node.dataset.state=row.state;}
+   const visible=rows.slice(0,12),ids=new Set(visible.map(r=>r.id));
+   for(const [id,node] of nodes)if(!ids.has(id)){nodes.delete(id);if(blocked.has(id)&&!reduced()&&node.dataset.inflight!=='true'){const x=node.offsetLeft,y=node.offsetTop,w=node.offsetWidth,h=node.offsetHeight;Object.assign(node.style,{position:'absolute',left:x+'px',top:y+'px',width:w+'px',height:h+'px',pointerEvents:'none'});node.classList.add('bubble-row-cancel');const timer=setTimeout(()=>{removalTimers.delete(timer);node.remove();},240);removalTimers.add(timer);}else node.remove();}
+   for(const row of visible){let node=nodes.get(row.id);if(!node){node=make('span','bubble-incoming-row bubble-row-arrive');node.dataset.attackId=String(row.id);nodes.set(row.id,node);const count=Math.min(3,row.rocks??0);for(const v of [1+((Math.imul(row.id,2654435761)>>>0)%5),...Array(count).fill(B_ROCK)]){const cv=make('canvas','bubble-pending-sprite');cv.width=cv.height=128;cv.dataset.value=String(v);sprites.drawIcon(cv,v);node.append(cv);}incoming.append(node);}node.dataset.state=row.state;const flying=(arrival.get(row.id)??0)>now;node.dataset.inflight=String(flying);if(flying)nextArrival=Math.min(nextArrival,arrival.get(row.id));}
    // Reserve real icon dimensions so a row with rocks cannot crush its neighbors.
    incoming.style.setProperty('--queue-icon',pendingIconSize(incoming.clientWidth,incoming.clientHeight,visible)+'px');
    for(const id of arrival.keys())if(!all.has(id))arrival.delete(id);pending.dataset.count=String(rows.length);pending.setAttribute('aria-label','대기 공격 '+rows.length+'줄, 돌 '+rows.reduce((n,r)=>n+(r.rocks||0),0)+'개');
   }
   function afterHudUpdate(v){if(v!==state)return;if(v.phase==='finished'){beams.clear();clearQueue();return;}const now=performance.now(),latest=Number.isSafeInteger(v.eventSeq)?v.eventSeq:0;
    if(queueRound!==v.round||queueEvents===null){queueRound=v.round;queueEvents=latest;beams.clear();clearQueue();renderPending(now);return;}
-   const blocked=new Set();for(const e of (v.events??[]).filter(e=>Number.isSafeInteger(e.seq)&&e.seq>queueEvents).sort((a,b)=>a.seq-b.seq)){
+   const blocked=new Set(),fresh=(v.events??[]).filter(e=>Number.isSafeInteger(e.seq)&&e.seq>queueEvents).sort((a,b)=>a.seq-b.seq),pendingIds=new Set((v.pending??[]).map(r=>r.id));
+   // Reserve invisible real queue slots before measuring beam targets. No speculative attacks.
+   if(!reduced())for(const e of fresh)if(e.type==='attack'&&e.target===v.selfId)for(const id of e.attackIds??[])if(pendingIds.has(id))arrival.set(id,now+BEAM_ARRIVAL);
+   for(const e of fresh)if(e.target===v.selfId&&['defense','shield','self-cancel'].includes(e.type))blocked.add(e.attackId);
+   renderPending(now,blocked);
+   for(const e of fresh){
     if((e.type==='attack'||e.type==='support-pulse')&&(e.source===v.selfId||e.helper===v.selfId||e.target===v.selfId)){
      const p=v.players?.find(p=>p.id===(e.source??e.helper));const color=v.mode==='team'?(p?.teamId==='blue'?'#3f8ee0':'#e8574a'):p?.color;
-     const shown=beams.add(e,v.selfId,color,now);if(shown&&e.type==='attack'&&e.target===v.selfId)for(const id of e.attackIds??[])arrival.set(id,now+BEAM_ARRIVAL);
-    }if(e.target===v.selfId&&['defense','shield','self-cancel'].includes(e.type))blocked.add(e.attackId);
+     const shown=beams.add(e,v.selfId,color,now);if(!shown&&e.type==='attack'&&e.target===v.selfId)for(const id of e.attackIds??[])arrival.delete(id);
+    }
    }queueEvents=Math.max(queueEvents,latest);renderPending(now,blocked);
   }
   function releaseInputs(){if(pid!==null){try{canvas.releasePointerCapture(pid);}catch{}pid=null;}if(state?.field)angle=state.field.angle;}
@@ -91,6 +96,6 @@ export const bubbleAdapter=Object.freeze({
    g.setTransform(1,0,0,1,0,0);beams.draw(now);
   }
   raf=requestAnimationFrame(draw);
-  return {update,afterHudUpdate,geometryChanged(){surface.resize();beams.clear();if(online&&state?.phase==='playing')renderPending(performance.now());},releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;queueEvents=null;effects.clear();beams.clear();clearQueue();}},destroy(){destroyed=true;clearQueue();surface.destroy();beams.destroy();finalPanel.destroy();pending.remove();stopMusic();releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
+  return {update,afterHudUpdate,geometryChanged(){surface.resize();beams.clear();arrival.clear();if(online&&state?.phase==='playing')renderPending(performance.now());},releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;queueEvents=null;effects.clear();beams.clear();clearQueue();}},destroy(){destroyed=true;clearQueue();surface.destroy();beams.destroy();finalPanel.destroy();pending.remove();stopMusic();releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
  }
 });
