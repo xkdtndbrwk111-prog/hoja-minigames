@@ -40,7 +40,7 @@ type hockeyClassProgress struct{
  Acked bool `json:"acked"`
 }
 func validHockeyManifest(m hockeyClassManifest)bool{
- if m.Schema!=1||!safeSessionID.MatchString(m.ClassSessionID)||len(m.Duels)<1||len(m.Duels)>10{return false}
+ if m.Schema!=1||!safeSessionID.MatchString(m.ClassSessionID)||len(m.Duels)<1||len(m.Duels)>11{return false}
  sessions,ids:=map[string]bool{m.ClassSessionID:true},map[string]bool{}
  last:=0
  for _,d:=range m.Duels{

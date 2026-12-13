@@ -38,7 +38,7 @@ type hockeyClass struct {
 }
 func newHockeyClass(n int,dir string)(*hockeyClass,error){return newHockeyClassWithRoster(n,dir,"1반",nil)}
 func newHockeyClassWithRoster(n int,dir,label string,roster []hockeyRosterSeat)(*hockeyClass,error){
- if n<2||n>20||n%2!=0||dir==""{return nil,errors.New("pilot needs 2–20 even seats and result directory")}
+ if n<2||n>22||n%2!=0||dir==""{return nil,errors.New("pilot needs 2–22 even seats and result directory")}
  c:=&hockeyClass{id:hostToken(),entry:hostToken(),admin:hostToken(),label:label,linked:roster!=nil,byNumber:map[int]*hockeyDuel{},bySession:map[string]*hockeyDuel{},sockets:make(chan struct{},n*3+10)}
  store,e:=openGameResultStore(dir,"air-hockey");if e!=nil{return nil,e}
  for i:=0;i<n;i+=2{

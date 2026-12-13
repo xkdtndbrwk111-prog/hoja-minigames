@@ -19,7 +19,7 @@ import (
 
 // P5-compatible class control backend. No network listener is opened by this
 // type. Production/private-LAN wiring stays gated until embedded browser CI.
-// One class per process; even 2–20 seats, ordered by actual student number.
+// One class per process; even 2–22 seats, ordered by actual student number.
 type hockeyClassControl struct{
  mu sync.Mutex
  boot,prior string
@@ -46,7 +46,7 @@ type hockeyReservation struct {
  SetupDigest string `json:"setupDigest"`
 }
 func newHockeyClassControl(boot string,maxSeats int,dir string)(*hockeyClassControl,error){
- if !safeSessionID.MatchString(boot)||maxSeats<2||maxSeats>20||maxSeats%2!=0{return nil,errors.New("invalid class control capacity")}
+ if !safeSessionID.MatchString(boot)||maxSeats<2||maxSeats>22||maxSeats%2!=0{return nil,errors.New("invalid class control capacity")}
  store,e:=openGameResultStore(dir,"air-hockey");if e!=nil{return nil,e}
  return &hockeyClassControl{boot:boot,prior:hostToken(),maxSeats:maxSeats,store:store},nil
 }
