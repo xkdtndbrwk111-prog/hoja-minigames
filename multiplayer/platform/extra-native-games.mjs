@@ -25,7 +25,7 @@ export function extraGame(gameId,capacity){
    const {team,...metrics}=r;
    return [{...base,reason:'cooperative-complete',rows:roster.map(p=>({id:p.id,number:p.number,classId:p.classId})),metrics}];
   }
-  return {get phase(){return inner.phase},get round(){return inner.round},startRound:t=>inner.startRound(t),prepareNextRound(){throw Error('single round only')},command:(id,input)=>inner.command(id,input),step:()=>inner.step(),view:id=>({...inner.view(id),gameId}),history,
+  return {get phase(){return inner.phase},get round(){return inner.round},startRound:t=>inner.startRound(t),prepareNextRound(){throw Error('single round only')},command:(id,input)=>inner.command(id,input),step:()=>inner.step(),view:id=>({...inner.view(id),gameId,...(inner.phase==='waiting'?{round:1}:{})}),history,
    scoreboard(){const v=inner.scoreboard();if(c.mode==='race')return {...v,gameId,mode:c.mode,players:v.players.map(p=>({...p,score:p.floor??null})),final:history()[0]??null};
     const first=inner.view(roster[0].id);return {...v,gameId,mode:c.mode,metrics:first.coop?.metrics??[],final:history()[0]??null};
    }
