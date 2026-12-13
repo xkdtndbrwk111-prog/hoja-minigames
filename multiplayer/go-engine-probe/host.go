@@ -36,7 +36,7 @@ type hostReply struct { OK bool `json:"ok"`; Error string `json:"error"`; Body j
 type outbound struct { kind int; data []byte; close bool }
 type hostPeer struct { socket *websocket.Conn; queue chan outbound; done chan struct{}; once sync.Once }
 func(p *hostPeer) stop(){p.once.Do(func(){close(p.done);p.socket.Close()})}
-type matchHost struct { gameID string; profile hostProfile; mu sync.Mutex; vm *goja.Runtime; dispatch goja.Callable; peers map[string]*hostPeer; start time.Time; admin string; boot string; pool *poolDiscovery; fault bool; stop chan struct{}; capacity int; store *resultStore; sentFrames atomic.Uint64; sentBytes atomic.Uint64; slow atomic.Uint64; maxLag float64 }
+type matchHost struct { gameID string; profile hostProfile; mu sync.Mutex; vm *goja.Runtime; dispatch goja.Callable; peers map[string]*hostPeer; start time.Time; admin string; boot string; pool *poolDiscovery; fault bool; stop chan struct{}; capacity int; store *resultStore; sentFrames atomic.Uint64; sentBytes atomic.Uint64; slow atomic.Uint64; maxLag float64; hockeyClock duelClockStats }
 func hostToken()string{b:=make([]byte,24);if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b)}
 func newMatchHost(n,duration int)(*matchHost,error){return newMatchHostForGame(n,duration,"puzzle-bubble")}
 func newMatchHostForGame(n,duration int,gameID string)(*matchHost,error){
@@ -60,7 +60,7 @@ func(h *matchHost) callLocked(op,key string,message json.RawMessage)(hostReply,e
  return reply,nil
 }
 func(h *matchHost) call(op,key string,m json.RawMessage)(hostReply,error){h.mu.Lock();defer h.mu.Unlock();r,e:=h.callLocked(op,key,m);if e!=nil&&!h.fault{h.fault=true;for k:=range h.peers{h.closePeer(k,1011,"match fault")};fmt.Fprintln(os.Stderr,"MATCH_FAULT",e)};return r,e}
-func(h *matchHost) loop(){tick:=time.NewTicker(4*time.Millisecond);push:=time.NewTicker(time.Second/time.Duration(h.profile.snapshotHz));defer tick.Stop();defer push.Stop();for{select{case <-h.stop:return;case <-tick.C:h.call("tick","",nil);case <-push.C:h.call("broadcast","",nil)}}}
+func(h *matchHost) loop(){if h.profile.isolatedDuels{h.loopHockey(0);return};tick:=time.NewTicker(4*time.Millisecond);push:=time.NewTicker(time.Second/time.Duration(h.profile.snapshotHz));defer tick.Stop();defer push.Stop();for{select{case <-h.stop:return;case <-tick.C:h.call("tick","",nil);case <-push.C:h.call("broadcast","",nil)}}}
 func(h *matchHost) shutdown(){close(h.stop);h.mu.Lock();defer h.mu.Unlock();for _,p:=range h.peers{p.stop()}}
 func sameOrigin(r *http.Request)bool{return r.Header.Get("Origin")=="http://"+r.Host}
 func(h *matchHost) ws(w http.ResponseWriter,r *http.Request){
@@ -100,7 +100,7 @@ func(h *matchHost) handler()http.Handler{
 }
 func(h *matchHost) nativeAdmin(w http.ResponseWriter,op string,raw []byte){
  h.mu.Lock();defer h.mu.Unlock()
- if op=="metrics"{var u syscall.Rusage;syscall.Getrusage(syscall.RUSAGE_SELF,&u);cpu:=float64(u.Utime.Sec+u.Stime.Sec)*1000+float64(u.Utime.Usec+u.Stime.Usec)/1000;jsonReply(w,200,map[string]any{"cpuMs":cpu,"elapsedMs":millis(time.Since(h.start)),"rssMiB":rssMiB(),"frames":h.sentFrames.Load(),"bytes":h.sentBytes.Load(),"slow":h.slow.Load(),"maxLagMs":h.maxLag,"fault":h.fault});return}
+ if op=="metrics"{var u syscall.Rusage;syscall.Getrusage(syscall.RUSAGE_SELF,&u);cpu:=float64(u.Utime.Sec+u.Stime.Sec)*1000+float64(u.Utime.Usec+u.Stime.Usec)/1000;jsonReply(w,200,map[string]any{"cpuMs":cpu,"elapsedMs":millis(time.Since(h.start)),"rssMiB":rssMiB(),"frames":h.sentFrames.Load(),"bytes":h.sentBytes.Load(),"slow":h.slow.Load(),"maxLagMs":h.maxLag,"fault":h.fault,"hockeyClock":h.hockeyClock.snapshot()});return}
  if h.store==nil{jsonReply(w,503,map[string]string{"error":"result store not configured"});return}
  if op=="results"{rows,e:=h.store.list();if e!=nil{jsonReply(w,503,map[string]string{"error":"result store unavailable"});return};jsonReply(w,200,map[string]any{"results":rows});return}
  var a struct{ResultID string `json:"resultId"`;Digest string `json:"digest"`};if json.Unmarshal(raw,&a)!=nil{jsonReply(w,400,map[string]string{"error":"invalid acknowledgement"});return}
