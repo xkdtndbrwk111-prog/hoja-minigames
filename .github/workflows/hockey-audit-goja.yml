@@ -1,0 +1,48 @@
+name: hockey-audit-goja
+# Isolated Claude audit branch only: canonical air hockey sim tests, jitter/load experiments,
+# and a goja (Go JS runtime) bench with one Runtime per match. No deploy, no APK, no network service.
+on:
+  push:
+    branches: [claude/airhockey-server-audit-20261213]
+    paths: ['multiplayer/hockey-audit/**', 'src/js/hockey.js', 'src/js/core.js', '.github/workflows/hockey-audit-goja.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+      - run: node --test multiplayer/hockey-audit/hockey-game.test.mjs tests/hockey-*.test.js
+      - run: node multiplayer/hockey-audit/goja-node-ref.mjs | tee node-digest.txt
+      - run: node multiplayer/hockey-audit/goja-script.mjs > multiplayer/hockey-audit/goja-bench/hockey-bench.js
+      - name: goja bench (one Runtime per match)
+        working-directory: multiplayer/hockey-audit/goja-bench
+        run: go mod tidy && go vet . && go run . hockey-bench.js 30 | tee ../../../goja-bench.txt
+      - name: Node vs goja digest parity
+        run: |
+          grep '^digest' goja-bench.txt > goja-digest.txt
+          if diff node-digest.txt goja-digest.txt; then echo "PARITY: identical"; else echo "PARITY: differs (server-authoritative: server engine is canonical)"; fi
+      - name: Android ARM64 bench binary (not run in CI)
+        working-directory: multiplayer/hockey-audit/goja-bench
+        run: GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o hockey-goja-bench-android-arm64 . && sha256sum hockey-goja-bench-android-arm64 hockey-bench.js > SHA256SUMS
+      - run: node --expose-gc multiplayer/hockey-audit/load.mjs | tee node-load.txt
+      - run: node multiplayer/hockey-audit/jitter.mjs | tee jitter.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hockey-audit-results
+          path: |
+            goja-bench.txt
+            node-digest.txt
+            node-load.txt
+            jitter.txt
+            multiplayer/hockey-audit/goja-bench/hockey-goja-bench-android-arm64
+            multiplayer/hockey-audit/goja-bench/hockey-bench.js
+            multiplayer/hockey-audit/goja-bench/SHA256SUMS
