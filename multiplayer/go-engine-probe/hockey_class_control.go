@@ -24,6 +24,7 @@ type hockeyClassControl struct{
  store *resultStore
  active *hockeyClass
  reservation *hockeyReservation
+ stopped bool
 }
 type hockeyReservation struct {
  ReservationID string `json:"reservationId"`
@@ -35,7 +36,7 @@ func newHockeyClassControl(boot string,maxSeats int,dir string)(*hockeyClassCont
  store,e:=openGameResultStore(dir,"air-hockey");if e!=nil{return nil,e}
  return &hockeyClassControl{boot:boot,prior:hostToken(),maxSeats:maxSeats,store:store},nil
 }
-func(x *hockeyClassControl) close(){x.mu.Lock();defer x.mu.Unlock();if x.active!=nil{x.active.shutdown()}}
+func(x *hockeyClassControl) close(){x.mu.Lock();defer x.mu.Unlock();if x.stopped{return};x.stopped=true;if x.active!=nil{x.active.shutdown()}}
 func validHockeyClassLabel(s string)bool{
  if strings.TrimSpace(s)!=s||s==""||!utf8.ValidString(s)||utf8.RuneCountInString(s)>40{return false}
  for _,r:=range s{if unicode.IsControl(r){return false}};return true
@@ -59,6 +60,7 @@ func(x *hockeyClassControl) execute(q poolcontrol.Request,receipts *controlRecei
  x.mu.Lock();defer x.mu.Unlock()
  fail:=func(status string)(string,json.RawMessage){return status,object(map[string]any{})}
  if q.HostBoot!=x.boot||receipts==nil{return fail("rejected")}
+ if x.stopped&&q.Action!="results"&&q.Action!="resultAck"{return fail("unavailable")}
  if q.Action=="capabilities"{
   if string(q.Payload)!="{}"{return fail("rejected")}
   return "ok",object(map[string]any{"schema":1,"games":[]string{"air-hockey"},"modes":map[string]bool{"individual":true},"maxClasses":1,"maxSeats":x.maxSeats,"maxRounds":1,"formats":[]string{"single"},"cancelWaiting":false,"end":false,"rematch":false,"resultAck":true,"durationMs":90000})
@@ -136,7 +138,7 @@ func(x *hockeyClassControl) studentHandler()http.Handler{
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if r.Header.Get("Authorization")!=""||r.Header.Get("Forwarded")!=""||r.Header.Get("X-Forwarded-Host")!=""||r.Header.Get("X-Forwarded-Proto")!=""||r.Header.Get("Sec-Fetch-Site")=="cross-site"||r.Header.Get("Origin")!=""&&!sameOrigin(r){http.Error(w,"forbidden",403);return}
   if !studentRoute(r.Method,r.URL.Path){http.NotFound(w,r);return}
-  x.mu.Lock();c:=x.active;x.mu.Unlock()
+  x.mu.Lock();c:=x.active;if x.stopped{c=nil};x.mu.Unlock()
   if c==nil{http.Error(w,"class not reserved",503);return};c.handler().ServeHTTP(w,r)
  })
 }
