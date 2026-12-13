@@ -74,7 +74,7 @@ func(h *matchHost) ws(w http.ResponseWriter,r *http.Request){
 }
 // The class router may already have read the authenticated hello to select a duel.
 func(h *matchHost) servePeer(conn *websocket.Conn,first []byte){
- key:=hostToken();p:=&hostPeer{socket:conn,queue:make(chan outbound,8),done:make(chan struct{})};h.mu.Lock();if len(h.peers)>=h.capacity+20||h.fault{h.mu.Unlock();p.stop();return};h.peers[key]=p;h.mu.Unlock()
+ key:=hostToken();p:=&hostPeer{socket:conn,queue:make(chan outbound,8),done:make(chan struct{})};h.mu.Lock();select{case <-h.stop:h.mu.Unlock();p.stop();return;default:};if len(h.peers)>=h.capacity+20||h.fault{h.mu.Unlock();p.stop();return};h.peers[key]=p;h.mu.Unlock()
  defer func(){p.stop();h.mu.Lock();delete(h.peers,key);h.mu.Unlock();h.call("disconnect",key,nil)}()
  go func(){ping:=time.NewTicker(10*time.Second);defer ping.Stop();defer p.stop();for{select{case <-p.done:return;case o:=<-p.queue:conn.SetWriteDeadline(time.Now().Add(2*time.Second));if conn.WriteMessage(o.kind,o.data)!=nil||o.close{return};if o.kind==websocket.TextMessage{h.sentFrames.Add(1);h.sentBytes.Add(uint64(len(o.data)))};case <-ping.C:conn.SetWriteDeadline(time.Now().Add(2*time.Second));if conn.WriteMessage(websocket.PingMessage,nil)!=nil{return}}}}()
  conn.SetReadLimit(4096);conn.SetReadDeadline(time.Now().Add(5*time.Second));conn.SetPongHandler(func(string)error{return conn.SetReadDeadline(time.Now().Add(25*time.Second))})

@@ -45,6 +45,13 @@ globalThis.hojaCreateRoom=raw=>{
     try{room=makeRoom(classes,{...config.options,mode:m.mode,durationMs:m.durationMs});}catch(e){return error(String(e.message));}
     settings={classes:classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length,...(c.roster?{roster:c.roster}: {})})),mode:m.mode,durationMs:m.durationMs,expected:m.expected};reportedRound=0;if(bound){reservation={reservationId:m.reservationId,priorSessionId:m.sessionId,setupDigest:c.setupDigest};return result({...reservation,sessionId:room.sessionId,hostBoot:config.hostBoot});}return result({sessionId:room.sessionId});
    }
+   case 'rearm':{
+    // Native control invokes only after checking the original durable result ACK.
+    if(extra||!reservation||m.reservationId!==reservation.reservationId||m.sessionId!==room.sessionId||room.phase!=='finished'||reportedRound!==room.round)return error('rearm locked');
+    const oldKeys=[...peers.keys()];let next;try{next=makeRoom(config.classes,config.options);}catch(e){return error(String(e.message));}
+    peers.clear();bySeat.clear();room=next;settings={classes:config.classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length})),mode:config.options.mode,durationMs:config.options.durationMs,expected:null};reportedRound=0;reservation=null;
+    return result({sessionId:room.sessionId},[],oldKeys);
+   }
    case 'poolDisplay':{
     if(extra){
      if(!reservation)return error('extra game pool display not qualified');

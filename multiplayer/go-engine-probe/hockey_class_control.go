@@ -29,6 +29,7 @@ type hockeyClassControl struct{
  reservation *hockeyReservation
  stopped bool
  studentWeb bool
+ reusable bool
 }
 type hockeyRosterSeat struct{Number int `json:"number"`;Name string `json:"name"`}
 func decodeHockeyRoster(raw json.RawMessage,n int)([]hockeyRosterSeat,error){
@@ -99,7 +100,16 @@ func(x *hockeyClassControl) execute(q poolcontrol.Request,receipts *controlRecei
   return receipts.transact(q,func()(string,json.RawMessage){if l.ack(v.ResultID,v.Digest)!=nil{return fail("quarantined")};return "ok",object(map[string]bool{"accepted":true})})
  }
  if q.Action=="status"{
-  if string(q.Payload)!="{}"||x.reservation!=nil&&x.reservation.ReservationID!=q.ReservationID{return fail("rejected")}
+  if string(q.Payload)!="{}"{return fail("rejected")}
+  if x.reservation!=nil&&x.reservation.ReservationID!=q.ReservationID{
+   if !x.reusable||!safeSessionID.MatchString(q.ReservationID)||receipts.knownReservation(q.ReservationID)||x.active==nil{return fail("rejected")}
+   old:=x.active
+   ledger,e:=openHockeyClassLedger(x.store,old.id);if e!=nil{return fail("rejected")}
+   progress,e:=ledger.collect();if e!=nil||!progress.Acked||progress.Record==nil{return fail("rejected")}
+   old.shutdown()
+   x.active=nil;x.reservation=nil;x.prior=hostToken()
+  }
+  if x.reusable&&x.reservation==nil&&q.ReservationID!=""&&receipts.knownReservation(q.ReservationID){return fail("rejected")}
   b,e:=x.statusLocked();if e!=nil{return fail("unavailable")};return "ok",b
  }
  if q.Action=="setup"{
@@ -116,7 +126,7 @@ func(x *hockeyClassControl) execute(q poolcontrol.Request,receipts *controlRecei
   cls:=v.Classes[0]
   if !validHockeyClassLabel(cls.Label)||cls.Capacity<2||cls.Capacity>x.maxSeats||cls.Capacity%2!=0||v.Expected!=nil&&*v.Expected!=cls.Capacity{return fail("rejected")}
   roster,e:=decodeHockeyRoster(cls.Roster,cls.Capacity);if e!=nil{return fail("rejected")}
-  if x.active!=nil{return fail("rejected")}
+  if x.active!=nil||x.reusable&&receipts.knownReservation(q.ReservationID){return fail("rejected")}
   return receipts.transact(q,func()(string,json.RawMessage){
    c,e:=newHockeyClassWithRoster(cls.Capacity,x.store.dir,cls.Label,roster);if e!=nil{return fail("quarantined")}
    if c.id==x.prior||c.id==q.ReservationID{c.shutdown();return fail("quarantined")}

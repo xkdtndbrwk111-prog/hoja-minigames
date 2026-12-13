@@ -32,6 +32,8 @@ type controlConfig struct {
 type controlService struct {
 	// Candidate class backend; existing single-room path remains the default.
 	class *hockeyClassControl
+	reusable bool
+	executeMu sync.Mutex
 	h        *matchHost
 	cfg      controlConfig
 	secret   []byte
@@ -159,7 +161,7 @@ func openControl(h *matchHost, file string) (*controlService, error) {
 	if e != nil {
 		return nil, e
 	}
-	c := &controlService{h: h, cfg: cfg, secret: secret, receipts: receipts, nonces: nonces, ln: ln}
+	c := &controlService{h: h, cfg: cfg, secret: secret, receipts: receipts, nonces: nonces, ln: ln, reusable: os.Getenv("HOJA_REUSABLE_HOST_CANDIDATE")=="1"}
 	c.srv = &http.Server{Handler: c.handler(), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
 	return c, nil
 }
@@ -246,6 +248,7 @@ func (c *controlService) status() (controlHostStatus, error) {
 }
 func object(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
 func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage) {
+	c.executeMu.Lock();defer c.executeMu.Unlock()
 	if c.class != nil { return c.class.execute(q, c.receipts) }
 	if q.Action == "capabilities" {
 		if string(q.Payload) != "{}" {
@@ -316,8 +319,20 @@ func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage
 			return "rejected", object(map[string]any{})
 		}
 		if s.Reservation != nil && s.Reservation.ReservationID != q.ReservationID {
-			return "rejected", object(map[string]any{})
+			if !c.reusable||c.h.gameID!="puzzle-bubble"||!safeSessionID.MatchString(q.ReservationID)||c.receipts.knownReservation(q.ReservationID)||s.Phase!="finished"{
+				return "rejected", object(map[string]any{})
+			}
+			c.h.mu.Lock()
+			record,err:=c.h.store.read(s.SessionID+"-1")
+			var ack []byte
+			if err==nil{ack,err=os.ReadFile(filepath.Join(c.h.store.dir,s.SessionID+"-1.ack"))}
+			if err!=nil||string(ack)!=record.Digest{c.h.mu.Unlock();return "rejected",object(map[string]any{})}
+			reply,err:=c.h.callLocked("rearm","",object(map[string]string{"sessionId":s.SessionID,"reservationId":s.Reservation.ReservationID}))
+			c.h.mu.Unlock()
+			if err!=nil||!reply.OK{return "unavailable",object(map[string]any{})}
+			s,e=c.status();if e!=nil||s.Reservation!=nil||s.SessionID==record.SessionID||s.Phase!="waiting"{return "unavailable",object(map[string]any{})}
 		}
+		if c.reusable&&s.Reservation==nil&&q.ReservationID!=""&&c.receipts.knownReservation(q.ReservationID){return "rejected",object(map[string]any{})}
 		return "ok", object(map[string]any{"hostBoot": s.HostBoot, "sessionId": s.SessionID, "reservation": s.Reservation, "phase": s.Phase, "round": s.Round, "startAt": s.StartAt, "admissionOpen": s.AdmissionOpen, "joined": len(s.Roster), "connected": s.Connected})
 	}
 	if q.Action == "setup" {
@@ -337,6 +352,7 @@ func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage
 			DurationMS int  `json:"durationMs"`
 			Expected   *int `json:"expected"`
 		}
+		if c.reusable&&s.Reservation==nil&&c.receipts.knownReservation(q.ReservationID){return "rejected",object(map[string]any{})}
 		if strictDecode(q.Payload, &v) != nil || v.ReservationID != q.ReservationID || !safeSessionID.MatchString(v.SessionID) || (c.h.gameID!="puzzle-bubble"&&v.GameID!=c.h.gameID) || (v.GameID!=""&&v.GameID!=c.h.gameID) {
 			return "rejected", object(map[string]any{})
 		}

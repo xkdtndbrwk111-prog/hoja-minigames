@@ -66,7 +66,8 @@ func TestHockeyClassSignedControlCandidate(t *testing.T){
  // result transport / boot recovery using an explicitly synthetic durable outcome.
  x.mu.Lock();active:=x.active;x.mu.Unlock()
  active.mu.Lock();ledger:=active.ledger;active.mu.Unlock();if ledger==nil{t.Fatal("ledger missing")}
- x.close()
+ x.reusable=true
+ call("status",other,hostToken(),map[string]any{},"rejected")
  d:=ledger.manifest.Duels[0];rows:=[]any{}
  for i:=0;i<2;i++{rows=append(rows,map[string]any{"id":d.PlayerIDs[i],"classId":"A","number":d.Numbers[i],"side":i,"character":"HOJA","score":0,"outcome":"undecided","smash":0,"special":0})}
  result:=object(map[string]any{"schema":2,"gameId":"air-hockey","round":1,"mode":"duel","reason":"teacher-stop","decision":"pending","stage":"basic","profile":map[string]int{"w":1440,"h":760},"winnerId":nil,"durationTicks":20,"bestRally":0,"pauses":0,"rewards":map[string]bool{"hallOfFame":false,"coins":false},"rows":rows})
@@ -74,6 +75,18 @@ func TestHockeyClassSignedControlCandidate(t *testing.T){
  raw=call("results",res,hostToken(),map[string]any{"resultId":binding.SessionID+"-1"},"ok");var got struct{RecordJSON,Digest,SessionID,ResultID string}
  if json.Unmarshal(raw,&got)!=nil||got.SessionID!=binding.SessionID||got.ResultID!=binding.SessionID+"-1"||got.RecordJSON==""{t.Fatal("aggregate transport")}
  call("results",other,hostToken(),map[string]any{"resultId":got.ResultID},"rejected")
+ // Synthetic durable outcome: ACK, then new reservation, same process.
+ call("status",other,hostToken(),map[string]any{},"rejected")
+ call("resultAck",res,hostToken(),map[string]any{"resultId":got.ResultID,"digest":got.Digest},"ok")
+ fresh:=call("status",other,hostToken(),map[string]any{},"ok")
+ if json.Unmarshal(fresh,&status)!=nil||status.SessionID==binding.SessionID||status.Joined!=0||!status.AdmissionOpen{t.Fatal("fresh lobby")}
+ call("status",res,hostToken(),map[string]any{},"rejected")
+ setup["sessionId"]=status.SessionID;setup["reservationId"]=other
+ newRaw:=call("setup",other,hostToken(),setup,"ok")
+ var newBinding struct{SessionID string};if json.Unmarshal(newRaw,&newBinding)!=nil||newBinding.SessionID==binding.SessionID{t.Fatal("session reused")}
+ resp,e=http.Post(students.URL+"/api/join","application/json",strings.NewReader(fmt.Sprintf("{\"entryToken\":%q,\"number\":1,\"name\":\"Test\"}",inv.Classes[0].EntryToken)));if e!=nil{t.Fatal(e)};resp.Body.Close();if resp.StatusCode==200{t.Fatal("old QR accepted")}
+ if recovered:=call("results",res,hostToken(),map[string]any{"resultId":got.ResultID},"ok");!bytes.Equal(recovered,raw){t.Fatal("original result changed")}
+ x.close()
  // New process identity, reopened receipt/store, signed request still required
  // by the HTTP boundary (tested above). Direct execute isolates recovery logic.
  newBoot:=hostToken();y,e:=newHockeyClassControl(newBoot,20,root);if e!=nil{t.Fatal(e)};defer y.close()

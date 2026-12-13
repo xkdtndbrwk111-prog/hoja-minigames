@@ -118,7 +118,7 @@ func TestControlSeparateProcessRestart(t *testing.T) {
 	var childOutput bytes.Buffer
 	start := func() *exec.Cmd {
 		p := exec.Command(executable, "-test.run=^TestControlChild$")
-		p.Env = append(os.Environ(), "HOJA_CONTROL_TEST_CHILD=1", "HOJA_STUDENT_BIND="+student, "HOJA_POOL_CONFIG="+poolPath, "HOJA_CONTROL_CONFIG="+configPath, "HOJA_RESULT_DIR="+resultDir, "HOJA_HOST_SEATS=3")
+		p.Env = append(os.Environ(), "HOJA_CONTROL_TEST_CHILD=1", "HOJA_STUDENT_BIND="+student, "HOJA_POOL_CONFIG="+poolPath, "HOJA_CONTROL_CONFIG="+configPath, "HOJA_RESULT_DIR="+resultDir, "HOJA_HOST_SEATS=3", "HOJA_REUSABLE_HOST_CANDIDATE=1")
 		p.Stdout = &childOutput
 		p.Stderr = io.Discard
 		if e := p.Start(); e != nil {
@@ -237,6 +237,21 @@ func TestControlSeparateProcessRestart(t *testing.T) {
 	if !finished {
 		t.Fatal("synthetic game did not finish")
 	}
+	// Real played Bubble result: do not rearm before ACK; rearm same boot after ACK.
+	nextReservation:=hostToken()
+	if v:=call(firstBoot,"status",hostToken(),nextReservation,map[string]any{});v.Status!="rejected"{t.Fatal("rearm before ACK",v.Status)}
+	oldResult:=call(firstBoot,"results",hostToken(),reservation,map[string]any{"resultId":bound.SessionID+"-1"})
+	var oldRecord struct{Digest string};if oldResult.Status!="ok"||json.Unmarshal(oldResult.Payload,&oldRecord)!=nil{t.Fatal("old result")}
+	if v:=call(firstBoot,"resultAck",hostToken(),reservation,map[string]any{"resultId":bound.SessionID+"-1","digest":oldRecord.Digest});v.Status!="ok"{t.Fatal("ACK",v.Status)}
+	nextStatus:=call(firstBoot,"status",hostToken(),nextReservation,map[string]any{})
+	var nextState struct{SessionID string;Joined int}
+	if nextStatus.Status!="ok"||json.Unmarshal(nextStatus.Payload,&nextState)!=nil||nextState.SessionID==bound.SessionID||nextState.Joined!=0{t.Fatal("fresh status",nextStatus.Status)}
+	if v:=call(firstBoot,"status",hostToken(),reservation,map[string]any{});v.Status!="rejected"{t.Fatal("old reservation accepted",v.Status)}
+	nextSetup:=map[string]any{"sessionId":nextState.SessionID,"reservationId":nextReservation,"mode":"individual","classes":[]any{map[string]any{"label":"synthetic","capacity":2}},"durationMs":10000,"expected":nil}
+	if v:=call(firstBoot,"setup",hostToken(),nextReservation,nextSetup);v.Status!="ok"{t.Fatal("new setup",v.Status)}
+	body,_:=json.Marshal(map[string]any{"entryToken":invites.Classes[0].EntryToken,"number":1,"name":"Old"})
+	rej,e:=studentClient.Post("http://"+student+"/api/join","application/json",bytes.NewReader(body));if e!=nil{t.Fatal(e)};rej.Body.Close();if rej.StatusCode==200{t.Fatal("old QR accepted")}
+	if v:=call(firstBoot,"results",hostToken(),reservation,map[string]any{"resultId":bound.SessionID+"-1"});v.Status!="ok"||!bytes.Equal(v.Payload,oldResult.Payload){t.Fatal("old result changed")}
 	stop(p)
 	p = nil
 	readyLine := ""

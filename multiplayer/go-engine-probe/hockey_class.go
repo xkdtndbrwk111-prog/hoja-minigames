@@ -31,7 +31,7 @@ type hockeyClass struct {
  byNumber map[int]*hockeyDuel
  bySession map[string]*hockeyDuel
  sockets chan struct{}
- started, fault bool
+ started, fault, retired bool
  linked bool
  studentWeb bool
  ledger *hockeyClassLedger
@@ -53,8 +53,9 @@ func newHockeyClassWithRoster(n int,dir,label string,roster []hockeyRosterSeat)(
  return c,nil
 }
 func(c *hockeyClass) start(){for i,d:=range c.duels{go d.h.loopHockey(i)}}
-func(c *hockeyClass) shutdown(){for _,d:=range c.duels{d.h.shutdown()}}
+func(c *hockeyClass) shutdown(){c.mu.Lock();defer c.mu.Unlock();if c.retired{return};c.retired=true;for _,d:=range c.duels{d.h.shutdown()}}
 func(c *hockeyClass) ws(w http.ResponseWriter,r *http.Request){
+ c.mu.Lock();retired:=c.retired;c.mu.Unlock();if retired{http.Error(w,"unavailable",503);return}
  if !sameOrigin(r){http.Error(w,"origin",403);return}
  select{case c.sockets<-struct{}{}:defer func(){<-c.sockets}();default:http.Error(w,"unavailable",503);return}
  up:=websocket.Upgrader{CheckOrigin:sameOrigin};conn,e:=up.Upgrade(w,r,nil);if e!=nil{return};defer conn.Close()
@@ -109,6 +110,7 @@ func(c *hockeyClass) handler()http.Handler{
   var req struct{EntryToken,SessionID,PlayerToken,Name string;Number,DelayMs int}
   if json.Unmarshal(raw,&req)!=nil{jsonReply(w,400,map[string]string{"error":"invalid request"});return}
   c.mu.Lock();defer c.mu.Unlock()
+  if c.retired{http.Error(w,"unavailable",503);return}
   bad:=func(s string){jsonReply(w,400,map[string]string{"error":s})}
   switch r.URL.Path{
   case "/api/admin/invitations":

@@ -140,6 +140,14 @@ func (s *controlReceipts) check(q poolcontrol.Request) (string, json.RawMessage,
 	return "", nil, false
 }
 
+// knownReservation fences old setup IDs even after a host has been rearmed.
+func (s *controlReceipts) knownReservation(id string) bool {
+ s.mu.Lock(); defer s.mu.Unlock()
+ if s.fault { return true }
+ for _, r := range s.records { if r.ReservationID == id && r.Action == "setup" { return true } }
+ return false
+}
+
 // recoveryBinding proves which durable result session belonged to a reservation.
 func (s *controlReceipts) recoveryBinding(reservation string) (string, error) {
 	s.mu.Lock()

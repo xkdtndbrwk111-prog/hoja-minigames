@@ -18,6 +18,7 @@ func serveHockeyClassPool(){
  if os.Getenv("HOJA_HOCKEY_CLASS_POOL_CANDIDATE")!="1"||os.Getenv("HOJA_HOCKEY_CLASS_LOOPBACK")!=""||os.Getenv("HOJA_CONTROL_CONFIG")==""||os.Getenv("HOJA_POOL_CONFIG")==""||os.Getenv("HOJA_STUDENT_BIND")==""||os.Getenv("HOJA_RESULT_DIR")==""{must(errors.New("explicit enrolled hockey class candidate configuration required"))}
  x,e:=newHockeyClassControl(hostToken(),envInt("HOJA_HOST_SEATS",20),os.Getenv("HOJA_RESULT_DIR"));must(e);defer x.close()
  x.studentWeb=os.Getenv("HOJA_HOCKEY_EMBEDDED_STUDENT_CANDIDATE")=="1"
+ x.reusable=os.Getenv("HOJA_REUSABLE_HOST_CANDIDATE")=="1"
  student,e:=openStudentListener(os.Getenv("HOJA_STUDENT_BIND"));must(e);defer student.Close()
  pool,e:=openPoolDiscovery(os.Getenv("HOJA_POOL_CONFIG"),x.boot,student);must(e)
  // The existing control service only needs the host identity, pool and
