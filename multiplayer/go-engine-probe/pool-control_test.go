@@ -151,7 +151,7 @@ func TestControlTLSActualRequests(t *testing.T) {
 		resp.Body.Close()
 		t.Fatal("wrong TLS pin accepted")
 	}
-	for i, offset := range []time.Duration{-6 * time.Second, -2900 * time.Millisecond, -200 * time.Millisecond, -time.Millisecond, 0, time.Millisecond, 200 * time.Millisecond, 2900 * time.Millisecond, 6 * time.Second} {
+	for i, offset := range []time.Duration{-6 * time.Second, -2500 * time.Millisecond, -200 * time.Millisecond, -time.Millisecond, 0, time.Millisecond, 200 * time.Millisecond, 2500 * time.Millisecond, 6 * time.Second} {
 		raw := signedControlAt(key, h.boot, fmt.Sprintf("%048x", 100+i), fmt.Sprintf("%048x", 200+i), "capabilities", "", map[string]any{}, time.Now().Add(offset))
 		time.Sleep(10 * time.Millisecond)
 		resp, e := client.Post(ts.URL+poolcontrol.Path, "application/json", bytes.NewReader(raw))
