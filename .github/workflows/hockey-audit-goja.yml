@@ -35,6 +35,15 @@ jobs:
         run: GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o hockey-goja-bench-android-arm64 . && sha256sum hockey-goja-bench-android-arm64 hockey-bench.js > SHA256SUMS
       - run: node --expose-gc multiplayer/hockey-audit/load.mjs | tee node-load.txt
       - run: node multiplayer/hockey-audit/jitter.mjs | tee jitter.txt
+      - name: Publish results as public check annotations
+        if: always()
+        run: |
+          for f in goja-bench.txt node-digest.txt node-load.txt; do
+            [ -f "$f" ] || continue
+            body=$(python3 -c "import sys;print(open(sys.argv[1]).read().replace('%','%25').replace('\r','%0D').replace('\n','%0A'))" "$f")
+            echo "::notice title=$f::$body"
+          done
+          if diff node-digest.txt goja-digest.txt >/dev/null 2>&1; then echo "::notice title=parity::Node and goja digests identical"; else echo "::notice title=parity::Node and goja digests DIFFER"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: hockey-audit-results
