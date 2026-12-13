@@ -1,9 +1,11 @@
-import {B_W,B_FH,B_LY,B_R,B_D,B_H,B_COLS,B_DEAD,B_BOMB,B_TINT,B_SKILLS,bX,bY,bLowest,bTrace} from '../../src/shared/bubble-rules.mjs';
+import {B_W,B_FH,B_LY,B_R,B_D,B_H,B_COLS,B_DEAD,B_BOMB,B_ROCK,B_TINT,B_SKILLS,bX,bY,bLowest,bTrace} from '../../src/shared/bubble-rules.mjs';
 import {BUBBLE_CHARACTER_CARDS} from './bubble-character-cards.mjs';
 import {makeBubbleSprites} from './bubble-sprites.mjs';
 import {bubbleAim,bubbleControl} from './bubble-input.mjs';
 import {sampleBubbleMotion} from './bubble-motion.mjs';
 import {makeBubbleEffects} from './bubble-effects.mjs';
+import {attach} from '../platform/render-surface.mjs';
+import {makeAttackBeams,BEAM_ARRIVAL} from './bubble-beams.mjs';
 import {bubbleSkillSound} from './bubble-audio.mjs';
 import {unlock,sound,playMood,stopMusic,audioDiagnostic} from './art-client.mjs';
 const make=(tag,cls='',text='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e;};
@@ -15,11 +17,29 @@ export const bubbleAdapter=Object.freeze({
  huds:[{kind:'survival',slot:'left',side:'left'},{kind:'survival',slot:'right',side:'right'}],
  mount({shell,command}){
   shell.root.classList.add('bubble-match');const canvas=make('canvas','bubble-match-canvas');canvas.setAttribute('aria-label','퍼즐버블 게임판');canvas.width=Math.ceil(B_W);canvas.height=Math.ceil(B_FH);shell.game.append(canvas);
-  const g=canvas.getContext('2d',{alpha:false}),left=make('aside','bubble-match-status'),round=make('strong','bubble-round'),clock=make('strong','bubble-clock'),score=make('strong','bubble-score'),portrait=make('img','bubble-character'),skill=make('span','bubble-skill'),role=make('span','bubble-role'),connection=make('span','bubble-connection'),pending=make('div','bubble-pending');
-  portrait.alt='';pending.setAttribute('aria-label','대기 공격');const identity=make('div','bubble-identity'),soundButton=make('button','bubble-audio-enable','소리 켜기');soundButton.type='button';soundButton.onclick=()=>{unlock();sound('menu');};identity.append(portrait,skill);left.append(round,clock,score,identity,role,connection,soundButton);shell.slots.left.prepend(left);shell.slots.bottom.append(pending);const incoming=make('div','bubble-incoming-icons'),pendingLabel=make('span','bubble-incoming-label','대기 공격'),pendingCount=make('strong','bubble-incoming-count','0줄'),pendingFx=make('span','bubble-incoming-fx');pending.append(pendingLabel,incoming,pendingCount,pendingFx);let queueKey='',queueRound=null,queueEvents=null,fxTimer=null;
+  const g=canvas.getContext('2d',{alpha:false}),surface=attach(canvas,{logicalWidth:B_W,logicalHeight:B_FH,context:g}),left=make('aside','bubble-match-status'),round=make('strong','bubble-round'),clock=make('strong','bubble-clock'),score=make('strong','bubble-score'),portrait=make('img','bubble-character'),skill=make('span','bubble-skill'),role=make('span','bubble-role'),connection=make('span','bubble-connection'),pending=make('div','bubble-pending');
+  portrait.alt='';pending.setAttribute('aria-label','대기 공격');const identity=make('div','bubble-identity'),soundButton=make('button','bubble-audio-enable','소리 켜기');soundButton.type='button';soundButton.onclick=()=>{unlock();sound('menu');};identity.append(portrait,skill);identity.hidden=true;round.hidden=clock.hidden=score.hidden=true;left.append(round,clock,score,identity,role,connection,soundButton);shell.slots.left.append(left);shell.slots.bottom.append(pending);const incoming=make('div','bubble-incoming-icons'),pendingLabel=make('span','bubble-incoming-label','대기 공격'),pendingCount=make('strong','bubble-incoming-count','0줄'),pendingFx=make('span','bubble-incoming-fx');pendingLabel.hidden=pendingCount.hidden=true;pending.append(pendingLabel,incoming,pendingCount,pendingFx);let queueRound=null,queueEvents=null,nextArrival=Infinity;const arrival=new Map(),nodes=new Map(),removalTimers=new Set();
   let online=true,state=null,angle=0,pid=null,seq=0,busy=false,destroyed=false,raf=0,lastTick=-1,lastEvent=0,roundId=null,receivedAt=0,baseline=true,traceKey='',trace=null,portraitPath='';
   const reduced=()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches===true;
-  const sprites=makeBubbleSprites(()=>{}),effects=makeBubbleEffects({reduced,sound,skillSound:bubbleSkillSound});
+  const sprites=makeBubbleSprites(()=>{for(const item of nodes.values())for(const icon of item.querySelectorAll('canvas'))sprites.drawIcon(icon,Number(icon.dataset.value));}),effects=makeBubbleEffects({reduced,sound,skillSound:bubbleSkillSound}),beams=makeAttackBeams({shell,canvas,incoming,sound,reduced});
+  document.fonts?.load?.('bold 22px HojaTitle').catch(()=>{});
+  function clearQueue(){arrival.clear();nodes.clear();nextArrival=Infinity;for(const t of removalTimers)clearTimeout(t);removalTimers.clear();incoming.replaceChildren();}
+  function renderPending(now,blocked=new Set()){
+   if(!state)return;const rows=state.pending??[],all=new Set(rows.map(r=>r.id));nextArrival=Infinity;
+   const visible=rows.filter(r=>{const at=arrival.get(r.id)??0;if(at>now){nextArrival=Math.min(nextArrival,at);return false;}return true;}).slice(0,12),ids=new Set(visible.map(r=>r.id));
+   for(const [id,node] of nodes)if(!ids.has(id)){nodes.delete(id);if(blocked.has(id)&&!reduced()){node.classList.add('bubble-row-cancel');const timer=setTimeout(()=>{removalTimers.delete(timer);node.remove();},240);removalTimers.add(timer);}else node.remove();}
+   for(const row of visible){let node=nodes.get(row.id);if(!node){node=make('span','bubble-incoming-row bubble-row-arrive');node.dataset.attackId=String(row.id);nodes.set(row.id,node);const count=Math.min(3,row.rocks??0);for(const v of [1+((Math.imul(row.id,2654435761)>>>0)%5),...Array(count).fill(B_ROCK)]){const cv=make('canvas','bubble-pending-sprite');cv.width=cv.height=128;cv.dataset.value=String(v);sprites.drawIcon(cv,v);node.append(cv);}incoming.append(node);}node.dataset.state=row.state;}
+   for(const id of arrival.keys())if(!all.has(id))arrival.delete(id);pending.dataset.count=String(rows.length);pending.setAttribute('aria-label','대기 공격 '+rows.length+'줄, 돌 '+rows.reduce((n,r)=>n+(r.rocks||0),0)+'개');
+  }
+  function afterHudUpdate(v){if(v!==state)return;const now=performance.now(),latest=Number.isSafeInteger(v.eventSeq)?v.eventSeq:0;
+   if(queueRound!==v.round||queueEvents===null){queueRound=v.round;queueEvents=latest;beams.clear();clearQueue();renderPending(now);return;}
+   const blocked=new Set();for(const e of (v.events??[]).filter(e=>Number.isSafeInteger(e.seq)&&e.seq>queueEvents).sort((a,b)=>a.seq-b.seq)){
+    if((e.type==='attack'||e.type==='support-pulse')&&(e.source===v.selfId||e.helper===v.selfId||e.target===v.selfId)){
+     const p=v.players?.find(p=>p.id===(e.source??e.helper));const color=v.mode==='team'?(p?.teamId==='blue'?'#3f8ee0':'#e8574a'):p?.color;
+     const shown=beams.add(e,v.selfId,color,now);if(shown&&e.type==='attack'&&e.target===v.selfId)for(const id of e.attackIds??[])arrival.set(id,now+BEAM_ARRIVAL);
+    }if(e.target===v.selfId&&['defense','shield','self-cancel'].includes(e.type))blocked.add(e.attackId);
+   }queueEvents=Math.max(queueEvents,latest);renderPending(now,blocked);
+  }
   function releaseInputs(){if(pid!==null){try{canvas.releasePointerCapture(pid);}catch{}pid=null;}if(state?.field)angle=state.field.angle;}
   function enabled(){return online&&!destroyed&&state?.phase==='playing'&&!state.field?.lost&&['alive','support'].includes(state.players?.find(p=>p.id===state.selfId)?.status)&&!state.field?.shot&&!busy;}
   async function send(data){if(!enabled())return;busy=true;const n=seq++;try{await command({...data,seq:n});}finally{busy=false;}}
@@ -30,7 +50,7 @@ export const bubbleAdapter=Object.freeze({
   for(const type of ['pointercancel','lostpointercapture'])listen(type,e=>{if(e.pointerId===pid)releaseInputs();});
   function update(v){
    if(!v?.field||!Array.isArray(v.field.rows))return;
-   const f=v.field;const teams=new Set((v.players??[]).map(p=>p.classId)).size>1;shell.root.dataset.teams=String(teams);if(v.phase==='playing'&&!document.hidden){playMood('calm');}else stopMusic();soundButton.hidden=audioDiagnostic().context==='running';if(roundId!==v.round){roundId=v.round;seq=0;lastTick=-1;lastEvent=0;baseline=true;effects.clear();releaseInputs();}
+   const f=v.field;const teams=v.mode==='team'||new Set((v.players??[]).map(p=>p.classId)).size>1;shell.root.dataset.teams=String(teams);if(v.phase==='playing'&&!document.hidden){playMood('calm');}else stopMusic();soundButton.hidden=audioDiagnostic().context==='running';if(roundId!==v.round){roundId=v.round;seq=0;lastTick=-1;lastEvent=0;baseline=true;effects.clear();beams.clear();releaseInputs();}
    if(f.tick<lastTick)return;
    const events=Array.isArray(f.events)?f.events:[];const latest=Math.max(f.eventSeq??0,...events.map(e=>e.seq),0);
    const now=performance.now();
@@ -38,16 +58,12 @@ export const bubbleAdapter=Object.freeze({
    lastEvent=Math.max(lastEvent,latest);if(f.tick!==lastTick||f.eventSeq!==state?.field?.eventSeq)receivedAt=now;lastTick=f.tick;state=v;seq=Math.max(seq,f.nextInputSeq??0);if(pid===null)angle=f.angle;
    round.textContent=v.round+'라운드';const secs=Math.max(0,Math.ceil((v.deadline-v.asOf)/1000));clock.textContent=String(Math.floor(secs/60)).padStart(2,'0')+':'+String(secs%60).padStart(2,'0');
    score.textContent=f.score+'점';const c=BUBBLE_CHARACTER_CARDS.find(c=>c.id===f.character);if(c&&c.portrait!==portraitPath){portraitPath=c.portrait;portrait.src=c.portrait;portrait.alt=c.name;}skill.textContent=c?.skill??'';
-   const me=v.players?.find(p=>p.id===v.selfId);role.textContent=v.phase==='finished'?'경기 종료':me?.status==='support'?'학급 지원 중':me?.status==='out'?'탈락':'생존 중';
-   // Incoming rows are outside active field, adjacent to bottom of launcher.
-   const rows=v.pending??[];pending.dataset.count=String(rows.length);pendingCount.textContent=rows.length+'줄';pending.setAttribute('aria-label','대기 공격 '+rows.length+'줄');
-   const key=JSON.stringify(rows.map(r=>[r.id,r.rocks,r.state]));if(key!==queueKey){queueKey=key;incoming.replaceChildren();for(const r of rows.slice(0,12)){const icon=make('span','bubble-incoming-row');icon.dataset.state=r.state;icon.title='공격 1줄 · 돌 '+r.rocks+'개';icon.setAttribute('aria-label',icon.title);for(let i=0;i<Math.max(1,r.rocks);i++)icon.append(make('i',r.rocks?'incoming-rock':'incoming-normal'));incoming.append(icon);}if(rows.length>12)incoming.append(make('b','incoming-more','+'+(rows.length-12)));}
-   const eSeq=Number.isSafeInteger(v.eventSeq)?v.eventSeq:0;if(queueRound!==v.round||queueEvents===null){queueRound=v.round;queueEvents=eSeq;}else{const fresh=(v.events??[]).filter(e=>e.seq>queueEvents&&e.target===v.selfId&&e.type==='defense');queueEvents=Math.max(queueEvents,eSeq);if(fresh.length){const last=fresh.at(-1),helper=v.players?.find(p=>p.id===last.helper);pendingFx.textContent=helper?helper.number+'번 방어 성공!':'방어 성공!';pendingFx.classList.remove('flash');void pendingFx.offsetWidth;pendingFx.classList.add('flash');clearTimeout(fxTimer);fxTimer=setTimeout(()=>{pendingFx.textContent='';pendingFx.classList.remove('flash');},900);}}
+   const me=v.players?.find(p=>p.id===v.selfId);role.textContent=v.phase==='finished'?'경기 종료':me?.status==='support'?'지원 중':me?.status==='out'?'탈락':'생존 중';
    if(!enabled()&&pid!==null)releaseInputs();
   }
   function draw(now){
    if(destroyed)return;raf=requestAnimationFrame(draw);if(!state?.field)return;
-   const f=state.field,k=f.skill,motion=sampleBubbleMotion(f,now-receivedAt,{online:online&&state.phase==='playing',reduced:reduced()}),scale=canvas.width/B_W;g.setTransform(scale,0,0,canvas.height/B_FH,0,0);
+   const f=state.field,k=f.skill,motion=sampleBubbleMotion(f,now-receivedAt,{online:online&&state.phase==='playing',reduced:reduced()});surface.begin();if(now>=nextArrival)renderPending(now);
    const bg=g.createLinearGradient(0,0,0,B_FH);bg.addColorStop(0,'#2d6f78');bg.addColorStop(.62,'#7fc3b8');bg.addColorStop(1,'#d8efe6');g.fillStyle=bg;g.fillRect(0,0,B_W,B_FH);
    const low=bLowest(f),danger=low>=B_DEAD-2,deadY=bY(B_DEAD)-B_R;
    g.save();g.strokeStyle=danger&&(!reduced()&&Math.floor(now/180)%2)?'#ff3b2f':'rgba(255,255,255,.75)';g.lineWidth=danger?8:4;g.setLineDash([22,16]);g.beginPath();g.moveTo(0,deadY);g.lineTo(B_W,deadY);g.stroke();g.restore();
@@ -67,9 +83,9 @@ export const bubbleAdapter=Object.freeze({
    else{const sp=B_SKILLS[f.character],ready=k.gauge>=100&&!k.armed&&!k.left&&!f.shot;g.fillStyle=ready?sp.color:'rgba(255,255,255,.78)';g.strokeStyle=sp.color;g.lineWidth=5;g.beginPath();g.roundRect(x-72,ny-36,144,70,12);g.fill();g.stroke();text(g,k.armed?'장전!':k.left>0?Math.ceil(k.left)+'초':ready?'필살기!':'기세 '+Math.floor(k.gauge)+'%',x,ny,27,ready?'#fff':'#3b3229');g.fillStyle='rgba(59,50,41,.22)';g.fillRect(x-70,ny+42,140,10);g.fillStyle=sp.color;g.fillRect(x-70,ny+42,140*k.gauge/100,10);}
    effects.draw(g,f,sprites,now);
    if(state.phase==='finished'||state.players?.find(p=>p.id===state.selfId)?.status==='out'){g.fillStyle='#18253088';g.fillRect(0,0,B_W,B_FH);text(g,state.phase==='finished'?'경기 종료':'탈락',B_W/2,B_LY*.4,64,'#fff4d3');}
-   g.setTransform(1,0,0,1,0,0);
+   g.setTransform(1,0,0,1,0,0);beams.draw(now);
   }
   raf=requestAnimationFrame(draw);
-  return {update,releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;queueEvents=null;effects.clear();}},destroy(){destroyed=true;clearTimeout(fxTimer);pending.remove();stopMusic();releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
+  return {update,afterHudUpdate,geometryChanged(){surface.resize();beams.clear();},releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;queueEvents=null;effects.clear();beams.clear();clearQueue();}},destroy(){destroyed=true;clearQueue();surface.destroy();beams.destroy();pending.remove();stopMusic();releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
  }
 });
