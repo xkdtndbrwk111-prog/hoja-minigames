@@ -1,7 +1,7 @@
 name: Extra native game integration candidate
 on:
   push:
-    branches: ['candidate/p6-other-games-integrated-20261213']
+    branches: ['candidate/p6-hockey-host-foundation-20261214']
 permissions:
   contents: read
 jobs:

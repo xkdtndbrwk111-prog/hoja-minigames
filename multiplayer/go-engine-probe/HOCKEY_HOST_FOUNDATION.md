@@ -1,0 +1,5 @@
+# Air Hockey host foundation (candidate only)
+- Existing four game profiles remain 15 Hz snapshots / 60 messages per second. Air hockey proposed 30 Hz snapshots, comparison 60 Hz, 70 messages/s. No admission/capability enablement.
+- Compile host bundle once, instantiate independent goja Runtime per room. Added isolated duel runtime and bounded batch worker primitive, fault per duel. The batch primitive is tested independently, not yet connected to live multi-duel routing; no deadline guarantee.
+- Claude H2 (5bbf396): Node fs/vm canonical-sim cannot be used directly in goja. Next generate a portable canonical script from exact source and compile it once; inject per-duel context, eliminate Node dependencies; use actual H2 input/presence/forceEnd and compare within goja; add player renderer and signed routing/duel orchestration/result validation. No claim H2 is ready for school tomorrow.
+- Do not touch classroom20 bubble pins. Do not weaken authentication or expose admin. No APK or production changes.
