@@ -17,7 +17,7 @@ function position(bar,d){const m=positionModel(d);if(!m)return false;const verti
  track.setAttribute('aria-label',vertical?'세로 진행 위치':'가로 진행 위치');bar.replaceChildren(track);if(m.extent!==null&&m.unit){const top=el('span','hud-axis-max',m.extent+m.unit),bottom=el('span','hud-axis-min','0'+m.unit);bar.append(top,bottom);}return true;
 }
 function duel(bar,d){const m=duelModel(d);if(!m)return false;
- const side=p=>{const e=el('span','hud-duel-side'+(p.id===m.selfId?' own':''));accent(e,p.color);e.append(el('span','hud-duel-name',playerLabel(p)),el('strong','hud-duel-points',String(p.score)));return e;};
+ const side=p=>{const e=el('span','hud-duel-side'+(p.id===m.selfId?' own':''));accent(e,p.color);const name=el('span','hud-duel-name'),full=p.name||p.label||playerLabel(p),short=Number.isInteger(p.number)?String(p.number)+'번':p.label||full;name.append(el('span','hud-duel-full',full),el('span','hud-duel-short',short));name.title=full;e.append(name,el('strong','hud-duel-points',String(p.score)));return e;};
  bar.replaceChildren(side(m.players[0]),el('span','hud-duel-sep',':'),side(m.players[1]));return true;
 }
 function notice(bar,d){if(!d?.progress)return false;const e=d.event,dot=el('span','notice-dot'),msg=el('span','hud-notice-text',e?playerLabel(e.winner)+' 승리!':d.round+'라운드 · '+d.progress.completed+'/'+d.progress.total+'경기 종료');accent(dot,e?.winner?.color);bar.replaceChildren(dot,msg);return true;}
@@ -30,5 +30,6 @@ export function mountHud(host,{kind,size='normal',placement='inside',side='all'}
  if(placement==='inside')host.append(bar);else host.insertAdjacentElement(placement==='after'?'afterend':'beforebegin',bar);
  if(kind==='survival'){const view=mountSurvivalHud(bar,{side});return {element:bar,update(data){const visible=view.update(data);bar.hidden=!visible;if(visible)view.refresh();},destroy(){view.destroy();bar.remove();}};}
  let last=null,visible=false,destroyed=false;
- return {element:bar,update(data){if(destroyed)return;const sig=JSON.stringify(data??null);if(last===sig)return;last=sig;visible=renderers[kind](bar,data);bar.hidden=!visible;if(!visible)bar.replaceChildren();},destroy(){if(destroyed)return;destroyed=true;bar.remove();}};
+ const resize=kind==='duel'&&typeof ResizeObserver!=='undefined'?new ResizeObserver(()=>{bar.dataset.narrow=String(host.clientWidth<380);}):null;if(resize){bar.dataset.narrow=String(host.clientWidth<380);resize.observe(host);}
+ return {element:bar,update(data){if(destroyed)return;const sig=JSON.stringify(data??null);if(last===sig)return;last=sig;visible=renderers[kind](bar,data);bar.hidden=!visible;if(!visible)bar.replaceChildren();},destroy(){if(destroyed)return;destroyed=true;resize?.disconnect();bar.remove();}};
 }

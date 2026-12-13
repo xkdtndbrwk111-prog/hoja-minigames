@@ -98,3 +98,9 @@
 
 /* Compact lobby roster: no stretched student tiles. */
 [data-landscape-page] .lobby-markers{grid-auto-rows:clamp(24px,calc(var(--landscape-w)*.045),64px);align-content:start}
+
+/* Preserve the full student name when space allows; fall back to number on tight HUDs. */
+.hud-duel-name{min-width:0;overflow:hidden;text-overflow:ellipsis}.hud-duel-short{display:none}.hoja-hud-duel[data-narrow=true] .hud-duel-full{display:none}.hoja-hud-duel[data-narrow=true] .hud-duel-short{display:inline}
+
+/* Class lobby: use a verified name while it fits, with number as compact fallback. */
+.lobby-student{container-type:inline-size;container-name:lobby-student}.lobby-student-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lobby-student-number{display:none}@container lobby-student (max-width:54px){.lobby-student-name{display:none}.lobby-student-number{display:inline}}

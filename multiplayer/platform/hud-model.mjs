@@ -16,7 +16,7 @@ export function positionModel(data){
 }
 export function duelModel(data){
  if(!data||!Array.isArray(data.players)||data.players.length!==2)return null;
- const players=data.players.map(p=>p&&typeof p.id==='string'&&Number.isFinite(p.score)?{id:p.id,number:p.number,classLabel:p.classLabel,color:validColor(p.color),score:p.score}:null);
+ const players=data.players.map(p=>p&&typeof p.id==='string'&&Number.isFinite(p.score)?{id:p.id,number:p.number,name:typeof p.name==='string'&&p.name.trim()?p.name.trim():null,label:typeof p.label==='string'&&p.label.trim()?p.label.trim():null,classLabel:p.classLabel,color:validColor(p.color),score:p.score}:null);
  if(players.some(p=>!p)||players[0].id===players[1].id)return null;
  return {players,selfId:data.selfId,final:!!data.final};
 }
@@ -42,11 +42,11 @@ export function coopModel(d){
 }
 
 // Student lobby projection: own class only, no names or credentials.
-export function lobbyModel(view){
+export function lobbyModel(view,selfIdentity=null){
  if(view?.phase!=='waiting'||!Array.isArray(view.players)||view.players.length>150||typeof view.selfId!=='string')return null;
  const self=view.players.find(p=>p?.id===view.selfId);if(!self||typeof self.classId!=='string')return null;
  const ids=new Set(),numbers=new Set(),rows=[];
- for(const p of view.players){if(!p||p.classId!==self.classId)continue;if(typeof p.id!=='string'||!Number.isInteger(p.number)||p.number<1||p.number>150||ids.has(p.id)||numbers.has(p.number))return null;ids.add(p.id);numbers.add(p.number);rows.push({number:p.number,own:p.id===view.selfId,online:typeof p.online==='boolean'?p.online:null});}
+ for(const p of view.players){if(!p||p.classId!==self.classId)continue;if(typeof p.id!=='string'||!Number.isInteger(p.number)||p.number<1||p.number>150||ids.has(p.id)||numbers.has(p.number))return null;ids.add(p.id);numbers.add(p.number);const own=p.id===view.selfId,known=own&&selfIdentity?.id===p.id&&selfIdentity?.number===p.number?selfIdentity.name:null;const name=typeof known==='string'?known.normalize('NFC').trim():'';rows.push({number:p.number,own,online:typeof p.online==='boolean'?p.online:null,...(name&&name.length<=64&&!/[\p{C}]/u.test(name)?{name}:{})});}
  rows.sort((a,b)=>a.number-b.number);const total=Number.isInteger(view.lobbyTotal)&&view.lobbyTotal>=rows.length&&view.lobbyTotal<=150?view.lobbyTotal:null;
  return {rows,joined:rows.length,total,connected:rows.every(p=>p.online!==null)?rows.filter(p=>p.online).length:null};
 }
