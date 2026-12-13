@@ -128,7 +128,8 @@ CI run [49108325322](https://github.com/xkdtndbrwk111-prog/hoja-minigames/action
 
 ## 6. 미완료 · 미검증
 
-- 실제 S25·Flip5 goja 실측(CI에서 Android ARM64 벤치 바이너리를 빌드만 함, 기기 실행은 승인 후)
+- **실기기 측정 완료** → [DEVICE_BENCH.md](DEVICE_BENCH.md): S25 30경기 가능, Flip5는 포그라운드 서비스일 때만 30경기 가능(작은 코어로 밀리면 붕괴), Pixel 1은 부적합, goja digest는 x86과 ARM64에서 같음. 5절 2항(Runtime)은 '경기마다 독립 고루틴 + 자체 타이머'로 보강.
+
 - 학교 Wi-Fi 지터 분포와 적응형 버퍼 상한
 - 학생 클라이언트 렌더러(정본 `draw()` 복제 모드, 보간·예측, 원본 음향 재생): H4
 - 공통 host 연결(위 계약 승인 후 GPT 쪽에서 구현), WS 실제 재접속 E2E
