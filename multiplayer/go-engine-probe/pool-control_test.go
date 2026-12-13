@@ -146,6 +146,11 @@ func TestControlTLSActualRequests(t *testing.T) {
 		}
 		return nil
 	}}}, Timeout: 5 * time.Second}
+	wrongPinClient := &http.Client{Transport: &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{RootCAs: roots, VerifyConnection: func(cs tls.ConnectionState) error { return fmt.Errorf("pin mismatch") }}}, Timeout: 5 * time.Second}
+	if resp, e := wrongPinClient.Get(ts.URL); e == nil {
+		resp.Body.Close()
+		t.Fatal("wrong TLS pin accepted")
+	}
 	for i, offset := range []time.Duration{-6 * time.Second, -2900 * time.Millisecond, -200 * time.Millisecond, -time.Millisecond, 0, time.Millisecond, 200 * time.Millisecond, 2900 * time.Millisecond, 6 * time.Second} {
 		raw := signedControlAt(key, h.boot, fmt.Sprintf("%048x", 100+i), fmt.Sprintf("%048x", 200+i), "capabilities", "", map[string]any{}, time.Now().Add(offset))
 		time.Sleep(10 * time.Millisecond)
@@ -215,6 +220,10 @@ func TestControlTLSActualRequests(t *testing.T) {
 		if r.StatusCode == 200 {
 			if e = json.Unmarshal(b, &out); e != nil {
 				t.Fatal(e)
+			}
+			var sent poolcontrol.Request
+			if json.Unmarshal(raw, &sent) != nil || out.RequestMAC != sent.MAC || out.CommandID != sent.CommandID || out.ServerID != sent.ServerID || out.HostBoot != sent.HostBoot {
+				t.Fatal("response not bound to request")
 			}
 			rawMAC, _ := json.Marshal([]any{"hoja-pool-control-response-v1", out.Schema, out.ServerID, out.HostBoot, out.CommandID, out.Status, out.PayloadSHA256, out.RequestMAC})
 			m := hmac.New(sha256.New, key)
