@@ -27,7 +27,7 @@ export function botAim(f){
 }
 export function shotOrigin(visual){const points=(visual?.pops??[]).map(p=>p.xy).filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite));if(!points.length)return null;return {xy:points.reduce((a,p)=>[a[0]+p[0]/points.length,a[1]+p[1]/points.length],[0,0]),points:points.slice(0,24)};}
 export class BubbleSurvival{
- #session;#selection;#fields=new Map();#status=new Map();#seq=new Map();#ids;#stage;#seed;#now=0;#start=0;#tick=0;#classShield;#duration;#bots=new Set();#botSeq=new Map();
+ #session;#selection;#fields=new Map();#status=new Map();#seq=new Map();#ids;#stage;#seed;#now=0;#start=0;#tick=0;#classShield;#duration;#bots=new Set();#botSeq=new Map();#finals=new Map();
  constructor({roster,stage='std',seed=1,random=Math.random,classShield=true,...settings}={}){
   if(!B_STAGES.some(s=>s.id===stage)||!Number.isSafeInteger(seed)||typeof classShield!=='boolean')throw Error('invalid bubble survival settings');
   const participants=settings.mode==='team'?planBubbleTeams(roster,seed):roster;
@@ -56,7 +56,7 @@ export class BubbleSurvival{
  step(){
   if(this.phase!=='playing')return false;
   this.#tick++;this.#now=Math.min(this.#start+this.#tick*1000/BUBBLE_HZ,this.#start+this.#duration);
-  this.#session.advance(this.#now);if(this.phase!=='playing')return false;
+  this.#session.advance(this.#now);if(this.phase!=='playing'){this.#captureFinal();return false;}
   // At most one bot decision every 1.2 seconds. Uses the same field and authoritative simulation.
   if(this.#tick%144===1)for(const id of this.#bots){const f=this.#fields.get(id);if(['alive','support'].includes(this.#status.get(id))&&!f.inFlight&&!f.lost){const seq=this.#botSeq.get(id);if(f.command({seq,action:'fire',angle:botAim(f.view())}))this.#botSeq.set(id,seq+1);}}
   const outcomes=new Map(),losses=new Set();
@@ -75,13 +75,14 @@ export class BubbleSurvival{
   for(const id of this.#ids)this.#shield(id);
   for(const [id] of outcomes){if(this.#status.get(id)!=='alive'||losses.has(id))continue;const f=this.#fields.get(id);if(f.inFlight)throw Error('settle while in flight');const row=this.#session.takeRow({round:this.round,id},this.#now);if(row){if(!f.land(row.rocks))throw Error('ready row rejected');if(f.lost)losses.add(id);}}
   if(losses.size){this.#session.eliminate({round:this.round,ids:[...losses]},this.#now);const roster=this.#session.view(this.#ids[0],this.#now).players;for(const p of roster){this.#status.set(p.id,p.status);const f=this.#fields.get(p.id);if(p.status==='support'&&f.role==='alive')f.enterSupport();}}
-  return this.phase==='playing';
+  if(this.phase==='finished')this.#captureFinal();return this.phase==='playing';
  }
+ #captureFinal(){if(this.phase!=='finished'||this.#finals.has(this.round))return;const result=this.#session.history().find(r=>r.round===this.round);if(!result)throw Error('missing completed round');const decorate=p=>({...p,score:this.#fields.get(p.id)?.score??0});this.#finals.set(this.round,{...result,mode:this.#session.mode,rows:result.rows.map(decorate),...(result.bots?{bots:result.bots.map(decorate)}:{})});}
  view(id,{after=0,fieldAfter=0,batch=null}={}){
   if(this.#bots.has(id))throw Error('bot has no student view');const selection=this.#selection.view(id);
   if(this.phase==='lobby'||this.waiting)return {phase:'waiting',round:this.round+1,selection};
-  return {...this.#session.view(id,this.#now,after,batch),selection,field:this.#fields.get(id).view(fieldAfter)};
+  const v=this.#session.view(id,this.#now,after,batch);if(v.phase==='finished'){this.#captureFinal();v.result=structuredClone(this.#finals.get(this.round));}return {...v,selection,field:this.#fields.get(id).view(fieldAfter)};
  }
- scoreboard(){const s=this.#session.scoreboard();return {...s,players:s.players.map(p=>({...p,score:this.#fields.get(p.id)?.score??0}))};}
- history(){return this.#session.history();}
+ scoreboard(){const s=this.#session.scoreboard();return {...s,mode:this.#session.mode,players:s.players.map(p=>({...p,score:this.#fields.get(p.id)?.score??0})),...(this.phase==='finished'?{result:this.history().at(-1)}:{})};}
+ history(){this.#captureFinal();return [...this.#finals.values()].map(r=>structuredClone(r));}
 }
