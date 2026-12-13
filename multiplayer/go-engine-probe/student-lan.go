@@ -27,7 +27,7 @@ func studentRoute(method,p string)bool{
  if p==""||p[0]!='/'||p!=path.Clean(p)||strings.Contains(p,"\\"){return false}
  if method=="POST"{switch p{case "/api/invitation","/api/join","/api/self","/api/correct":return true};return false}
  if method!="GET"{return false}
- switch p{case "/","/index.html","/match","/src/shared/bubble-rules.mjs","/shared/audio-config.mjs":return true}
+ switch p{case "/","/index.html","/match","/api/config","/src/shared/bubble-rules.mjs","/shared/audio-config.mjs":return true}
  // These directories are copied from the explicit client asset list by pack-web.mjs.
  // Existing embedded fs rejects unknown files and directory indexes.
  return strings.HasPrefix(p,"/multiplayer/")||strings.HasPrefix(p,"/art/")

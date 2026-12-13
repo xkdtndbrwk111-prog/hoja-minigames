@@ -108,7 +108,9 @@ func(h *matchHost) nativeAdmin(w http.ResponseWriter,op string,raw []byte){
 func envInt(name string,fallback int)int{if x:=os.Getenv(name);x!=""{v,e:=strconv.Atoi(x);must(e);return v};return fallback}
 func serveHost(){
  gameID:=os.Getenv("HOJA_HOST_GAME");if gameID==""{gameID="puzzle-bubble"}
- if gameID!="puzzle-bubble"&&(os.Getenv("HOJA_CONTROL_CONFIG")!=""||os.Getenv("HOJA_POOL_CONFIG")!=""||os.Getenv("HOJA_STUDENT_BIND")!=""){must(errors.New("extra games are loopback candidates only"))}
+ if gameID!="puzzle-bubble"&&(os.Getenv("HOJA_CONTROL_CONFIG")!=""||os.Getenv("HOJA_POOL_CONFIG")!=""||os.Getenv("HOJA_STUDENT_BIND")!=""){
+  if gameID!="infinite-stairs"||os.Getenv("HOJA_EXTRA_POOL_CANDIDATE")!="1"||os.Getenv("HOJA_CONTROL_CONFIG")==""||os.Getenv("HOJA_POOL_CONFIG")==""||os.Getenv("HOJA_STUDENT_BIND")==""{must(errors.New("extra games require explicit qualified candidate configuration"))}
+ }
  if gameID!="puzzle-bubble"&&os.Getenv("HOJA_RESULT_DIR")==""{must(errors.New("extra game requires dedicated result directory"))}
  h,e:=newMatchHostForGame(envInt("HOJA_HOST_SEATS",30),envInt("HOJA_HOST_DURATION_MS",30000),gameID);must(e);defer h.shutdown()
  dir:=os.Getenv("HOJA_RESULT_DIR");if dir==""&&os.Getenv("HOJA_CONTROL_CONFIG")!=""{must(errors.New("control requires persistent result directory"))};if dir==""{dir,e=os.MkdirTemp("","hoja-results-");must(e)}

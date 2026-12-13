@@ -248,6 +248,7 @@ func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage
 		if string(q.Payload) != "{}" {
 			return "rejected", object(map[string]any{})
 		}
+		if c.h.gameID=="infinite-stairs"{return "ok",object(map[string]any{"schema":1,"games":[]string{c.h.gameID},"modes":map[string]bool{"individual":true},"maxClasses":1,"maxSeats":c.h.capacity,"maxRounds":1,"formats":[]string{"single"},"cancelWaiting":false,"end":false,"rematch":false,"resultAck":true,"durationMs":40000})}
 		return "ok", object(map[string]any{"schema": 1, "games": []string{"puzzle-bubble"}, "modes": map[string]bool{"individual": true, "class": true, "team": false}, "maxClasses": 2, "maxSeats": c.h.capacity, "maxRounds": 1, "formats": []string{"single"}, "cancelWaiting": false, "end": false, "rematch": false, "resultAck": true})
 	}
 	if status, payload, found := c.receipts.check(q); found {
@@ -321,6 +322,7 @@ func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage
 			SessionID     string `json:"sessionId"`
 			ReservationID string `json:"reservationId"`
 			Mode          string `json:"mode"`
+            GameID string `json:"gameId,omitempty"`
 			Classes       []struct {
 				Label    string `json:"label"`
 				Capacity int    `json:"capacity"`
@@ -332,7 +334,7 @@ func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage
 			DurationMS int  `json:"durationMs"`
 			Expected   *int `json:"expected"`
 		}
-		if strictDecode(q.Payload, &v) != nil || v.ReservationID != q.ReservationID || !safeSessionID.MatchString(v.SessionID) {
+		if strictDecode(q.Payload, &v) != nil || v.ReservationID != q.ReservationID || !safeSessionID.MatchString(v.SessionID) || (c.h.gameID!="puzzle-bubble"&&v.GameID!=c.h.gameID) || (v.GameID!=""&&v.GameID!=c.h.gameID) {
 			return "rejected", object(map[string]any{})
 		}
 		return c.receipts.transact(q, func() (string, json.RawMessage) {

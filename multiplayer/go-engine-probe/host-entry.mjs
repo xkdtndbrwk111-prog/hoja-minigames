@@ -7,7 +7,7 @@ import {createRosterEncoder,createFieldEncoder} from '../platform/match-wire.mjs
 import {B_SKILLS} from '../../src/shared/bubble-rules.mjs';
 import {CLASS_COLORS} from '../platform/admission.mjs';
 globalThis.hojaCreateRoom=raw=>{
- const config=JSON.parse(raw),gameId=config.gameId??'puzzle-bubble',extra=gameId!=='puzzle-bubble',makeRoom=(classes,options)=>new MatchRoom({classes,capacity:config.capacity,game:extra?extraGame(gameId,config.capacity):bubbleGame(options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
+ const config=JSON.parse(raw),gameId=config.gameId??'puzzle-bubble',extra=gameId!=='puzzle-bubble',makeRoom=(classes,options)=>new MatchRoom({classes,capacity:config.capacity,game:extra?extraGame(gameId,classes.reduce((n,c)=>n+c.numbers.length,0)):bubbleGame(options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
  let room=makeRoom(config.classes,config.options),settings={classes:config.classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length})),mode:config.options.mode,durationMs:config.options.durationMs,expected:null};
  let reportedRound=0,reservation=null;
  const result=(body,frames=[],close=[])=>({ok:true,body,frames,close});
@@ -25,7 +25,8 @@ globalThis.hojaCreateRoom=raw=>{
   const m=c.message??{};
   switch(c.op){
    case 'setup':{
-    if(extra)return error('isolated extra game: fixed startup configuration');
+    if(extra&&(gameId!=='infinite-stairs'||m.gameId!==gameId||m.reservationId===undefined||m.mode!=='individual'||m.durationMs!==40000))return error('unsupported extra game setup');
+    if(!extra&&m.gameId!==undefined&&m.gameId!==gameId)return error('wrong game');
     const bound=m.reservationId!==undefined;if(bound&&(!/^[a-f0-9]{48}$/.test(m.reservationId)||m.reservationId===m.sessionId||!/^[a-f0-9]{64}$/.test(c.setupDigest??'')))return error('invalid reservation');
     if(reservation){if(bound&&m.reservationId===reservation.reservationId&&m.sessionId===reservation.priorSessionId&&c.setupDigest===reservation.setupDigest)return result({...reservation,sessionId:room.sessionId,hostBoot:config.hostBoot});return error('reservation conflict');}
     if(m.sessionId!==room.sessionId||room.roster().length||room.startAt!==null||room.phase!=='waiting'||peers.size)return error('setup locked or stale session');
@@ -36,7 +37,13 @@ globalThis.hojaCreateRoom=raw=>{
     settings={classes:classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length,...(c.roster?{roster:c.roster}: {})})),mode:m.mode,durationMs:m.durationMs,expected:m.expected};reportedRound=0;if(bound){reservation={reservationId:m.reservationId,priorSessionId:m.sessionId,setupDigest:c.setupDigest};return result({...reservation,sessionId:room.sessionId,hostBoot:config.hostBoot});}return result({sessionId:room.sessionId});
    }
    case 'poolDisplay':{
-    if(extra)return error('extra game pool display not qualified');
+    if(extra){
+     if(gameId!=='infinite-stairs'||!reservation)return error('extra game pool display not qualified');
+     const board=room.scoreboard(),roster=room.roster(),players=new Map((board?.players??[]).map(p=>[p.id,p]));
+     const rows=roster.map(p=>({number:p.number,status:room.phase==='waiting'?'waiting':room.phase==='finished'?'finished':'racing',score:room.phase==='waiting'?0:players.get(p.id)?.score,connected:bySeat.has(p.id)})).sort((a,b)=>a.number-b.number);
+     if(rows.some(p=>!Number.isSafeInteger(p.score)||p.score<0))return error('race projection unavailable');
+     return result({schema:2,gameId,reservationId:reservation.reservationId,sessionId:room.sessionId,hostBoot:config.hostBoot,phase:room.phase,round:room.round,remainingMs:board?.remainingMs==null?null:Math.max(0,Math.ceil(board.remainingMs)),classes:[{slot:1,capacity:settings.classes[0].capacity,joined:rows.length,connected:rows.filter(p=>p.connected).length,alive:0,support:0,out:0,score:rows.reduce((n,p)=>n+p.score,0),students:rows}]});
+    }
     if(!reservation)return error('not bound');
     const board=room.scoreboard(),roster=room.roster(),players=new Map((board?.players??[]).map(p=>[p.id,p]));
     const classes=settings.classes.map((cls,i)=>{const seats=roster.filter(p=>p.classId===cls.id);let alive=0,support=0,out=0,score=0;for(const p of seats){const q=players.get(p.id);if(q?.status==='alive')alive++;else if(q?.status==='support')support++;else if(q?.status==='out')out++;score+=Number.isSafeInteger(q?.score)&&q.score>=0?q.score:0;}return {slot:i+1,capacity:cls.capacity,joined:seats.length,connected:seats.filter(p=>bySeat.has(p.id)).length,alive,support,out,score,students:seats.map(p=>{const q=players.get(p.id);return {number:p.number,status:q?.status??'waiting',score:Number.isSafeInteger(q?.score)&&q.score>=0?q.score:0,connected:bySeat.has(p.id)};}).sort((a,b)=>a.number-b.number)};});
