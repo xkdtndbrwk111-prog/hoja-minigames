@@ -2,9 +2,9 @@
 // accepts the game-specific result schema and physical capacity is measured.
 import {classroomGame} from './classroom-games.mjs';
 export const EXTRA_GAMES=Object.freeze({
- 'infinite-stairs':Object.freeze({engine:'stairs',mode:'race',min:2,max:30}),
- 'fish-bread':Object.freeze({engine:'bakery',mode:'coop',sizes:Object.freeze([2,4])}),
- 'dance':Object.freeze({engine:'dance',mode:'coop',sizes:Object.freeze([2])})
+ 'infinite-stairs':Object.freeze({engine:'stairs',mode:'race',min:2,max:30,durationMs:40000}),
+ 'fish-bread':Object.freeze({engine:'bakery',mode:'coop',sizes:Object.freeze([2,4]),durationMs:120000}),
+ 'dance':Object.freeze({engine:'dance',mode:'coop',sizes:Object.freeze([2]),durationMs:63000})
 });
 export function extraGame(gameId,capacity){
  const c=EXTRA_GAMES[gameId];
@@ -27,7 +27,7 @@ export function extraGame(gameId,capacity){
   }
   return {get phase(){return inner.phase},get round(){return inner.round},startRound:t=>inner.startRound(t),prepareNextRound(){throw Error('single round only')},command:(id,input)=>inner.command(id,input),step:()=>inner.step(),view:id=>({...inner.view(id),gameId,...(inner.phase==='waiting'?{round:1}:{})}),history,
    scoreboard(){const v=inner.scoreboard();if(c.mode==='race'){const state=inner.view(roster[0].id).state;return {...v,gameId,mode:c.mode,remainingMs:state?Math.max(0,Math.ceil(state.endAt-state.now)):null,players:v.players.map(p=>({...p,score:p.floor??null})),final:history()[0]??null};}
-    const first=inner.view(roster[0].id);return {...v,gameId,mode:c.mode,metrics:first.coop?.metrics??[],final:history()[0]??null};
+    const first=inner.view(roster[0].id);return {...v,gameId,mode:c.mode,metrics:first.coop?.metrics??[],remainingMs:v.remainingMs??null,final:history()[0]??null};
    }
   };
  }};

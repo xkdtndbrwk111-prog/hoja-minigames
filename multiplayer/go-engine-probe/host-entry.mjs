@@ -2,13 +2,14 @@
 import './host-compat.mjs';
 import {MatchRoom} from '../platform/match-room.mjs';
 import {bubbleGame} from '../advanced/bubble-game.mjs';
-import {extraGame} from '../platform/extra-native-games.mjs';
+import {extraGame,EXTRA_GAMES} from '../platform/extra-native-games.mjs';
 import {createRosterEncoder,createFieldEncoder} from '../platform/match-wire.mjs';
 import {B_SKILLS} from '../../src/shared/bubble-rules.mjs';
 import {CLASS_COLORS} from '../platform/admission.mjs';
 globalThis.hojaCreateRoom=raw=>{
  const config=JSON.parse(raw),gameId=config.gameId??'puzzle-bubble',extra=gameId!=='puzzle-bubble',makeRoom=(classes,options)=>new MatchRoom({classes,capacity:config.capacity,game:extra?extraGame(gameId,classes.reduce((n,c)=>n+c.numbers.length,0)):bubbleGame(options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
  let room=makeRoom(config.classes,config.options),settings={classes:config.classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length})),mode:config.options.mode,durationMs:config.options.durationMs,expected:null};
+ const coop=extra&&EXTRA_GAMES[gameId].mode==='coop';
  let reportedRound=0,reservation=null;
  const result=(body,frames=[],close=[])=>({ok:true,body,frames,close});
  const error=message=>({ok:false,error:message,frames:[],close:[]});
@@ -25,24 +26,26 @@ globalThis.hojaCreateRoom=raw=>{
   const m=c.message??{};
   switch(c.op){
    case 'setup':{
-    if(extra&&(gameId!=='infinite-stairs'||m.gameId!==gameId||m.reservationId===undefined||m.mode!=='individual'||m.durationMs!==40000))return error('unsupported extra game setup');
+    if(extra&&(m.gameId!==gameId||m.reservationId===undefined||m.mode!=='individual'||m.durationMs!==EXTRA_GAMES[gameId].durationMs))return error('unsupported extra game setup');
     if(!extra&&m.gameId!==undefined&&m.gameId!==gameId)return error('wrong game');
     const bound=m.reservationId!==undefined;if(bound&&(!/^[a-f0-9]{48}$/.test(m.reservationId)||m.reservationId===m.sessionId||!/^[a-f0-9]{64}$/.test(c.setupDigest??'')))return error('invalid reservation');
     if(reservation){if(bound&&m.reservationId===reservation.reservationId&&m.sessionId===reservation.priorSessionId&&c.setupDigest===reservation.setupDigest)return result({...reservation,sessionId:room.sessionId,hostBoot:config.hostBoot});return error('reservation conflict');}
     if(m.sessionId!==room.sessionId||room.roster().length||room.startAt!==null||room.phase!=='waiting'||peers.size)return error('setup locked or stale session');
     if(!['individual','class'].includes(m.mode)||!Array.isArray(m.classes)||m.classes.length!==(m.mode==='class'?2:1)||!Number.isInteger(m.durationMs)||m.durationMs<10000||m.durationMs>300000)return error('invalid settings');
     let total=0;const classes=[];for(const [i,c] of m.classes.entries()){if(!c||typeof c.label!=='string'||!Number.isInteger(c.capacity)||c.capacity<1||c.capacity>150)return error('invalid class');const linked=c.roster!==undefined;if(linked&&(!Array.isArray(c.roster)||c.roster.length!==c.capacity||c.roster.some(r=>!r||typeof r!=='object')))return error('invalid linked roster');total+=c.capacity;classes.push({id:String.fromCharCode(65+i),label:c.label,color:CLASS_COLORS[i],numbers:linked?c.roster.map(r=>r.number):Array.from({length:c.capacity},(_,j)=>j+1),...(linked?{roster:c.roster.map(r=>({number:r.number,name:r.name}))}:{})});}
-    if(total<2||total>config.capacity||!(m.expected===null||Number.isInteger(m.expected)&&m.expected>=2&&m.expected<=total))return error('invalid capacity or expected count');
+    if(total<2||total>config.capacity||coop&&m.expected!==null&&m.expected!==total||!(m.expected===null||Number.isInteger(m.expected)&&m.expected>=2&&m.expected<=total))return error('invalid capacity or expected count');
     try{room=makeRoom(classes,{...config.options,mode:m.mode,durationMs:m.durationMs});}catch(e){return error(String(e.message));}
     settings={classes:classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length,...(c.roster?{roster:c.roster}: {})})),mode:m.mode,durationMs:m.durationMs,expected:m.expected};reportedRound=0;if(bound){reservation={reservationId:m.reservationId,priorSessionId:m.sessionId,setupDigest:c.setupDigest};return result({...reservation,sessionId:room.sessionId,hostBoot:config.hostBoot});}return result({sessionId:room.sessionId});
    }
    case 'poolDisplay':{
     if(extra){
-     if(gameId!=='infinite-stairs'||!reservation)return error('extra game pool display not qualified');
+     if(!reservation)return error('extra game pool display not qualified');
      const board=room.scoreboard(),roster=room.roster(),players=new Map((board?.players??[]).map(p=>[p.id,p]));
-     const rows=roster.map(p=>({number:p.number,status:room.phase==='waiting'?'waiting':room.phase==='finished'?'finished':'racing',score:room.phase==='waiting'?0:players.get(p.id)?.score,connected:bySeat.has(p.id)})).sort((a,b)=>a.number-b.number);
+     const rows=roster.map(p=>({number:p.number,status:room.phase==='waiting'?'waiting':room.phase==='finished'?'finished':coop?'cooperating':'racing',score:coop||room.phase==='waiting'?0:players.get(p.id)?.score,connected:bySeat.has(p.id)})).sort((a,b)=>a.number-b.number);
      if(rows.some(p=>!Number.isSafeInteger(p.score)||p.score<0))return error('race projection unavailable');
-     return result({schema:2,gameId,reservationId:reservation.reservationId,sessionId:room.sessionId,hostBoot:config.hostBoot,phase:room.phase,round:room.round,remainingMs:board?.remainingMs==null?null:Math.max(0,Math.ceil(board.remainingMs)),classes:[{slot:1,capacity:settings.classes[0].capacity,joined:rows.length,connected:rows.filter(p=>p.connected).length,alive:0,support:0,out:0,score:rows.reduce((n,p)=>n+p.score,0),students:rows}]});
+     const metrics=coop&&room.phase!=='waiting'?Object.fromEntries((board?.metrics??[]).map(m=>[m.key,m.value])):null;
+     if(coop&&room.phase!=='waiting'&&(Object.keys(metrics).length!==(gameId==='fish-bread'?4:3)||Object.values(metrics).some(v=>!Number.isSafeInteger(v)||v<0)))return error('cooperative projection unavailable');
+     return result({schema:2,gameId,reservationId:reservation.reservationId,sessionId:room.sessionId,hostBoot:config.hostBoot,phase:room.phase,round:room.round,remainingMs:board?.remainingMs==null?null:Math.max(0,Math.ceil(board.remainingMs)),...(coop?{metrics}:{}),classes:[{slot:1,capacity:settings.classes[0].capacity,joined:rows.length,connected:rows.filter(p=>p.connected).length,alive:0,support:0,out:0,score:rows.reduce((n,p)=>n+p.score,0),students:rows}]});
     }
     if(!reservation)return error('not bound');
     const board=room.scoreboard(),roster=room.roster(),players=new Map((board?.players??[]).map(p=>[p.id,p]));
@@ -57,7 +60,7 @@ globalThis.hojaCreateRoom=raw=>{
    case 'self':try{return result(room.self(m));}catch(e){return error(String(e.message));}
    case 'correct':try{return result(room.correct(m));}catch(e){return error(String(e.message));}
    case 'release':{let body;try{body=room.release(m);}catch(e){return error(String(e.message));}const old=bySeat.get(m.id);if(old)disconnect(old);return {...result(body),revoked:old?[old]:[]};}
-   case 'prepare':{if(reservation&&(m.sessionId!==room.sessionId||room.phase!=='waiting'||room.startAt!==null))return error('bound round already started or stale');if(m.sessionId!==undefined&&m.sessionId!==room.sessionId)return error('stale session');let body;try{body=room.prepare(c.now,m.delayMs);}catch(e){return error(String(e.message));}return result(body,broadcast());}
+   case 'prepare':{if(coop&&reservation&&(room.roster().length!==settings.classes[0].capacity||bySeat.size!==settings.classes[0].capacity))return error('all cooperative seats must be connected');if(reservation&&(m.sessionId!==room.sessionId||room.phase!=='waiting'||room.startAt!==null))return error('bound round already started or stale');if(m.sessionId!==undefined&&m.sessionId!==room.sessionId)return error('stale session');let body;try{body=room.prepare(c.now,m.delayMs);}catch(e){return error(String(e.message));}return result(body,broadcast());}
    case 'tick':room.advance(c.now);return result(null);
    case 'broadcast':room.advance(c.now);return result(null,broadcast());
    case 'disconnect':disconnect(c.key);return result(null);
