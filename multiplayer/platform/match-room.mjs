@@ -21,6 +21,7 @@ export class MatchRoom{
  release({sessionId,id}){if(sessionId!==this.sessionId||!this.admissionOpen)throw Error('admission closed or stale session');this.#admission.release(id);this.#ids.delete(id);this.#prefs.delete(id);return {released:true};}
  scoreboard(){if(this.phase==='waiting')return {round:this.round,phase:'waiting',remainingMs:this.#startAt===null?null:Math.max(0,this.#startAt-this.#lastNow),players:[]};return this.#engine?.scoreboard?.()??null;}
  history(){return this.#engine?.history?.()??[];}
+ resetInput(id){if(!this.#ids.has(id))return false;return this.#engine?.resetInput?.(id)??false;}
  presence(id,online){if(!this.#ids.has(id)||typeof online!=='boolean')return false;return this.#engine?.presence?.(id,online)??false;}
  #clock(now){if(!Number.isFinite(now)||now<this.#lastNow)throw Error('clock regression');this.#lastNow=now;}
  prepare(now,delayMs){

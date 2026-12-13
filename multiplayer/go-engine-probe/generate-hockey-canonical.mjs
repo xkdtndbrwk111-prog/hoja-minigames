@@ -5,7 +5,7 @@ const source=readFileSync(new URL('../../src/js/hockey.js',import.meta.url),'utf
 const core=readFileSync(new URL('../../src/js/core.js',import.meta.url),'utf8');
 const marker='  /* ---------- Visual effects ---------- */',cut=source.indexOf(marker),a=core.indexOf('const SPECIALS='),b=core.indexOf('};',a);
 if(cut<0||a<0||b<0||source.indexOf(marker,cut+1)>=0)throw Error('canonical marker drift');
-const names=['phase','scores','clock','golden','puck','mallets','gauge','rallyHits','stats','lunch','drop','twin','shields','slowField','conquer','specialCut','serve','midX','ghosts','shot','goalWide','walls','iceTime','darkTime','darkSide','cannonWide','stageTime','possession','freeze','lastHitBy','W','H','bestRally'];
+const names=['phase','scores','clock','golden','puck','mallets','gauge','rallyHits','stats','lunch','drop','twin','shields','slowField','conquer','specialCut','serve','midX','ghosts','shot','goalWide','walls','iceTime','darkTime','darkSide','cannonWide','stageTime','possession','freeze','lastHitBy','W','H','bestRally','goalCamp','smashSide','puckHidden'];
 const prefix=`// Generated hockey.js SHA256 ${createHash('sha256').update(source).digest('hex')}
 export function rng(seed){let x=seed>>>0;return()=>{x=(x+0x6D2B79F5)>>>0;let t=Math.imul(x^(x>>>15),1|x);t^=t+Math.imul(t^(t>>>7),61|t);return ((t^(t>>>14))>>>0)/4294967296;};}
 export function createSim({seed=1,device='tablet',tabletH=760,choices:initialChoices=['HOJA','NAHANSANG'],stage='basic',aiLevel:initialAI=0,clockNow=()=>0}={}){
@@ -18,10 +18,10 @@ export function createSim({seed=1,device='tablet',tabletH=760,choices:initialCho
  const SPECIALS=${core.slice(a+15,b+1)};
  let choices=[...initialChoices],activeStage=stage,soundMode='all',ac=null,bgmNode=null;
  const reducedMotion=true,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
- const sfx=k=>ev('sfx',k),cheer=()=>ev('cheer'),victoryJingle=()=>ev('jingle'),roundBegin=()=>ev('roundBegin'),roundFinish=()=>ev('roundFinish');
+ const sfx=(k,gain=1,pitch=1)=>ev('sfx',k,gain,pitch),cheer=(gain=1)=>ev('cheer',gain),victoryJingle=()=>ev('jingle'),roundBegin=()=>ev('roundBegin'),roundFinish=()=>ev('roundFinish');
  const tournamentResult=()=>false,portraitFor=()=>'',gamePlayerName=i=>'P'+i;
  ${['setBgmTempo','playMood','roundClose','hofWin','syncCharacterUI','leaveGame','enterSelection','remember','applySoundMode','playBgm','fitGameHeadline','tryOpen','setTimeout'].map(n=>'function '+n+'(){}').join('\n')}
- const kick=()=>{},burst=(x,y,n)=>ev('burst',Math.round(x),Math.round(y),n),floatText=(x,y,t)=>ev('text',t);
+ const kick=n=>ev('shake',n),burst=(x,y,n,colors,speed,confetti=false)=>ev('burst',Math.round(x),Math.round(y),n,colors,speed,confetti),floatText=(x,y,t,color,size=28,ttl=1)=>ev('text',t,Math.round(clamp(x,TABLET?60:110,W-(TABLET?60:110))),Math.round(clamp(y,TABLET?170:44,H-(TABLET?170:40))),color,size,ttl);
 `;
 const suffix=`
  aiLevel=initialAI;inGame=true;resetMatch();
