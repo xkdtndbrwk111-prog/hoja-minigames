@@ -166,3 +166,16 @@ jobs:
         with:
           name: embedded-engine-probe
           path: multiplayer/go-engine-probe/package/
+  bubble-offline-review:
+    runs-on: ubuntu-24.04
+    if: github.ref_name == 'candidate/bubble-team-76-20261213'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node multiplayer/suite/build-bubble-review.mjs /tmp/hoja-bubble-playable.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bubble-playable-offline-review
+          path: /tmp/hoja-bubble-playable.html
