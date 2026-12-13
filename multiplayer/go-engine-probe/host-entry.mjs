@@ -71,7 +71,7 @@ globalThis.hojaCreateRoom=raw=>{
     let seat;try{seat=room.authenticate(m.playerToken);}catch{return error('unauthorized');}
     room.advance(c.now);const old=bySeat.get(seat.id);if(old){if(hockey){peers.delete(old);bySeat.delete(seat.id);}else disconnect(old);}
     const p={key:c.key,id:seat.id,round:0,after:0,fieldAfter:0,lastRequest:0,roster:m.rosterCache===true?createRosterEncoder({patch:m.rosterPatch===true}):null,field:m.fieldDelta===true?createFieldEncoder():null};
-    peers.set(c.key,p);bySeat.set(seat.id,c.key);if(hockey)room.presence(seat.id,true);return result(null,[frame(p,'welcome',{},true)],old?[old]:[]);
+    peers.set(c.key,p);bySeat.set(seat.id,c.key);if(hockey){room.resetInput(seat.id);room.presence(seat.id,true);}return result(null,[frame(p,'welcome',hockey?{inputSequenceStart:0,presentationVersion:2}:{},true)],old?[old]:[]);
    }
    case 'message':{
     const p=peers.get(c.key);if(!p||bySeat.get(p.id)!==c.key||!Number.isSafeInteger(m.requestId)||m.requestId<=p.lastRequest||!['choice','input'].includes(m.type))return error('invalid request');

@@ -9,7 +9,7 @@ export const HOCKEY_PROFILE=Object.freeze({device:'tablet',tabletH:760});
 export const CHARACTER_IDS=Object.freeze(['HOJA','NAHANSANG','SUMAKSAE','CHILJIDO_ELDER','MURYEONG_KING','BANGASAYUSANG','GWANGGAETO_KING']);
 export const STAGE_IDS=Object.freeze(['basic','posts','patrol','speed','items']);
 const GRACE_TICKS=15*HOCKEY_HZ,RESUME_TICKS=3*HOCKEY_HZ,MAX_SAMPLES=16,SEQ_WINDOW=256,OFFSET_WINDOW_MS=2000,EVENT_KEEP=512;
-const FX_CODE={burst:'b',sfx:'s',text:'t',cheer:'c',jingle:'j'};
+const FX_CODE={burst:'b',sfx:'s',text:'t',cheer:'c',jingle:'j',shake:'k'};
 const q=v=>Math.round(v),q1=v=>Math.round(v*10)/10;
 
 // Per-seat timestamped input buffer. Samples carry the client's monotonic clock (ms).
@@ -81,14 +81,16 @@ export class HockeyMatch{
   // Seat = side. The canonical "finger down" flag is held for the whole match: lifting a finger
   // only stops the mallet (candidate rule), it never stalls the ready/countdown phases.
   this.sim.holdSeats();
-  this.characters=picks;this.meta=Object.freeze({characters:picks,w:this.sim.ctx.W,h:this.sim.ctx.H,stage:this.stage});this.waiting=false;this.state=[...this.online.values()].every(Boolean)?'live':'paused';this.#emit('start',{characters:picks,stage:this.stage});
+  this.characters=picks;this.meta=Object.freeze({characters:picks,w:this.sim.ctx.W,h:this.sim.ctx.H,stage:this.stage,presentationVersion:2});this.waiting=false;this.state=[...this.online.values()].every(Boolean)?'live':'paused';this.#emit('start',{characters:picks,stage:this.stage});
  }
  nowMs(){return this.tick*TICK_MS;}
  command(id,input){
   const side=this.side(id);if(side<0||this.result||this.waiting||this.state!=='live'||!this.online.get(id))return false;
   return this.buffers.get(id).push(input,this.nowMs());
  }
- // Host hook (proposed contract): WS seat online/offline.
+ // Authenticated new socket (including replacement/reload): reset only this seat's input clock and sequence. Old socket is fenced by host.
+ resetInput(id){const side=this.side(id);if(side<0||this.result)return false;this.buffers.set(id,new InputBuffer(this.bufferMs));this.#stopMallet(side);return true;}
+ // Host hook: WS seat online/offline.
  presence(id,online){
   if(this.side(id)<0||this.online.get(id)===online)return false;
   this.online.set(id,online);
@@ -119,13 +121,14 @@ export class HockeyMatch{
  #drain(){
   const ev=this.sim.events;if(!ev.length)return;
   const merged=new Map();
-  for(const e of ev){const key=e[0]+':'+(e[0]==='sfx'||e[0]==='text'?e[1]:'');const m=merged.get(key);if(m)m.n++;else merged.set(key,{kind:e[0],a:e.slice(1),n:1});}
+  for(const e of ev){const key=JSON.stringify(e);const m=merged.get(key);if(m)m.n++;else merged.set(key,{kind:e[0],a:e.slice(1),n:1});}
   ev.length=0;
-  // Compact wire form: [seq,tick,code,...]. b=burst(x,y,count), s=sound(name,repeats), t=floating text, c=cheer, j=jingle.
+  // Presentation v2: old event prefixes retained. Full original parameters appended; only identical events coalesce.
   for(const m of merged.values()){
    if(m.kind==='roundBegin'||m.kind==='roundFinish')continue;
    const seq=++this.eventSeq,code=FX_CODE[m.kind];
-   this.events.push(m.kind==='burst'?[seq,this.tick,code,m.a[0],m.a[1],m.a[2]]:m.kind==='sfx'||m.kind==='text'?[seq,this.tick,code,m.a[0],m.n]:[seq,this.tick,code]);
+   if(!code)continue;
+   this.events.push(m.kind==='burst'?[seq,this.tick,code,...m.a,m.n]:m.kind==='sfx'||m.kind==='text'?[seq,this.tick,code,m.a[0],m.n,...m.a.slice(1)]:[seq,this.tick,code,...m.a]);
   }
   if(this.events.length>EVENT_KEEP)this.events.splice(0,this.events.length-EVENT_KEEP);
  }
@@ -148,7 +151,9 @@ export class HockeyMatch{
    m:c.mallets.map(m=>[q(m.x),q(m.y),q(m.r),m.frozen>0?1:0,m.sticky>0?1:0]),
    ga:c.gauge.map(q),sh:c.shields.map(q1),sl:[c.slowField.side,q1(c.slowField.time)],cq:[c.conquer.side,q1(c.conquer.time)],
    gw:c.goalWide.map(q1),wl:c.walls.map(q1),ic:q1(c.iceTime),dk:[c.darkSide,q1(c.darkTime)],cw:c.cannonWide,
-   tw:c.twin&&[q(c.twin.x),q(c.twin.y)],it:c.drop&&[q(c.drop.x),q(c.drop.y)],lu:c.lunch.map(b=>[b.kind,q(b.x),q(b.y)]),
+   tw:c.twin&&[q(c.twin.x),q(c.twin.y)],it:c.drop&&[q(c.drop.x),q(c.drop.y)],lu:c.lunch.map(b=>[b.kind,q(b.x),q(b.y),b.owner]),
+   sa:c.specialCut.time>0&&c.specialCut.aim?[q(c.specialCut.aim.x0),q(c.specialCut.aim.y0),q(c.specialCut.aim.vx),q(c.specialCut.aim.vy)]:null,
+   gc:c.goalCamp.map(v=>[q1(v.time),v.penalty?1:0]),ss:c.smashSide,phd:c.puckHidden?1:0,
    sp:c.specialCut.time>0?[c.specialCut.attacker,q1(c.specialCut.time)]:0,sv:c.serve&&[c.serve.side,q1(c.serve.time)],
    ra:c.rallyHits,stg:Math.round(c.stageTime*1000),rs:this.state==='resume'?Math.ceil(this.resumeLeft/HOCKEY_HZ):0};
  }

@@ -6,7 +6,7 @@ async function until(fn,stage,ms=20000){const end=Date.now()+ms;while(Date.now()
 let base,admin;
 async function post(path,body={},auth=false){const r=await fetch(base+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+admin}:{})},body:JSON.stringify(body)});return {status:r.status,body:await r.json()}}
 async function must(path,body,auth=false){const r=await post(path,body,auth);assert.equal(r.status,200,path);return r.body}
-function peer(cred){const q={view:null,acks:new Map(),ws:new WebSocket(base.replace('http:','ws:')+'/match',{origin:base})};clients.push(q);q.ws.on('open',()=>q.ws.send(JSON.stringify({type:'hello',version:1,sessionId:cred.sessionId,playerToken:cred.playerToken})));q.ws.on('error',()=>{});q.ws.on('message',d=>{const v=JSON.parse(d);if(v.view)q.view=v.view;if(v.type==='ack')q.acks.set(v.requestId,v.accepted)});return q}
+function peer(cred){const q={view:null,acks:new Map(),ws:new WebSocket(base.replace('http:','ws:')+'/match',{origin:base})};clients.push(q);q.ws.on('open',()=>q.ws.send(JSON.stringify({type:'hello',version:1,sessionId:cred.sessionId,playerToken:cred.playerToken})));q.ws.on('error',()=>{});q.ws.on('message',d=>{const v=JSON.parse(d);if(v.view)q.view=v.view;if(v.type==='welcome')q.welcome=v;if(v.type==='ack')q.acks.set(v.requestId,v.accepted)});return q}
 const send=(q,id,input)=>q.ws.send(JSON.stringify({type:'input',requestId:id,round:1,input}));
 try{
  const m=await until(()=>out.match(/GO_HOST_READY ([^ ]+) ([a-f0-9]+)\n/),'ready');base='http://'+m[1];admin=m[2];
@@ -15,9 +15,11 @@ try{
  let x=peer(a),y=peer(b);await until(()=>x.view?.phase==='waiting'&&y.view?.phase==='waiting','waiting');
  x.ws.send(JSON.stringify({type:'choice',requestId:1,round:1,character:'HOJA'}));y.ws.send(JSON.stringify({type:'choice',requestId:1,round:1,character:'SUMAKSAE'}));
  await until(()=>x.acks.get(1)&&y.acks.get(1),'choice');await must('admin/prepare',{delayMs:300},true);
- await until(()=>x.view?.phase==='playing'&&y.view?.phase==='playing','playing');assert.deepEqual(x.view.meta.characters,['HOJA','SUMAKSAE']);assert.equal(x.view.meta.w,1440);assert.equal(x.view.side,0);assert.equal(y.view.side,1);
+ await until(()=>x.view?.phase==='playing'&&y.view?.phase==='playing','playing');assert.deepEqual(x.view.meta.characters,['HOJA','SUMAKSAE']);assert.equal(x.view.meta.w,1440);assert.equal(x.view.side,0);assert.equal(y.view.side,1);assert.equal(x.welcome.inputSequenceStart,0);assert.equal(x.view.meta.presentationVersion,2);assert.equal(x.view.field.state.gc.length,2);assert.ok('sa' in x.view.field.state&&'ss' in x.view.field.state&&'phd' in x.view.field.state);
  const initial=x.view.field.state.m[0][1];send(x,2,{seq:0,s:[[performance.now(),200,100]]});await until(()=>x.acks.has(2),'input ACK');assert.equal(x.acks.get(2),true);await until(()=>Math.abs(x.view.field.state.m[0][1]-initial)>20,'authoritative mallet motion');
  send(x,3,{seq:0,s:[[performance.now(),100,100]]});await until(()=>x.acks.has(3),'replay ACK');assert.equal(x.acks.get(3),false);
+ const priorX=x;x=peer(a);await until(()=>x.welcome&&x.view?.phase==='playing','active socket replacement');assert.equal(x.welcome.inputSequenceStart,0);assert.equal(x.view.field.state.st,'live');assert.equal(x.view.selfId,a.id);
+ send(x,1,{seq:0,s:[[0,230,330]]});await until(()=>x.acks.has(1),'replacement reset ACK');assert.equal(x.acks.get(1),true);await until(()=>priorX.ws.readyState===WebSocket.CLOSED,'previous socket fenced');
  y.ws.terminate();await until(()=>x.view.field.state.st==='paused','paused');const clock=x.view.field.state.cl;await wait(250);assert.equal(x.view.field.state.cl,clock);
  y=peer(b);await until(()=>y.view?.field?.state?.st==='resume','reconnect countdown');assert.equal(y.view.selfId,b.id);await until(()=>x.view.field.state.st==='live','resumed',8000);
  send(y,1,{seq:0,s:[[performance.now(),1300,650]]});await until(()=>y.acks.has(1),'reset sequence');assert.equal(y.acks.get(1),true);
