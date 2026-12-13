@@ -1,5 +1,8 @@
 // Same canonical room, admission and wire logic as Node. Only Go may invoke this bridge.
 import './host-compat.mjs';
+import {HockeyTournament} from '../platform/hockey-tournament.mjs';
+// Internal trusted factory only; no HTTP/WS/control dispatch to it yet.
+globalThis.hojaCreateHockeyTournament=raw=>new HockeyTournament(JSON.parse(raw));
 import {MatchRoom} from '../platform/match-room.mjs';
 import {hockeyGame} from './hockey-game.mjs';
 import {bubbleGame} from '../advanced/bubble-game.mjs';

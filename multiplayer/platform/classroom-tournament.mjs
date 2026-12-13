@@ -1,4 +1,5 @@
 // Existing src/js/tournament.js bracket helpers, no coin or storage UI.
+import {planTeamPairs} from './team-pairing.mjs';
   function tmShuffle(list,rng=Math.random){
     const out=list.slice();for(let i=out.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[out[i],out[j]]=[out[j],out[i]];}return out;
   }
@@ -28,19 +29,21 @@
   // Compact single elimination: store only played matches. Direct seeds are
   // carried into the next round, not represented as fake wins or empty cards.
   function tmSize(n){return n>32?40:n>24?32:n>16?24:2**Math.ceil(Math.log2(n));}
-  function tmCompact(ids,rng=Math.random){
+  function tmCompact(ids,rng=Math.random,firstDraw=null){
     if(!Array.isArray(ids)||ids.length<2||ids.length>40||new Set(ids).size!==ids.length)throw Error('invalid entrants');
-    const p=2**Math.floor(Math.log2(ids.length)),extra=ids.length-p,sh=tmShuffle(ids,rng);
+    const p=2**Math.floor(Math.log2(ids.length)),extra=ids.length-p,sh=firstDraw?[...firstDraw.unpaired]:tmShuffle(ids,rng);
+    const firstPairs=firstDraw?firstDraw.pairs.map(x=>[x.a,x.b]):null;
     const prelim=[],slots=[],rounds=[];
     // Spread prelim winners across opposite main matches before filling both sides.
     const positions=tmShuffle(Array.from({length:p/2},(_,i)=>i),rng).map(i=>i*2+(rng()<.5?0:1));
     const candidates=positions.concat(tmShuffle(positions.map(i=>i^1),rng));
     const chosen=new Set(candidates.slice(0,extra));
     for(let i=0;i<p;i++){
-      if(chosen.has(i)){const j=prelim.length;prelim.push({a:sh.shift(),b:sh.shift(),winner:null,slot:i});slots.push({ref:[0,j]});}
+      if(chosen.has(i)){const j=prelim.length;const [a,b]=firstPairs?firstPairs.shift():[sh.shift(),sh.shift()];prelim.push({a,b,winner:null,slot:i});slots.push({ref:[0,j]});}
       else slots.push({id:sh.shift()});
     }
     if(extra)rounds.push(prelim);
+    if(firstPairs&&!extra){slots.length=0;for(const [a,b] of firstPairs)slots.push({id:a},{id:b});}
     let feeds=slots;
     while(feeds.length>=2){
       const ri=rounds.length,ms=[];
@@ -97,4 +100,13 @@ export class ClassroomTournament{
  // Trusted completed game-server result only. Not exposed to student endpoints.
  accept({sessionId,key,winner,finished}){const a=this.#active;if(!a||finished!==true||a.sessionId!==sessionId||a.key!==key||![a.a,a.b].includes(winner))return false;const n=tmPlanNext(this.#t);if(!tmPlanResolve(this.#t,n,winner))return false;this.#active=null;this.#revision++;return true;}
  view(){return {revision:this.#revision,completed:this.#t.completed,total:tmTotal(this.#t),champion:tmChampion(this.#t),next:this.next(),active:this.#active?{...this.#active}:null,rounds:structuredClone(this.#t.rounds),groups:structuredClone(this.#t.groups)};}
+}
+
+// Same compact single-elimination bracket, but constrain ONLY the first actual
+// round (preliminary round for non-powers of two). Class IDs are trusted inputs.
+export function planCrossClassTournament(entrants,seed){
+ if(!Array.isArray(entrants)||entrants.length<2||entrants.length>40)throw Error('invalid tournament size');
+ const n=entrants.length,p=2**Math.floor(Math.log2(n)),k=n===p?n/2:n-p;
+ const draw=planTeamPairs(entrants.map(x=>({id:x.id,groupId:x.classId})),k,seed);
+ return tmCompact(entrants.map(x=>x.id),tmSeeded(seed),draw);
 }
