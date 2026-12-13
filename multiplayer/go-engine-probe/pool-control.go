@@ -65,6 +65,44 @@ func controlBind(bind string) (netip.Addr, error) {
 	}
 	return ip, nil
 }
+func writableControlDir(dir string) error {
+	f, e := os.CreateTemp(dir, ".control-write-probe-")
+	if e != nil {
+		return e
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	if _, e = f.Write([]byte{0}); e != nil {
+		f.Close()
+		return e
+	}
+	if e = f.Sync(); e != nil {
+		f.Close()
+		return e
+	}
+	if e = f.Close(); e != nil {
+		return e
+	}
+	if e = os.Remove(name); e != nil {
+		return e
+	}
+	return syncDir(dir)
+}
+func overlapsDir(a, b string) bool {
+	a, e := filepath.EvalSymlinks(a)
+	if e != nil {
+		return true
+	}
+	b, e = filepath.EvalSymlinks(b)
+	if e != nil {
+		return true
+	}
+	inside := func(x, y string) bool {
+		rel, e := filepath.Rel(x, y)
+		return e != nil || rel == "." || (!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && rel != "..")
+	}
+	return inside(a, b) || inside(b, a)
+}
 func openControl(h *matchHost, file string) (*controlService, error) {
 	if h.pool == nil || h.store == nil {
 		return nil, errors.New("control requires pool and result store")
@@ -107,6 +145,9 @@ func openControl(h *matchHost, file string) (*controlService, error) {
 	receipts, e := openControlReceipts(cfg.ReceiptDir)
 	if e != nil {
 		return nil, e
+	}
+	if overlapsDir(receipts.dir, h.store.dir) || writableControlDir(receipts.dir) != nil || writableControlDir(h.store.dir) != nil {
+		return nil, errors.New("control storage unavailable")
 	}
 	nonces, e := poolcontrol.NewNonceCache(1024)
 	if e != nil {

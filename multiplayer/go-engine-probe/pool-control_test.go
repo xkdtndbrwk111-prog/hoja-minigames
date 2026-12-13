@@ -38,7 +38,7 @@ func signedControlAt(key []byte, boot, cmd, nonce, action, res string, payload a
 	return b
 }
 func TestControlReceiptsDurability(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "receipts")
 	s, e := openControlReceipts(dir)
 	if e != nil {
 		t.Fatal(e)
@@ -83,7 +83,7 @@ func TestControlReceiptsDurability(t *testing.T) {
 	}
 }
 func TestControlPendingQuarantine(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "receipts")
 	s, e := openControlReceipts(dir)
 	if e != nil {
 		t.Fatal(e)
@@ -114,7 +114,7 @@ func TestControlTLSActualRequests(t *testing.T) {
 		t.Fatal(e)
 	}
 	h.pool = &poolDiscovery{ident: poolIdentity{ID: "game-1", Boot: h.boot}, key: []byte(strings.Repeat("p", 32))}
-	receipts, e := openControlReceipts(t.TempDir())
+	receipts, e := openControlReceipts(filepath.Join(t.TempDir(), "receipts"))
 	if e != nil {
 		t.Fatal(e)
 	}
