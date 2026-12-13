@@ -8,3 +8,7 @@ for(const name of readdirSync(join(root,'src/assets/images/core/portraits')))if(
 for(const name of new Set([...Object.values(SFX_FILES).flat(),...Object.values(BGM_POOLS).flat()]))for(const path of ['audio/'+name+'.ogg','audio/backup/'+name+'.mp3'])if(existsSync(join(root,'src/assets',path)))copy('src/assets/'+path,'art/'+path);
 
 for(const name of new Set([...Object.values(SFX_FILES).flat(),...Object.values(BGM_POOLS).flat()]))if(!existsSync(join(output,'art/audio/backup/'+name+'.mp3')))throw Error('missing MP3 fallback '+name);
+
+// Explicit isolated extra-game client allowlist; no production entrypoint change.
+for(const name of ['native.html','native-player.mjs','adapters.mjs','style.css'])copy('multiplayer/classroom-probe/'+name);
+for(const name of ['match-scene.mjs','landscape-game.mjs','game-layout.mjs','hud-model.mjs','hud-renderer.mjs','survival-hud-model.mjs','survival-hud-renderer.mjs','character-picker.mjs','character-picker-model.mjs','hud.css','match-transport.mjs','match-wire.mjs','character-picker.css'])copy('multiplayer/platform/'+name);

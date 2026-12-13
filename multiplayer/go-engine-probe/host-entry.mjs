@@ -2,11 +2,12 @@
 import './host-compat.mjs';
 import {MatchRoom} from '../platform/match-room.mjs';
 import {bubbleGame} from '../advanced/bubble-game.mjs';
+import {extraGame} from '../platform/extra-native-games.mjs';
 import {createRosterEncoder,createFieldEncoder} from '../platform/match-wire.mjs';
 import {B_SKILLS} from '../../src/shared/bubble-rules.mjs';
 import {CLASS_COLORS} from '../platform/admission.mjs';
 globalThis.hojaCreateRoom=raw=>{
- const config=JSON.parse(raw),makeRoom=(classes,options)=>new MatchRoom({classes,capacity:config.capacity,game:bubbleGame(options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
+ const config=JSON.parse(raw),gameId=config.gameId??'puzzle-bubble',extra=gameId!=='puzzle-bubble',makeRoom=(classes,options)=>new MatchRoom({classes,capacity:config.capacity,game:extra?extraGame(gameId,config.capacity):bubbleGame(options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
  let room=makeRoom(config.classes,config.options),settings={classes:config.classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length})),mode:config.options.mode,durationMs:config.options.durationMs,expected:null};
  let reportedRound=0,reservation=null;
  const result=(body,frames=[],close=[])=>({ok:true,body,frames,close});
@@ -24,6 +25,7 @@ globalThis.hojaCreateRoom=raw=>{
   const m=c.message??{};
   switch(c.op){
    case 'setup':{
+    if(extra)return error('isolated extra game: fixed startup configuration');
     const bound=m.reservationId!==undefined;if(bound&&(!/^[a-f0-9]{48}$/.test(m.reservationId)||m.reservationId===m.sessionId||!/^[a-f0-9]{64}$/.test(c.setupDigest??'')))return error('invalid reservation');
     if(reservation){if(bound&&m.reservationId===reservation.reservationId&&m.sessionId===reservation.priorSessionId&&c.setupDigest===reservation.setupDigest)return result({...reservation,sessionId:room.sessionId,hostBoot:config.hostBoot});return error('reservation conflict');}
     if(m.sessionId!==room.sessionId||room.roster().length||room.startAt!==null||room.phase!=='waiting'||peers.size)return error('setup locked or stale session');
@@ -34,6 +36,7 @@ globalThis.hojaCreateRoom=raw=>{
     settings={classes:classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length,...(c.roster?{roster:c.roster}: {})})),mode:m.mode,durationMs:m.durationMs,expected:m.expected};reportedRound=0;if(bound){reservation={reservationId:m.reservationId,priorSessionId:m.sessionId,setupDigest:c.setupDigest};return result({...reservation,sessionId:room.sessionId,hostBoot:config.hostBoot});}return result({sessionId:room.sessionId});
    }
    case 'poolDisplay':{
+    if(extra)return error('extra game pool display not qualified');
     if(!reservation)return error('not bound');
     const board=room.scoreboard(),roster=room.roster(),players=new Map((board?.players??[]).map(p=>[p.id,p]));
     const classes=settings.classes.map((cls,i)=>{const seats=roster.filter(p=>p.classId===cls.id);let alive=0,support=0,out=0,score=0;for(const p of seats){const q=players.get(p.id);if(q?.status==='alive')alive++;else if(q?.status==='support')support++;else if(q?.status==='out')out++;score+=Number.isSafeInteger(q?.score)&&q.score>=0?q.score:0;}return {slot:i+1,capacity:cls.capacity,joined:seats.length,connected:seats.filter(p=>bySeat.has(p.id)).length,alive,support,out,score,students:seats.map(p=>{const q=players.get(p.id);return {number:p.number,status:q?.status??'waiting',score:Number.isSafeInteger(q?.score)&&q.score>=0?q.score:0,connected:bySeat.has(p.id)};}).sort((a,b)=>a.number-b.number)};});
@@ -61,7 +64,7 @@ globalThis.hojaCreateRoom=raw=>{
    case 'message':{
     const p=peers.get(c.key);if(!p||bySeat.get(p.id)!==c.key||!Number.isSafeInteger(m.requestId)||m.requestId<=p.lastRequest||!['choice','input'].includes(m.type))return error('invalid request');
     p.lastRequest=m.requestId;
-    const accepted=m.type==='choice'?room.choose(p.id,{round:m.round,character:m.character},c.now):room.command(p.id,{round:m.round,seq:m.seq,action:m.action,angle:m.angle,slot:m.slot},c.now);
+    const accepted=m.type==='choice'?room.choose(p.id,{round:m.round,character:m.character},c.now):room.command(p.id,extra?{round:m.round,seq:m.seq,action:m.action}:{round:m.round,seq:m.seq,action:m.action,angle:m.angle,slot:m.slot},c.now);
     return result(null,[frame(p,'ack',{requestId:m.requestId,accepted})]);
    }
    default:throw Error('unknown host operation');

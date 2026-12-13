@@ -16,10 +16,12 @@ import (
 type completedRound struct{SessionID string `json:"sessionId"`;Result json.RawMessage `json:"result"`}
 type resultRecord struct{Schema int `json:"schema"`;ResultID string `json:"resultId"`;SessionID string `json:"sessionId"`;GameID string `json:"gameId"`;Round int `json:"round"`;RulesBuild string `json:"rulesBuild"`;Digest string `json:"digest"`;Result json.RawMessage `json:"result"`}
 type resultDelivery struct{resultRecord;Acked bool `json:"acked"`}
-type resultStore struct{dir string}
+type resultStore struct{dir string;gameID string}
 var safeResultID=regexp.MustCompile(`^[a-f0-9]{48}-[1-9][0-9]{0,2}$`)
 var safeSessionID=regexp.MustCompile(`^[a-f0-9]{48}$`)
-func openResultStore(dir string)(*resultStore,error){if dir==""{return nil,errors.New("missing result directory")};if e:=os.MkdirAll(dir,0700);e!=nil{return nil,e};if e:=syncDir(dir);e!=nil{return nil,e};return &resultStore{dir},nil}
+func openResultStore(dir string)(*resultStore,error){return openGameResultStore(dir,"puzzle-bubble")}
+func openGameResultStore(dir,gameID string)(*resultStore,error){
+ if gameID!="puzzle-bubble"&&gameID!="infinite-stairs"&&gameID!="fish-bread"&&gameID!="dance"{return nil,errors.New("unsupported result game")};if dir==""{return nil,errors.New("missing result directory")};if e:=os.MkdirAll(dir,0700);e!=nil{return nil,e};if e:=syncDir(dir);e!=nil{return nil,e};return &resultStore{dir,gameID},nil}
 func syncDir(dir string)error{d,e:=os.Open(dir);if e!=nil{return e};defer d.Close();return d.Sync()}
 func atomicFile(dir,name string,b []byte)error{
  f,e:=os.CreateTemp(dir,".pending-");if e!=nil{return e};tmp:=f.Name();defer os.Remove(tmp)
@@ -28,12 +30,13 @@ func atomicFile(dir,name string,b []byte)error{
 }
 func digestResult(raw json.RawMessage)(string,error){b,e:=json.Marshal(raw);if e!=nil{return "",e};return fmt.Sprintf("%x",sha256.Sum256(b)),nil}
 func (s *resultStore) read(id string)(resultRecord,error){
- if !safeResultID.MatchString(id){return resultRecord{},errors.New("invalid result id")};b,e:=os.ReadFile(filepath.Join(s.dir,id+".json"));if e!=nil{return resultRecord{},e};var r resultRecord;if e=json.Unmarshal(b,&r);e!=nil{return r,e};d,e:=digestResult(r.Result);if e!=nil||d!=r.Digest||r.ResultID!=id||r.Schema!=1||r.GameID!="puzzle-bubble"||!safeSessionID.MatchString(r.SessionID)||id!=r.SessionID+"-"+strconv.Itoa(r.Round){return r,errors.New("corrupt result record")};return r,nil
+ if !safeResultID.MatchString(id){return resultRecord{},errors.New("invalid result id")};b,e:=os.ReadFile(filepath.Join(s.dir,id+".json"));if e!=nil{return resultRecord{},e};var r resultRecord;if e=json.Unmarshal(b,&r);e!=nil{return r,e};d,e:=digestResult(r.Result);if e!=nil||d!=r.Digest||r.ResultID!=id||r.Schema!=1||r.GameID!=s.gameID||!safeSessionID.MatchString(r.SessionID)||id!=r.SessionID+"-"+strconv.Itoa(r.Round){return r,errors.New("corrupt result record")};if s.gameID!="puzzle-bubble"{if e=validateExtraResult(s.gameID,r.Result);e!=nil{return r,e}};return r,nil
 }
 func(s *resultStore) save(c completedRound)error{
  var v struct{Round int `json:"round"`;Reason string `json:"reason"`;Rows []json.RawMessage `json:"rows"`};if e:=json.Unmarshal(c.Result,&v);e!=nil{return e};if !safeSessionID.MatchString(c.SessionID)||v.Round<1||v.Round>100||v.Reason==""||len(v.Rows)<2||len(v.Rows)>150{return errors.New("invalid completed result")}
  id:=c.SessionID+"-"+strconv.Itoa(v.Round);d,e:=digestResult(c.Result);if e!=nil{return e}
- r:=resultRecord{1,id,c.SessionID,"puzzle-bubble",v.Round,fmt.Sprintf("%x",sha256.Sum256(hostBundle)),d,c.Result}
+ if s.gameID!="puzzle-bubble"{if e=validateExtraResult(s.gameID,c.Result);e!=nil{return e}}
+ r:=resultRecord{1,id,c.SessionID,s.gameID,v.Round,fmt.Sprintf("%x",sha256.Sum256(hostBundle)),d,c.Result}
  old,e:=s.read(id);if e==nil{if old.Digest!=r.Digest||old.RulesBuild!=r.RulesBuild{return errors.New("result conflict")};return nil};if !errors.Is(e,fs.ErrNotExist){return e}
  b,e:=json.Marshal(r);if e!=nil{return e};return atomicFile(s.dir,id+".json",b)
 }

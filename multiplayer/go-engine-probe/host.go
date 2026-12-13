@@ -36,15 +36,17 @@ type hostReply struct { OK bool `json:"ok"`; Error string `json:"error"`; Body j
 type outbound struct { kind int; data []byte; close bool }
 type hostPeer struct { socket *websocket.Conn; queue chan outbound; done chan struct{}; once sync.Once }
 func(p *hostPeer) stop(){p.once.Do(func(){close(p.done);p.socket.Close()})}
-type matchHost struct { mu sync.Mutex; vm *goja.Runtime; dispatch goja.Callable; peers map[string]*hostPeer; start time.Time; admin string; boot string; pool *poolDiscovery; fault bool; stop chan struct{}; capacity int; store *resultStore; sentFrames atomic.Uint64; sentBytes atomic.Uint64; slow atomic.Uint64; maxLag float64 }
+type matchHost struct { gameID string; mu sync.Mutex; vm *goja.Runtime; dispatch goja.Callable; peers map[string]*hostPeer; start time.Time; admin string; boot string; pool *poolDiscovery; fault bool; stop chan struct{}; capacity int; store *resultStore; sentFrames atomic.Uint64; sentBytes atomic.Uint64; slow atomic.Uint64; maxLag float64 }
 func hostToken()string{b:=make([]byte,24);if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b)}
-func newMatchHost(n,duration int)(*matchHost,error){
+func newMatchHost(n,duration int)(*matchHost,error){return newMatchHostForGame(n,duration,"puzzle-bubble")}
+func newMatchHostForGame(n,duration int,gameID string)(*matchHost,error){
+ if gameID!="puzzle-bubble"&&!validExtraGame(gameID,n){return nil,errors.New("unsupported extra game or capacity")}
  if n<2||n>150||duration<10000||duration>300000{return nil,errors.New("invalid settings")}
  vm:=goja.New();if err:=vm.Set("hojaToken",hostToken);err!=nil{return nil,err};if err:=vm.Set("hojaNicknameCheck",func(s string)bool{if s==""{return false};for _,r:=range s{if r!=' '&&!unicode.IsLetter(r)&&!unicode.IsMark(r)&&!unicode.IsNumber(r){return false}};return uniseg.GraphemeClusterCount(s)<=5});err!=nil{return nil,err}
  if _,err:=vm.RunString(string(hostBundle));err!=nil{return nil,err};create,ok:=goja.AssertFunction(vm.Get("hojaCreateRoom"));if !ok{return nil,errors.New("missing host factory")}
- groups:=2;if n>60{groups=(n+29)/30};colors:=[]string{"#3779ca","#c94b4b","#278965","#a37420","#8553ae"};classes:=[]map[string]any{};for i:=0;i<groups;i++{count:=n/groups;if i<n%groups{count++};numbers:=make([]int,count);for j:=range numbers{numbers[j]=j+1};classes=append(classes,map[string]any{"id":string(rune('A'+i)),"label":fmt.Sprintf("%d반",i+1),"color":colors[i],"numbers":numbers})}
- boot:=hostToken(); raw,err:=json.Marshal(map[string]any{"hostBoot":boot,"classes":classes,"capacity":n,"options":map[string]any{"mode":"class","stage":"fast","seed":1234,"durationMs":duration}});if err!=nil{return nil,err};v,err:=create(goja.Undefined(),vm.ToValue(string(raw)));if err!=nil{return nil,err};d,ok:=goja.AssertFunction(v);if !ok{return nil,errors.New("missing dispatch")}
- return &matchHost{vm:vm,dispatch:d,peers:map[string]*hostPeer{},start:time.Now(),admin:hostToken(),boot:boot,stop:make(chan struct{}),capacity:n},nil
+ groups:=2;if n>60{groups=(n+29)/30};if gameID!="puzzle-bubble"{groups=1};colors:=[]string{"#3779ca","#c94b4b","#278965","#a37420","#8553ae"};classes:=[]map[string]any{};for i:=0;i<groups;i++{count:=n/groups;if i<n%groups{count++};numbers:=make([]int,count);for j:=range numbers{numbers[j]=j+1};classes=append(classes,map[string]any{"id":string(rune('A'+i)),"label":fmt.Sprintf("%d반",i+1),"color":colors[i],"numbers":numbers})}
+ boot:=hostToken(); raw,err:=json.Marshal(map[string]any{"hostBoot":boot,"gameId":gameID,"classes":classes,"capacity":n,"options":map[string]any{"mode":"class","stage":"fast","seed":1234,"durationMs":duration}});if err!=nil{return nil,err};v,err:=create(goja.Undefined(),vm.ToValue(string(raw)));if err!=nil{return nil,err};d,ok:=goja.AssertFunction(v);if !ok{return nil,errors.New("missing dispatch")}
+ return &matchHost{gameID:gameID,vm:vm,dispatch:d,peers:map[string]*hostPeer{},start:time.Now(),admin:hostToken(),boot:boot,stop:make(chan struct{}),capacity:n},nil
 }
 func(h *matchHost) closePeer(key string,code int,reason string){if p:=h.peers[key];p!=nil{delete(h.peers,key);select{case p.queue<-outbound{kind:websocket.CloseMessage,data:websocket.FormatCloseMessage(code,reason),close:true}:default:p.stop()}}}
 func(h *matchHost) callLocked(op,key string,message json.RawMessage)(hostReply,error){
@@ -83,6 +85,8 @@ func(h *matchHost) handler()http.Handler{
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   w.Header().Set("Cache-Control","no-store");w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Referrer-Policy","no-referrer");w.Header().Set("Content-Security-Policy","default-src 'self'; connect-src 'self' ws:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
   if r.URL.Path=="/match"&&r.Method=="GET"{h.ws(w,r);return}
+  if r.URL.Path=="/api/config"&&r.Method=="GET"&&h.gameID!="puzzle-bubble"{jsonReply(w,200,map[string]string{"gameId":h.gameID});return}
+  if h.gameID!="puzzle-bubble"&&r.Method=="GET"&&(r.URL.Path=="/"||r.URL.Path=="/index.html"){raw,e:=fs.ReadFile(web,"multiplayer/classroom-probe/native.html");if e!=nil{http.NotFound(w,r);return};w.Header().Set("Content-Type","text/html; charset=utf-8");w.Write(raw);return}
   if r.Method=="GET"&&!strings.HasPrefix(r.URL.Path,"/api/"){name:=strings.TrimPrefix(r.URL.Path,"/");if name==""{name="index.html"};info,e:=fs.Stat(web,name);if e!=nil||info.IsDir(){http.NotFound(w,r);return};if strings.HasSuffix(name,".mjs"){w.Header().Set("Content-Type","text/javascript; charset=utf-8")};files.ServeHTTP(w,r);return}
   if r.Method!="POST"{jsonReply(w,404,map[string]string{"error":"not found"});return};if r.Header.Get("Origin")!=""&&!sameOrigin(r){jsonReply(w,403,map[string]string{"error":"origin"});return}
   ops:=map[string]string{"/api/admin/invitations":"invitations","/api/admin/status":"status","/api/admin/teacher-status":"teacherStatus","/api/admin/setup":"setup","/api/admin/release":"release","/api/self":"self","/api/correct":"correct","/api/admin/prepare":"prepare","/api/admin/metrics":"metrics","/api/admin/results":"results","/api/admin/results/ack":"resultAck","/api/invitation":"invitation","/api/join":"join"};op,ok:=ops[r.URL.Path];if !ok{jsonReply(w,404,map[string]string{"error":"not found"});return}
@@ -103,9 +107,12 @@ func(h *matchHost) nativeAdmin(w http.ResponseWriter,op string,raw []byte){
 }
 func envInt(name string,fallback int)int{if x:=os.Getenv(name);x!=""{v,e:=strconv.Atoi(x);must(e);return v};return fallback}
 func serveHost(){
- h,e:=newMatchHost(envInt("HOJA_HOST_SEATS",30),envInt("HOJA_HOST_DURATION_MS",30000));must(e);defer h.shutdown()
+ gameID:=os.Getenv("HOJA_HOST_GAME");if gameID==""{gameID="puzzle-bubble"}
+ if gameID!="puzzle-bubble"&&(os.Getenv("HOJA_CONTROL_CONFIG")!=""||os.Getenv("HOJA_POOL_CONFIG")!=""||os.Getenv("HOJA_STUDENT_BIND")!=""){must(errors.New("extra games are loopback candidates only"))}
+ if gameID!="puzzle-bubble"&&os.Getenv("HOJA_RESULT_DIR")==""{must(errors.New("extra game requires dedicated result directory"))}
+ h,e:=newMatchHostForGame(envInt("HOJA_HOST_SEATS",30),envInt("HOJA_HOST_DURATION_MS",30000),gameID);must(e);defer h.shutdown()
  dir:=os.Getenv("HOJA_RESULT_DIR");if dir==""&&os.Getenv("HOJA_CONTROL_CONFIG")!=""{must(errors.New("control requires persistent result directory"))};if dir==""{dir,e=os.MkdirTemp("","hoja-results-");must(e)}
- h.store,e=openResultStore(dir);must(e);fmt.Fprintln(os.Stderr,"GO_HOST_RESULT_DIR",dir)
+ h.store,e=openGameResultStore(dir,gameID);must(e);fmt.Fprintln(os.Stderr,"GO_HOST_RESULT_DIR",dir)
  ln,e:=net.Listen("tcp","127.0.0.1:0");must(e);defer ln.Close()
  student,e:=openStudentListener(os.Getenv("HOJA_STUDENT_BIND"));must(e);if student!=nil{defer student.Close()}
  h.pool,e=openPoolDiscovery(os.Getenv("HOJA_POOL_CONFIG"),h.boot,student);must(e)
