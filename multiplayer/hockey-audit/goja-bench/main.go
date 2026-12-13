@@ -130,6 +130,10 @@ func main() {
 	}
 	p, err := goja.Compile("hockey-bench.js", string(src), false)
 	must(err)
+	if strings.HasPrefix(mode, "field:") {
+		field(p, mode, seconds)
+		return
+	}
 	if strings.HasPrefix(mode, "indep:") {
 		n, _ := strconv.Atoi(strings.Split(mode, ":")[1])
 		independent(p, n, seconds)

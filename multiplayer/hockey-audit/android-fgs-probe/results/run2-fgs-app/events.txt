@@ -1,0 +1,8 @@
+T0=1797167469
+1 screen-off (USB power)
+150 screen-on
+241 app-switch: settings in front
+270 home
+300 screen-off + battery-unplug simulated
+420 deviceidle force-idle (deep doze)
+541 unforce + battery reset
