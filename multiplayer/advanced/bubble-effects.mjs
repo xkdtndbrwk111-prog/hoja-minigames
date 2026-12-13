@@ -92,7 +92,7 @@ export function makeBubbleEffects({reduced=()=>false,sound=()=>{},skillSound=()=
  function consume(events,field,now){
   for(const e of events){if(!Number.isSafeInteger(e.seq)||e.seq<=last)continue;last=e.seq;
    if(e.type==='support-reset'||e.type==='support-start'){clear();continue;}
-   if(e.type==='fire'){sound('shot',.55,1);if(e.skill)skillSound(e.skill,'launch');}
+   if(e.type==='fire'){sound('soft',.65,1.18);if(e.skill)skillSound(e.skill,'launch');}
    if(e.type==='swap'){sound('tap',.55,1.15);if(field.skill.kind==='pocket')skillSound('pocket','hit');}
    if(e.type==='skill'){skillSound(e.kind,'ready');cut={kind:e.kind,now};}
    if(e.type==='shield'){skillSound('shield','hit');effects.push({kind:'shield',x:B_W/2,y:48,points:[],now,duration:650});}
