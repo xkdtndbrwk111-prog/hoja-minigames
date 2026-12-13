@@ -21,8 +21,9 @@ export function survivalRoster(data){
 }
 // Try largest readable markers first; only aggregate when no candidate fits all.
 // Density depends on roster and logical slot dimensions, not alive count, to avoid size jumps on elimination.
-function densityPlan(roster,{width,height,diameter}){
- const rowHeight=diameter+4,headHeight=36,noticeHeight=height>=148?32:0,classHeight=18;
+function densityPlan(roster,{width,height,diameter,expanded=false}){
+ const titleFont=expanded?Math.max(12,Math.min(32,Math.floor(width*.12),Math.floor(height*.045))):11,detailFont=expanded?Math.max(10,Math.min(24,Math.floor(width*.08),Math.floor(height*.032))):9;
+ const rowHeight=diameter+4,headHeight=expanded?Math.max(36,titleFont+detailFont+12):36,noticeHeight=height>=148?32:0,classHeight=expanded?Math.max(18,detailFont+7):18;
  const space=Math.max(0,height-headHeight-noticeHeight),columns=Math.max(1,Math.floor((width-4)/(diameter+4)));
  const groups=roster.classes,show=[];
  // Keep own class and own marker, then admit as many other class headers as possible.
@@ -41,16 +42,16 @@ function densityPlan(roster,{width,height,diameter}){
   g.markers=ranked.slice(0,g.markerRows*columns).sort(order);g.hidden=g.players.length-g.markers.length;delete g.players;
  }
  const shown=show.reduce((n,g)=>n+g.markers.length,0);
- return {diameter,rowHeight,headHeight,classHeight,noticeHeight,columns,groups:show,shown,hidden:roster.counts.total-shown,omittedClasses:groups.length-show.length,overflowRow:!!overflowRow,insufficient:width<54||height<headHeight+classHeight+rowHeight,counts:roster.counts,self:roster.self};
+ return {diameter,rowHeight,headHeight,classHeight,noticeHeight,...(expanded?{titleFont,detailFont}:{}),columns,groups:show,shown,hidden:roster.counts.total-shown,omittedClasses:groups.length-show.length,overflowRow:!!overflowRow,insufficient:width<54||height<headHeight+classHeight+rowHeight,counts:roster.counts,self:roster.self};
 }
-export function survivalPlan(roster,{width,height,compact=false}={}){
+export function survivalPlan(roster,{width,height,compact=false,expanded=false}={}){
  if(!roster||!Number.isFinite(width)||!Number.isFinite(height)||width<0||height<0)return null;
  const threeDigits=roster.classes.some(g=>g.players.some(p=>p.number>=100));
- const max=Math.max(16,Math.min(100,Math.floor((width-4)/2)*2));
+ const max=Math.max(16,Math.min(expanded?120:100,Math.floor((width-4)/2)*2));
  const tiers=Array.from({length:Math.floor((max-16)/2)+1},(_,i)=>max-i*2).filter(d=>!threeDigits||d>=18);
  let best=null;
  for(const diameter of tiers){
-  const p=densityPlan(roster,{width,height,diameter});
+  const p=densityPlan(roster,{width,height,diameter,expanded});
   if(p.hidden===0)return p;
   if(!best||p.shown>best.shown||p.shown===best.shown&&p.omittedClasses<best.omittedClasses)best=p;
  }
