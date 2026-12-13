@@ -441,3 +441,66 @@ func TestControlResultRecoveryAfterBoot(t *testing.T) {
 	}
 }
 
+// Regression for the original audit's 1..4 logging-only loop: six distinct
+// persisted reservations are each retrieved from the actual control handler.
+func TestAuditRegressionRetrieveSixStoredLargeResults(t *testing.T) {
+	root := t.TempDir()
+	store, e := openResultStore(filepath.Join(root, "results"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	receipts, e := openControlReceipts(filepath.Join(root, "receipts"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	oldBoot, newBoot := strings.Repeat("a", 48), strings.Repeat("b", 48)
+	rows := make([]map[string]any, 150)
+	for i := range rows {
+		rows[i] = map[string]any{"id": fmt.Sprintf("s-%d", i), "score": i, "padding": strings.Repeat("x", 250)}
+	}
+	for i := 0; i < 6; i++ {
+		reservation, session, prior := fmt.Sprintf("%048x", i+100), fmt.Sprintf("%048x", i+200), fmt.Sprintf("%048x", i+300)
+		setupDigest := strings.Repeat("d", 64)
+		q := poolcontrol.Request{CommandID: fmt.Sprintf("%048x", i+400), ReservationID: reservation, HostBoot: oldBoot, Action: "setup", PayloadSHA256: setupDigest}
+		payload := object(map[string]any{"reservationId": reservation, "priorSessionId": prior, "setupDigest": setupDigest, "sessionId": session, "hostBoot": oldBoot})
+		if status, _ := receipts.transact(q, func() (string, json.RawMessage) { return "ok", payload }); status != "ok" {
+			t.Fatal(status)
+		}
+		if e = store.save(completedRound{SessionID: session, Result: object(map[string]any{"round": 1, "reason": "time-limit", "rows": rows})}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	reopened, e := openControlReceipts(receipts.dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := &controlService{h: &matchHost{boot: newBoot, store: store}, receipts: reopened}
+	key := []byte(strings.Repeat("k", 32))
+	for i := 0; i < 6; i++ {
+		reservation, session := fmt.Sprintf("%048x", i+100), fmt.Sprintf("%048x", i+200)
+		q := poolcontrol.Request{ServerID: "game-1", HostBoot: newBoot, CommandID: fmt.Sprintf("%048x", i+500), ReservationID: reservation, Action: "results", MAC: strings.Repeat("e", 64), Payload: object(map[string]any{"resultId": session + "-1"})}
+		status, payload := c.execute(q)
+		if status != "ok" || len(payload) <= 32768 {
+			t.Fatalf("record %d unavailable or too small", i)
+		}
+		var got struct {
+			RecordJSON string `json:"recordJson"`
+		}
+		if json.Unmarshal(payload, &got) != nil {
+			t.Fatal("invalid response")
+		}
+		original, e := os.ReadFile(filepath.Join(store.dir, session+"-1.json"))
+		if e != nil || got.RecordJSON != string(original) {
+			t.Fatalf("record %d changed", i)
+		}
+		response, e := poolcontrol.SignBoundResponse(key, q, status, payload)
+		if e != nil {
+			t.Fatal(e)
+		}
+		wire, _ := json.Marshal(response)
+		if _, e = poolcontrol.VerifyBoundResponse(wire, key, q); e != nil {
+			t.Fatal(e)
+		}
+	}
+}
+
