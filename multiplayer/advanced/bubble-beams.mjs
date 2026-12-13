@@ -6,7 +6,7 @@ export function beamProgress(u){u=Math.max(0,Math.min(1,u));return .10*u+.90*u*u
 export function canvasPoint(rect,xy,rotated=false){const u=xy[0]/B_W,v=xy[1]/B_FH;return rotated?[rect.right-v*rect.width,rect.top+u*rect.height]:[rect.left+u*rect.width,rect.top+v*rect.height];}
 export function makeAttackBeams({shell,canvas,incoming,sound,reduced}){
  const layer=document.createElement('canvas');layer.className='bubble-beam-layer';layer.setAttribute('aria-hidden','true');Object.assign(layer.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none',zIndex:'10'});shell.root.append(layer);
- const g=layer.getContext('2d');let active=[],w=0,h=0;
+ const g=layer.getContext('2d');let active=[],w=0,h=0,painted=false;
  const center=e=>{const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];};
  const marker=id=>[...shell.root.querySelectorAll('.survival-marker[data-player-id]')].find(e=>e.dataset.playerId===id&&!e.classList.contains('survival-fall'));
  function add(event,self,color,now){
@@ -15,13 +15,13 @@ export function makeAttackBeams({shell,canvas,incoming,sound,reduced}){
   if(source===self&&!event.origin?.xy)return false;
   const R=shell.root.getBoundingClientRect(),local=p=>[p[0]-R.left,p[1]-R.top],rotated=shell.geometry?.rotated===true;
   const start=local(source===self?canvasPoint(a.getBoundingClientRect(),event.origin.xy,rotated):center(a)),points=source===self?(event.origin.points??[]).map(p=>local(canvasPoint(a.getBoundingClientRect(),p,rotated))):[];
-  const dest=local(target===self?center(support&&incoming.firstElementChild?incoming.firstElementChild:incoming):center(b));
+  let endpoint=center(b);if(target===self){const R=incoming.getBoundingClientRect(),items=[...incoming.querySelectorAll('.bubble-incoming-row:not(.bubble-row-cancel)')];if(support&&items.length)endpoint=center(items[0]);else if(items.length){const last=items.at(-1).getBoundingClientRect();endpoint=rotated?[R.left+R.width/2,Math.min(R.bottom-4,last.bottom+8)]:[Math.min(R.right-4,last.right+8),R.top+R.height/2];}else endpoint=rotated?[R.left+R.width/2,R.top+Math.min(18,R.height/2)]:[R.left+Math.min(18,R.width/2),R.top+R.height/2];}const dest=local(endpoint);
   if(reduced()){sound(support?'shield':'shot',.65,.82);return false;}
   if(active.length>=8)active.shift();active.push({start,dest,points,color:support?'#9dffce':color||'#ffdc88',support,own:source===self,at:now,cue:-1});return true;
  }
- function clear(){active=[];g?.clearRect(0,0,layer.width,layer.height);}
- function draw(now){if(!g)return;const width=shell.root.clientWidth,height=shell.root.clientHeight,p=plan(width,height,globalThis.devicePixelRatio,{maxDpr:2,maxPixels:2000000,maxDimension:2560});if(!p)return;if(w!==width||h!==height){if(w&&h)active=[];w=width;h=height;}if(layer.width!==p.width||layer.height!==p.height){layer.width=p.width;layer.height=p.height;}
-  g.setTransform(layer.width/w,0,0,layer.height/h,0,0);g.clearRect(0,0,w,h);active=active.filter(e=>now-e.at<BEAM_ARRIVAL+BEAM_IMPACT);
+ function clear(){active=[];if(g){g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,layer.width,layer.height);}painted=false;}
+ function draw(now){if(!g)return;if(!active.length){if(painted)clear();return;}const width=shell.root.clientWidth,height=shell.root.clientHeight,p=plan(width,height,globalThis.devicePixelRatio,{maxDpr:2,maxPixels:2000000,maxDimension:2560});if(!p)return;if(w!==width||h!==height){if(w&&h)active=[];w=width;h=height;}if(layer.width!==p.width||layer.height!==p.height){layer.width=p.width;layer.height=p.height;}
+  g.setTransform(layer.width/w,0,0,layer.height/h,0,0);g.clearRect(0,0,w,h);active=active.filter(e=>now-e.at<BEAM_ARRIVAL+BEAM_IMPACT);painted=true;
   for(const e of active){const t=Math.max(0,now-e.at),[x,y]=e.start,[X,Y]=e.dest,dx=X-x,dy=Y-y,L=Math.hypot(dx,dy)||1,lift=Math.min(115,Math.max(28,L*.22));const point=u=>[x+dx*u,y+dy*u-lift*Math.sin(Math.PI*u)];const volume=e.own?1:.65;
    const cue=t<BEAM_CHARGE?0:t<BEAM_ARRIVAL?1:2;if(cue!==e.cue){e.cue=cue;if(cue===0&&(e.own||e.support))sound('charge',.24*volume,1.4);if(cue===1)sound(e.support?'shield':'shot',.88*volume,e.support?1.28:.82);if(cue===2)sound(e.support?'soft':'hit',.44*volume,.82);}
    function glow(px,py,r,a){g.globalAlpha=a;g.fillStyle=e.color;g.shadowColor=e.color;g.shadowBlur=10;g.beginPath();g.arc(px,py,r,0,Math.PI*2);g.fill();g.shadowBlur=0;g.fillStyle='#fff';g.beginPath();g.arc(px,py,r*.36,0,Math.PI*2);g.fill();g.globalAlpha=1;}
