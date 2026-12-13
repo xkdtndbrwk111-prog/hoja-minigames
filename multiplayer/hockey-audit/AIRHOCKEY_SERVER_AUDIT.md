@@ -68,7 +68,7 @@
 - **명령**: `command(id, {seq, t, pts:[[dtTick,x,y],...], touch})` — 진영 좌표의 목표점 표본. 서버는 진영을 좌석에서 정하고, 좌표는 `clampTarget`이 정본 규칙으로 자른다. 점수·속도·충돌 같은 값은 받지 않는다.
 - **상태 전이**: 정본 `phase`를 그대로 쓴다. 대기 상태에서 경기 시작은 공통 `prepare`가 맡고, `ready → countdown`은 정본 조건(양쪽 `touch`)을 따른다. 손을 떼면 대기가 길어질 수 있으므로 타임아웃 규칙이 필요하다(**결정 필요**).
 - **결과**: `history()` → schema 2 `{gameId:'air-hockey', mode:'duel', rows:[{id,score,outcome,smash,special}], bestRally, reason:'score-5'|'time'|'golden'}`. `finish()`의 `hofWin`·연승(`streak`)은 서버에서 스텁이고, 명예의 전당 기록 여부는 **결정 필요**.
-- **Supabase 0건**: 시뮬·결과는 서버폰 메모리와 기존 result-store에만 둔다. 시뮬 구간(1–980)이 부르는 외부 함수 중 명예의 전당 `hofWin`(hall-of-fame.js)과 코인 `roundBegin/roundFinish`는 서버에서 스텁 처리한다(측정: 하네스 컨텍스트에는 fetch·네트워크 API가 없는데도 경기가 끝까지 진행됨).
+- **Supabase 0건**: 시뮬·결과는 서버폰 메모리와 기존 result-store에만 둔다. 시뮬 구간(1–980)이 부르는 외부 함수 중 명예의 전당 `hofWin`(hall-of-fame.js, **Supabase RPC를 직접 호출**)과 코인 `roundBegin/roundFinish`는 서버에서 스텁 처리한다(측정: 하네스 컨텍스트에는 fetch·네트워크 API가 없는데도 경기가 끝까지 진행됨).
 - **토너먼트**: 1:1 경기 = 방 1개. 라운드 사이에만 서버를 옮긴다(통합 지도 규칙). 홀수면 정본 `updateAI`(`AI_LEVELS`) 봇을 서버가 소유한다. 봇은 1번 진영에만 구현되어 있으므로 0번 진영 봇은 좌표를 대칭 변환해서 써야 한다.
 
 ## 4. 입력·상태 동기화와 지연 보정
