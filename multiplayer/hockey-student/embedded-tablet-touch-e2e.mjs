@@ -21,11 +21,15 @@ try{
   const box=await page.locator('canvas').boundingBox(),fx=pass?.3:.2,fy=pass?.7:.25;
   const x=box.x+box.width*(rotated?1-fy:fx),y=box.y+box.height*(rotated?fx:fy);
   const count=await page.evaluate(()=>window.testSamples?.length||0),cdp=await contexts[i].newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});await page.waitForTimeout(120);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
   await pollPage(page,n=>(window.testSamples?.length||0)>n,count);const sample=await page.evaluate(()=>window.testSamples.at(-1));
   const wx=fx*1512-36,wy=fy*832-36,expected=i?[1440-wx,760-wy]:[wx,wy];
   assert.ok(Math.abs(sample[1]-expected[0])<4,JSON.stringify({sample,expected,box}));assert.ok(Math.abs(sample[2]-expected[1])<4,JSON.stringify({sample,expected,box}));
-  await pollPage(page,({side,y})=>Math.abs(JSON.parse(document.querySelector('canvas').dataset.mallets)[side][1]-y)<45,{side:i,y:expected[1]});await cdp.detach();
+  // Observe the opposite seat, which has no local prediction for this mallet.
+  // Hold the touch until the authoritative movement arrives; releasing after
+  // 120 ms can legitimately stop the mallet before reaching a distant target.
+  try{await pollPage(pages[1-i],({side,y})=>Math.abs(JSON.parse(document.querySelector('canvas').dataset.mallets)[side][1]-y)<45,{side:i,y:expected[1]},{timeout:5000});}
+  finally{await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();}
  }
  console.log('HOCKEY_TABLET_TOUCH_PASS: both seats in landscape and portrait, touch coordinates and authoritative mallet motion');
  if(out.some(s=>/PAGEERROR|HTTPERROR|CSPERROR/.test(s)))throw Error(out.join('\n'));
