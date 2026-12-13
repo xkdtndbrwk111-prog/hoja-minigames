@@ -4,7 +4,7 @@ import {B_FACES,B_TINT,B_ROCK,B_BOMB,B_D} from '../../src/shared/bubble-rules.mj
 export function makeBubbleSprites(onChange=()=>{}){
  const BB={sprites:[],dangerSprites:[],faces:[],dangerFaces:[]};let disposed=false;
   function bBuildSprites(){
-    const S=96;
+    const S=192;
     BB.sprites=[];BB.dangerSprites=[];
     for(const [sprites,faces] of [[BB.sprites,BB.faces],[BB.dangerSprites,BB.dangerFaces]])for(let v=1;v<=5;v++){
       const c=document.createElement('canvas');c.width=c.height=S;
@@ -39,5 +39,5 @@ export function makeBubbleSprites(onChange=()=>{}){
   }
 
  for(const [mood,faces] of [['01_neutral',BB.faces],['02_surprised',BB.dangerFaces]])B_FACES.forEach((id,i)=>{const im=new Image();faces[i]=im;im.onload=()=>{if(!disposed){bBuildSprites();onChange();}};im.src='/art/images/core/portraits/'+id.toLowerCase()+'_'+mood+'.webp';});
- bBuildSprites();return {draw:bDrawBall,destroy(){disposed=true;for(const im of [...BB.faces,...BB.dangerFaces])im.onload=null;}};
+ bBuildSprites();return {draw:bDrawBall,drawIcon(canvas,v){const g=canvas.getContext('2d');g.clearRect(0,0,canvas.width,canvas.height);const sprite=BB.sprites[v];if(sprite)g.drawImage(sprite,0,0,canvas.width,canvas.height);},destroy(){disposed=true;for(const im of [...BB.faces,...BB.dangerFaces])im.onload=null;}};
 }
