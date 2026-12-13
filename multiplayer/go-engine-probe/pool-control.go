@@ -30,6 +30,8 @@ type controlConfig struct {
 	ReceiptDir    string `json:"receiptDir"`
 }
 type controlService struct {
+	// Candidate class backend; existing single-room path remains the default.
+	class *hockeyClassControl
 	h        *matchHost
 	cfg      controlConfig
 	secret   []byte
@@ -244,6 +246,7 @@ func (c *controlService) status() (controlHostStatus, error) {
 }
 func object(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
 func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage) {
+	if c.class != nil { return c.class.execute(q, c.receipts) }
 	if q.Action == "capabilities" {
 		if string(q.Payload) != "{}" {
 			return "rejected", object(map[string]any{})

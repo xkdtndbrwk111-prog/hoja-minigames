@@ -26,7 +26,7 @@ type hockeyDuel struct {
 }
 type hockeyClass struct {
  mu sync.Mutex
- id,entry,admin string
+ id,entry,admin,label string
  duels []*hockeyDuel
  byNumber map[int]*hockeyDuel
  bySession map[string]*hockeyDuel
@@ -37,7 +37,7 @@ type hockeyClass struct {
 }
 func newHockeyClass(n int,dir string)(*hockeyClass,error){
  if n<2||n>20||n%2!=0||dir==""{return nil,errors.New("pilot needs 2–20 even seats and result directory")}
- c:=&hockeyClass{id:hostToken(),entry:hostToken(),admin:hostToken(),byNumber:map[int]*hockeyDuel{},bySession:map[string]*hockeyDuel{},sockets:make(chan struct{},n*3+10)}
+ c:=&hockeyClass{id:hostToken(),entry:hostToken(),admin:hostToken(),label:"1반",byNumber:map[int]*hockeyDuel{},bySession:map[string]*hockeyDuel{},sockets:make(chan struct{},n*3+10)}
  store,e:=openGameResultStore(dir,"air-hockey");if e!=nil{return nil,e}
  for i:=0;i<n;i+=2{
   nums:=[]int{i+1,i+2}
@@ -109,12 +109,12 @@ func(c *hockeyClass) handler()http.Handler{
   bad:=func(s string){jsonReply(w,400,map[string]string{"error":s})}
   switch r.URL.Path{
   case "/api/admin/invitations":
-   jsonReply(w,200,map[string]any{"sessionId":c.id,"classes":[]any{map[string]any{"classId":"A","classLabel":"1반","color":"#3779ca","entryToken":c.entry}}})
+   jsonReply(w,200,map[string]any{"sessionId":c.id,"classes":[]any{map[string]any{"classId":"A","classLabel":c.label,"color":"#3779ca","entryToken":c.entry}}})
   case "/api/invitation":
    if req.EntryToken!=c.entry{bad("invalid invitation");return}
    numbers:=[]json.RawMessage{}
    for _,d:=range c.duels{b,_:=json.Marshal(map[string]string{"entryToken":d.entry});q,e:=d.h.call("invitation","",b);var v struct{Numbers []json.RawMessage};if e!=nil||!q.OK||json.Unmarshal(q.Body,&v)!=nil{bad("duel unavailable");return};numbers=append(numbers,v.Numbers...)}
-   jsonReply(w,200,map[string]any{"sessionId":c.id,"classId":"A","classLabel":"1반","color":"#3779ca","closed":c.started||c.fault,"linked":false,"numbers":numbers})
+   jsonReply(w,200,map[string]any{"sessionId":c.id,"classId":"A","classLabel":c.label,"color":"#3779ca","closed":c.started||c.fault,"linked":false,"numbers":numbers})
   case "/api/join":
    d:=c.byNumber[req.Number];if c.started||c.fault||req.EntryToken!=c.entry||d==nil{bad("invalid invitation or seat");return}
    b,_:=json.Marshal(map[string]any{"entryToken":d.entry,"number":req.Number,"name":req.Name});q,e:=d.h.call("join","",b);replyClass(w,q,e)
