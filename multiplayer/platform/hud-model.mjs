@@ -27,7 +27,7 @@ export function hudPolicy({game,mode,available=[]}){
  const has=t=>available.includes(t);
  if(mode==='coop')return has('coop')?['coop']:[];
  if(mode==='duel'||mode==='tournament')return [...(has('duel')?['duel']:[]),...(mode==='tournament'&&has('notice')?['notice']:[])];
- if(mode==='survival'||mode==='individual-survival'||mode==='class-survival'||(mode==='individual'||mode==='class')&&has('survival'))return has('survival')?['survival']:[];
+ if(mode==='survival'||mode==='individual-survival'||mode==='class-survival'||(mode==='individual'||mode==='class'||mode==='team')&&has('survival'))return has('survival')?['survival']:[];
  if(mode==='race'||mode==='class'){
   const preferred=POSITION[game];return preferred&&has(preferred)?[preferred]:has('score')?['score']:[];
  }
