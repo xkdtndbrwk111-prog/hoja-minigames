@@ -1,7 +1,7 @@
 name: Multi-game candidate
 on:
   push:
-    branches: ['candidate/multi-games-20261212', 'candidate/p6-game-binding-20261212', 'candidate/p6c-presentation-20261212', 'candidate/p6-display-20261212', 'candidate/p6-roster-20261213', 'candidate/bubble-team-76-20261213']
+    branches: ['candidate/multi-games-20261212', 'candidate/p6-game-binding-20261212', 'candidate/p6c-presentation-20261212', 'candidate/p6-display-20261212', 'candidate/p6-roster-20261213', 'candidate/bubble-team-76-20261213', 'candidate/p6-control-plane-20261213']
 permissions:
   contents: read
 jobs:
@@ -134,6 +134,10 @@ jobs:
         working-directory: multiplayer/go-engine-probe
         env:
           GOTOOLCHAIN: local
+      - run: go test -race ./internal/poolcontrol
+        working-directory: multiplayer/go-engine-probe
+        env:
+          GOTOOLCHAIN: local
       - run: go build -trimpath -o engine-linux-amd64 . && ./engine-linux-amd64 describe && ./engine-linux-amd64 bench | tee bench-results.log
         shell: bash
         working-directory: multiplayer/go-engine-probe
@@ -158,3 +162,4 @@ jobs:
         with:
           name: embedded-engine-probe
           path: multiplayer/go-engine-probe/package/
+
