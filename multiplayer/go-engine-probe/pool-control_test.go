@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -73,6 +74,16 @@ func TestControlReceiptsDurability(t *testing.T) {
 	status, _, found = s.check(q)
 	if !found || status != "conflict" {
 		t.Fatal("changed payload accepted")
+	}
+	q.PayloadSHA256 = strings.Repeat("d", 64)
+	q.Action = "prepare"
+	if status, _, _ = s.check(q); status != "conflict" {
+		t.Fatal("changed action accepted")
+	}
+	q.Action = "setup"
+	q.ReservationID = strings.Repeat("9", 48)
+	if status, _, _ = s.check(q); status != "conflict" {
+		t.Fatal("changed reservation accepted")
 	}
 	p := filepath.Join(dir, "control-receipts.json")
 	if e = os.WriteFile(p, []byte(`{"schema":99}`), 0600); e != nil {
@@ -225,12 +236,27 @@ func TestControlTLSActualRequests(t *testing.T) {
 	if json.Unmarshal(r.Payload, &status) != nil || !safeSessionID.MatchString(status.SessionID) {
 		t.Fatal("invalid status")
 	}
+	before, _ := call("prepare", strings.Repeat("8", 48), map[string]any{"sessionId": status.SessionID, "delayMs": 0})
+	if before.Status != "rejected" {
+		t.Fatal("prepare accepted before setup")
+	}
 	setup := map[string]any{"sessionId": status.SessionID, "reservationId": res, "mode": "individual", "classes": []any{map[string]any{"label": "synthetic", "capacity": 2}}, "durationMs": 30000, "expected": nil}
 	cmd := strings.Repeat("2", 48)
 	first, _ := call("setup", cmd, setup)
 	second, _ := call("setup", cmd, setup)
 	if first.Status != "ok" || second.Status != "ok" || string(first.Payload) != string(second.Payload) {
 		t.Fatal("setup receipt unstable")
+	}
+	wrong := signedControl(key, h.boot, strings.Repeat("9", 48), strings.Repeat("a", 48), "invitations", strings.Repeat("e", 48), map[string]any{})
+	wrongResp, e := client.Post(ts.URL+poolcontrol.Path, "application/json", bytes.NewReader(wrong))
+	if e != nil {
+		t.Fatal(e)
+	}
+	var denied poolcontrol.Response
+	e = json.NewDecoder(wrongResp.Body).Decode(&denied)
+	wrongResp.Body.Close()
+	if e != nil || denied.Status != "rejected" {
+		t.Fatal("cross-reservation invitation accepted")
 	}
 	setup["durationMs"] = 40000
 	conflict, _ := call("setup", cmd, setup)
@@ -261,6 +287,33 @@ func TestControlBindRejectsNonPrivate(t *testing.T) {
 		if _, e := controlBind(v); e == nil {
 			t.Fatalf("accepted %s", v)
 		}
+	}
+}
+
+func TestControlStartupRejectsMissingTLSAndReusedSecret(t *testing.T) {
+	root := t.TempDir()
+	store, e := openResultStore(filepath.Join(root, "results"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	secret := []byte(strings.Repeat("p", 32))
+	h := &matchHost{boot: strings.Repeat("a", 48), store: store, pool: &poolDiscovery{ident: poolIdentity{ID: "game-1", Endpoint: poolEndpoint{IP: "192.168.44.33", Port: 28862}}, key: secret}}
+	cfg := controlConfig{Bind: "192.168.44.33:28863", Cert: filepath.Join(root, "missing-cert"), Key: filepath.Join(root, "missing-key"), ControlSecret: base64.StdEncoding.EncodeToString(secret), ReceiptDir: filepath.Join(root, "receipts")}
+	file := filepath.Join(root, "control.json")
+	write := func() {
+		b, _ := json.Marshal(cfg)
+		if e = os.WriteFile(file, b, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	write()
+	if _, e = openControl(h, file); e == nil {
+		t.Fatal("reused discovery key accepted")
+	}
+	cfg.ControlSecret = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
+	write()
+	if _, e = openControl(h, file); e == nil {
+		t.Fatal("missing TLS key accepted")
 	}
 }
 
