@@ -175,7 +175,10 @@ jobs:
         with:
           node-version: '22'
       - run: node multiplayer/suite/build-bubble-review.mjs /tmp/hoja-bubble-playable.html
+      - run: node multiplayer/suite/bubble-offline-review-browser.mjs /tmp/hoja-bubble-playable.html /tmp/hoja-bubble-playable.png
       - uses: actions/upload-artifact@v4
         with:
           name: bubble-playable-offline-review
-          path: /tmp/hoja-bubble-playable.html
+          path: |
+            /tmp/hoja-bubble-playable.html
+            /tmp/hoja-bubble-playable.png
