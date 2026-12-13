@@ -9,6 +9,7 @@ import(
  "fmt"
  "net/http"
  "net/http/httptest"
+ "path/filepath"
  "strings"
  "testing"
  "time"
@@ -20,7 +21,7 @@ import(
 func TestHockeyClassSignedControlCandidate(t *testing.T){
  boot,res,other:=hostToken(),hostToken(),hostToken()
  root:=t.TempDir();x,e:=newHockeyClassControl(boot,20,root);if e!=nil{t.Fatal(e)};defer x.close()
- receipts,e:=openControlReceipts(t.TempDir());if e!=nil{t.Fatal(e)}
+ receipts,e:=openControlReceipts(filepath.Join(t.TempDir(),"receipts"));if e!=nil{t.Fatal(e)}
  key:=[]byte(strings.Repeat("h",32));nonces,_:=poolcontrol.NewNonceCache(100)
  // Existing control TLS + signature handler, with a separate class backend.
  c:=&controlService{h:&matchHost{boot:boot,pool:&poolDiscovery{ident:poolIdentity{ID:"game-1"}}},class:x,secret:key,receipts:receipts,nonces:nonces}
