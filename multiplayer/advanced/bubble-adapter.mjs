@@ -11,12 +11,12 @@ const circle=(g,x,y,r,fill,stroke=null,lw=4)=>{g.beginPath();g.arc(x,y,r,0,Math.
 const text=(g,s,x,y,size=22,color='#3b3229')=>{g.font='bold '+size+'px HojaTitle, sans-serif';g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';g.fillText(s,x,y);};
 export const bubbleAdapter=Object.freeze({
  cards:BUBBLE_CHARACTER_CARDS,
- layout:{axis:'vertical',balanceSides:true,gameWidth:B_W,gameHeight:B_FH,slots:{left:{min:78,ideal:150,required:true,priority:1},right:{min:60,ideal:220,required:true,priority:2}}},
+ layout:{axis:'vertical',balanceSides:true,reserveBottom:true,gameWidth:B_W,gameHeight:B_FH,slots:{left:{min:78,ideal:150,required:true,priority:1},right:{min:60,ideal:220,required:true,priority:2},bottom:{min:32,ideal:64,required:true}}},
  huds:[{kind:'survival',slot:'left',side:'left'},{kind:'survival',slot:'right',side:'right'}],
  mount({shell,command}){
   shell.root.classList.add('bubble-match');const canvas=make('canvas','bubble-match-canvas');canvas.setAttribute('aria-label','퍼즐버블 게임판');canvas.width=Math.ceil(B_W);canvas.height=Math.ceil(B_FH);shell.game.append(canvas);
   const g=canvas.getContext('2d',{alpha:false}),left=make('aside','bubble-match-status'),round=make('strong','bubble-round'),clock=make('strong','bubble-clock'),score=make('strong','bubble-score'),portrait=make('img','bubble-character'),skill=make('span','bubble-skill'),role=make('span','bubble-role'),connection=make('span','bubble-connection'),pending=make('div','bubble-pending');
-  portrait.alt='';pending.setAttribute('aria-label','대기 공격');const identity=make('div','bubble-identity'),soundButton=make('button','bubble-audio-enable','소리 켜기');soundButton.type='button';soundButton.onclick=()=>{unlock();sound('menu');};identity.append(portrait,skill);left.append(round,clock,score,identity,role,connection,pending,soundButton);shell.slots.left.prepend(left);
+  portrait.alt='';pending.setAttribute('aria-label','대기 공격');const identity=make('div','bubble-identity'),soundButton=make('button','bubble-audio-enable','소리 켜기');soundButton.type='button';soundButton.onclick=()=>{unlock();sound('menu');};identity.append(portrait,skill);left.append(round,clock,score,identity,role,connection,soundButton);shell.slots.left.prepend(left);shell.slots.bottom.append(pending);const incoming=make('div','bubble-incoming-icons'),pendingLabel=make('span','bubble-incoming-label','대기 공격'),pendingCount=make('strong','bubble-incoming-count','0줄'),pendingFx=make('span','bubble-incoming-fx');pending.append(pendingLabel,incoming,pendingCount,pendingFx);let queueKey='',queueRound=null,queueEvents=null,fxTimer=null;
   let online=true,state=null,angle=0,pid=null,seq=0,busy=false,destroyed=false,raf=0,lastTick=-1,lastEvent=0,roundId=null,receivedAt=0,baseline=true,traceKey='',trace=null,portraitPath='';
   const reduced=()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches===true;
   const sprites=makeBubbleSprites(()=>{}),effects=makeBubbleEffects({reduced,sound,skillSound:bubbleSkillSound});
@@ -40,7 +40,9 @@ export const bubbleAdapter=Object.freeze({
    score.textContent=f.score+'점';const c=BUBBLE_CHARACTER_CARDS.find(c=>c.id===f.character);if(c&&c.portrait!==portraitPath){portraitPath=c.portrait;portrait.src=c.portrait;portrait.alt=c.name;}skill.textContent=c?.skill??'';
    const me=v.players?.find(p=>p.id===v.selfId);role.textContent=v.phase==='finished'?'경기 종료':me?.status==='support'?'학급 지원 중':me?.status==='out'?'탈락':'생존 중';
    // Incoming rows are outside active field, adjacent to bottom of launcher.
-   const rows=v.pending??[];pending.textContent=rows.length?'대기 공격 '+rows.length+'줄':'대기 공격 0줄';pending.dataset.count=String(rows.length);
+   const rows=v.pending??[];pending.dataset.count=String(rows.length);pendingCount.textContent=rows.length+'줄';pending.setAttribute('aria-label','대기 공격 '+rows.length+'줄');
+   const key=JSON.stringify(rows.map(r=>[r.id,r.rocks,r.state]));if(key!==queueKey){queueKey=key;incoming.replaceChildren();for(const r of rows.slice(0,12)){const icon=make('span','bubble-incoming-row');icon.dataset.state=r.state;icon.title='공격 1줄 · 돌 '+r.rocks+'개';icon.setAttribute('aria-label',icon.title);for(let i=0;i<Math.max(1,r.rocks);i++)icon.append(make('i',r.rocks?'incoming-rock':'incoming-normal'));incoming.append(icon);}if(rows.length>12)incoming.append(make('b','incoming-more','+'+(rows.length-12)));}
+   const eSeq=Number.isSafeInteger(v.eventSeq)?v.eventSeq:0;if(queueRound!==v.round||queueEvents===null){queueRound=v.round;queueEvents=eSeq;}else{const fresh=(v.events??[]).filter(e=>e.seq>queueEvents&&e.target===v.selfId&&e.type==='defense');queueEvents=Math.max(queueEvents,eSeq);if(fresh.length){const last=fresh.at(-1),helper=v.players?.find(p=>p.id===last.helper);pendingFx.textContent=helper?helper.number+'번 방어 성공!':'방어 성공!';pendingFx.classList.remove('flash');void pendingFx.offsetWidth;pendingFx.classList.add('flash');clearTimeout(fxTimer);fxTimer=setTimeout(()=>{pendingFx.textContent='';pendingFx.classList.remove('flash');},900);}}
    if(!enabled()&&pid!==null)releaseInputs();
   }
   function draw(now){
@@ -68,6 +70,6 @@ export const bubbleAdapter=Object.freeze({
    g.setTransform(1,0,0,1,0,0);
   }
   raf=requestAnimationFrame(draw);
-  return {update,releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;effects.clear();}},destroy(){destroyed=true;stopMusic();releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
+  return {update,releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;queueEvents=null;effects.clear();}},destroy(){destroyed=true;clearTimeout(fxTimer);pending.remove();stopMusic();releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
  }
 });

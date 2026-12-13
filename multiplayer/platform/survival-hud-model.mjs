@@ -46,7 +46,8 @@ function densityPlan(roster,{width,height,diameter}){
 export function survivalPlan(roster,{width,height,compact=false}={}){
  if(!roster||!Number.isFinite(width)||!Number.isFinite(height)||width<0||height<0)return null;
  const threeDigits=roster.classes.some(g=>g.players.some(p=>p.number>=100));
- const tiers=(compact?[20,18,16]:[24,22,20,18,16]).filter(d=>!threeDigits||d>=18);
+ const max=Math.max(16,Math.min(100,Math.floor((width-4)/2)*2));
+ const tiers=Array.from({length:Math.floor((max-16)/2)+1},(_,i)=>max-i*2).filter(d=>!threeDigits||d>=18);
  let best=null;
  for(const diameter of tiers){
   const p=densityPlan(roster,{width,height,diameter});

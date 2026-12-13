@@ -18,7 +18,7 @@ test('actual SurvivalSession projection is accepted without names or credentials
 
 test('adaptive density: largest complete tier, more visible students before aggregation, stable across losses',()=>{
  const plans=[10,30,60,100,150].map(n=>survivalPlan(survivalRoster(make(n,5)),{width:140,height:500}));
- assert.equal(plans[0].diameter,24);assert.equal(plans[1].hidden,0);assert.ok(plans[4].diameter<plans[0].diameter);
+ assert.ok(plans[0].diameter>24);assert.equal(plans[1].hidden,0);assert.ok(plans[4].diameter<plans[0].diameter);
  for(let i=1;i<plans.length;i++)assert.ok(plans[i].diameter<=plans[i-1].diameter);
  const dense=plans[4];assert.ok(dense.shown>100);assert.equal(dense.shown+dense.hidden,150);
  const wide=survivalPlan(survivalRoster(make(150,5)),{width:220,height:700});assert.equal(wide.hidden,0);

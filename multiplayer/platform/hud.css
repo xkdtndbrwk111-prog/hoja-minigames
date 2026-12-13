@@ -79,3 +79,19 @@
 [data-landscape-page][data-compact=true] .lobby-legend{font-size:9px}
 [data-landscape-page][data-compact=true] .lobby-progress{height:5px}
 [data-landscape-page][data-narrow=true] .lobby-markers{grid-template-columns:repeat(4,minmax(0,1fr))}
+
+/* Scale number discs and labels to available space, not a fixed 24px cap. */
+.survival-marker{font-weight:900;font-variant-numeric:tabular-nums;border:1px solid #ffffffc8;box-shadow:inset 0 2px 3px #ffffff35,inset 0 -3px 4px #0003;text-shadow:0 1px 2px #000}
+.survival-marker[data-status=support]{border:2px dashed #d3ffdd;opacity:.86}
+.survival-marker[data-status=support].active{box-shadow:0 0 0 2px #8ee5b0,inset 0 0 0 1px white;opacity:1}
+.survival-state{font-size:clamp(8px,calc(var(--survival-diameter)*.3),20px);line-height:1.15;min-width:1em;padding:1px}
+.survival-summary strong{font-size:clamp(11px,1.1vw,18px)}.survival-summary span{font-size:clamp(10px,.9vw,14px)}
+.survival-class{font-size:clamp(10px,1vw,16px);font-weight:800}
+.survival-notice{font-size:clamp(10px,1vw,16px);line-height:1.1;font-weight:900}
+.hoja-hud-position-y{width:100%;height:100%;padding:20px 0;container-type:size}
+.hoja-hud-position-y .hud-marker{--position-disc:clamp(18px,min(70cqw,8cqh),56px);width:var(--position-disc);height:var(--position-disc);min-width:0;font-size:calc(var(--position-disc)*.55);font-weight:900;padding:0;border-radius:50%;box-shadow:0 0 0 1px #fff4cf;text-shadow:0 1px 2px #000}
+.hoja-hud-position-y .hud-axis-max,.hoja-hud-position-y .hud-axis-min{font-size:clamp(12px,25cqw,20px);font-weight:800}
+.hoja-hud-position-x .hud-marker{width:clamp(24px,4vh,50px);height:clamp(24px,4vh,50px);font-size:clamp(13px,2.1vh,27px);font-weight:900}
+[data-landscape-page] .lobby-markers{container-type:size;grid-template-columns:repeat(var(--lobby-cols,5),minmax(0,1fr));grid-auto-rows:minmax(0,1fr);align-content:center;justify-items:center;align-items:center}
+[data-landscape-page] .lobby-student{--lobby-diameter:max(16px,min(calc(100cqw / var(--lobby-cols,5) - 7px),calc(100cqh / var(--lobby-rows,5) - 7px)));width:var(--lobby-diameter);height:var(--lobby-diameter);max-width:100%;max-height:100%;aspect-ratio:1;border-radius:50%;font-size:clamp(10px,calc(var(--lobby-diameter)*.39),42px);font-weight:900;padding:0;line-height:1.1;font-variant-numeric:tabular-nums}
+[data-landscape-page][data-narrow=true] .lobby-markers{grid-template-columns:repeat(var(--lobby-cols,4),minmax(0,1fr))}

@@ -20,7 +20,7 @@ export function mountSurvivalHud(bar,{side='all'}={}){
   const width=bar.clientWidth,height=bar.clientHeight,compact=bar.dataset.size==='compact'||width<120;
   const plan=survivalPlan(roster,{width,height,compact});if(!plan)return;
   const sig=JSON.stringify([plan,notice]);if(last===sig)return;last=sig;bar.dataset.insufficient=String(plan.insufficient);
-  bar.dataset.diameter=String(plan.diameter);bar.style.setProperty('--survival-diameter',plan.diameter+'px');bar.style.setProperty('--survival-font',Math.max(8,Math.floor(plan.diameter*.43))+'px');bar.style.setProperty('--survival-class-row',plan.classHeight+'px');bar.style.setProperty('--survival-row',plan.rowHeight+'px');bar.style.setProperty('--survival-cols',String(plan.columns));
+  bar.dataset.diameter=String(plan.diameter);bar.style.setProperty('--survival-diameter',plan.diameter+'px');bar.style.setProperty('--survival-font',Math.max(10,Math.floor(plan.diameter*.57))+'px');bar.style.setProperty('--survival-class-row',plan.classHeight+'px');bar.style.setProperty('--survival-row',plan.rowHeight+'px');bar.style.setProperty('--survival-cols',String(plan.columns));
   markers.clear();
   const head=make('div','survival-summary');head.append(make('strong','','생존 '+plan.counts.alive+'/'+plan.counts.total),make('span','','지원 '+plan.counts.support+' · 탈락 '+plan.counts.out));head.title=head.textContent;
   const parts=[head];
@@ -47,7 +47,7 @@ export function mountSurvivalHud(bar,{side='all'}={}){
   if(round!==null&&(r.round<round||r.round===round&&t!==null&&(t<asOf||t===asOf&&Number.isSafeInteger(next.eventSeq)&&next.eventSeq<cursor.seq)))return true;
   if(round!==r.round){clearNotice();fx.replaceChildren();last='';asOf=-Infinity;}
   const delta=survivalEvents(next,cursor);cursor=delta.cursor;round=r.round;if(t!==null)asOf=t;
-  for(const e of delta.fresh){if(e.type==='eliminate')drop(e.id);const n=survivalNotice(e,full);if(n&&side!=='left')flash(n);}
+  for(const e of delta.fresh){if(e.type==='eliminate')drop(e.id);const n=survivalNotice(e,full);if(n&&(n.type!=='defense'||r.classes.some(g=>g.players.some(p=>p.id===e.helper))))flash(n);}
   data=next;roster=r;render();return true;
  },refresh:render,destroy(){destroyed=true;observer?.disconnect();clearNotice();markers.clear();fx.replaceChildren();}};
 }

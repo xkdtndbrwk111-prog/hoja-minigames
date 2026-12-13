@@ -38,12 +38,12 @@ function allocate(budget,keys,requests){
  for(const r of active)if(r.size){const extra=Math.min(left,r.ideal-r.size);r.size+=extra;left-=extra;}
  return Object.fromEntries(active.map(r=>[r.k,{size:r.size,required:r.required,mode:!r.size?'hidden':r.size+1e-7>=r.ideal?'normal':'compact'}]));
 }
-export function fitGameLayout(g,{gameWidth,gameHeight,axis='both',slots={},balanceSides=false}={}){
+export function fitGameLayout(g,{gameWidth,gameHeight,axis='both',slots={},balanceSides=false,reserveBottom=false}={}){
  if(!positive(gameWidth)||!positive(gameHeight)||!['vertical','horizontal','both'].includes(axis)||!g?.safe)throw Error('invalid layout');
  if(Object.keys(slots).some(k=>!names.includes(k)))throw Error('unknown slot');
- const s=g.safe,scale=Math.min(s.width/gameWidth,s.height/gameHeight),gw=gameWidth*scale,gh=gameHeight*scale;
+ const s=g.safe,bottomReserve=reserveBottom&&slots.bottom?Math.min(s.height*.12,Math.max(1,Math.min(slots.bottom.ideal??64,Math.max(slots.bottom.min??32,s.height*.075)))):0,scale=Math.min(s.width/gameWidth,(s.height-bottomReserve)/gameHeight),gw=gameWidth*scale,gh=gameHeight*scale;
  const side=allocate(s.width-gw,axis==='horizontal'?[]:['left','right'],slots);
- const ends=allocate(s.height-gh,axis==='vertical'?[]:['top','bottom'],slots);
+ const ends=allocate(s.height-gh,axis==='vertical'?(reserveBottom?['bottom']:[]):['top','bottom'],slots);if(bottomReserve>0)ends.bottom={size:bottomReserve,required:slots.bottom.required===true,mode:bottomReserve>=slots.bottom.ideal?'normal':'compact'};
  if(balanceSides&&axis==='vertical'&&slots.left&&slots.right){const half=Math.max(0,(s.width-gw)/2);for(const k of ['left','right'])if(half>=slots[k].min){side[k]={size:half,required:slots[k].required===true,mode:half>=slots[k].ideal?'normal':'compact'};}else side[k]={size:0,required:slots[k].required===true,mode:'hidden'};}
  const a={...side,...ends},size=k=>a[k]?.size??0;
  const x=balanceSides&&axis==='vertical'?s.x+(s.width-gw)/2:s.x+(s.width-gw-size('left')-size('right'))/2+size('left');

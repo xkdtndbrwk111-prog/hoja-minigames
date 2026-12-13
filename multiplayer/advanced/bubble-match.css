@@ -2,3 +2,18 @@
 
 /* Keep the protected canvas centered; both rails use real remaining space. */
 .bubble-match .hoja-game-slot{padding:6px;display:flex;flex-direction:column;gap:4px}.bubble-match .hoja-game-slot[hidden]{display:none}.bubble-match .hoja-game-slot-left{display:flex;flex-direction:column}.bubble-match-status{height:auto;flex:1;min-height:0;gap:4px;padding:4px 2px}.bubble-identity{display:flex;align-items:center;justify-content:center;gap:4px;max-width:100%}.bubble-character{width:32px;height:32px;max-width:32px;max-height:32px;flex:none;object-fit:contain}.bubble-skill{font-size:10px;min-width:0}.bubble-audio-enable{font:11px system-ui,sans-serif;padding:4px;border-radius:4px;border:0;color:#493321;background:#f5e8cd}.bubble-match[data-teams=true] .bubble-match-status{flex:0 0 auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2px;align-items:center;justify-items:center}.bubble-match[data-teams=true] .bubble-round,.bubble-match[data-teams=true] .bubble-identity,.bubble-match[data-teams=true] .bubble-role,.bubble-match[data-teams=true] .bubble-connection,.bubble-match[data-teams=true] .bubble-pending,.bubble-match[data-teams=true] .bubble-audio-enable{grid-column:1/-1}.bubble-match[data-teams=true] .bubble-clock{font-size:18px}.bubble-match[data-teams=true] .bubble-score{font-size:13px}.bubble-match[data-teams=true] .bubble-pending{width:100%;box-sizing:border-box;margin:0}.bubble-match .hoja-hud-survival{flex:1;min-height:0;height:auto}.bubble-match .hoja-game-slot-right .hoja-hud-survival{height:100%}.bubble-match .hoja-hud-survival .survival-summary strong{font-size:12px}.bubble-match .hoja-hud-survival .survival-summary span{font-size:10px}
+
+/* Puyo-style visual queue under the protected field; one group = one attack row. */
+.bubble-match .hoja-game-slot-bottom{padding:3px 4px;display:flex;justify-content:center}
+.bubble-match .bubble-pending{position:relative;margin:0;width:100%;height:100%;min-height:0;display:flex;align-items:center;gap:5px;overflow:hidden;padding:3px 6px;background:#192b37;color:#f8e6bb;border:1px solid #64828b;border-radius:8px;font-weight:700}
+.bubble-incoming-label,.bubble-incoming-count{flex:none;font-size:clamp(9px,1.1vw,16px);white-space:nowrap}
+.bubble-incoming-icons{display:flex;align-items:center;gap:3px;min-width:0;flex:1;overflow:hidden;height:100%}
+.bubble-incoming-row{display:flex;align-items:center;justify-content:center;gap:1px;flex:1 1 0;min-width:0;height:90%;max-width:42px;position:relative;border-radius:50%;border:1px solid #fff9;background:#bac3c53b}
+.bubble-incoming-row[data-state=ready]{border-color:#ffcb57;background:#e58c5b55}
+.bubble-incoming-row i{display:block;flex:1 1 0;max-width:24px;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 34% 24%,#fff,#c5d6dc 40%,#7799a5 90%);border:1px solid #526c77}
+.bubble-incoming-row .incoming-rock{background:radial-gradient(circle at 35% 25%,#d6d3ca,#94918c 48%,#504f4d 90%);border-radius:32%}
+.incoming-more{font-size:10px;flex:none}
+.bubble-incoming-fx{position:absolute;inset:0;display:grid;place-items:center;color:#dcffe2;font-weight:900;font-size:clamp(11px,1.4vw,19px);pointer-events:none;text-shadow:0 1px 3px #000}
+.bubble-incoming-fx.flash{animation:queue-defense .9s ease-out forwards;background:linear-gradient(100deg,transparent,#78ffd866,transparent)}
+@keyframes queue-defense{0%{opacity:1;filter:brightness(2)}70%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.bubble-incoming-fx.flash{animation:none}}

@@ -33,3 +33,5 @@ test('bad inputs rejected and stale oversized insets remain bounded',()=>{
  assert.throws(()=>landscapeGeometry({width:0,height:800}));const g=landscapeGeometry({width:100,height:200,insets:{left:1000,right:1000,top:1000,bottom:1000}});assert.ok(g.safe.width>=.999999&&g.safe.height>=.999999);
  assert.throws(()=>fitGameLayout(g,{gameWidth:0,gameHeight:3}));assert.throws(()=>fitGameLayout(g,{gameWidth:10,gameHeight:10,slots:{left:{min:0,ideal:2}}}));
 });
+
+test('bubble-only reserved attack strip is below protected field in both orientations',()=>{for(const [width,height] of [[1440,810],[390,844],[568,320]]){const g=landscapeGeometry({width,height}),l=fitGameLayout(g,{gameWidth:360,gameHeight:640,axis:'vertical',balanceSides:true,reserveBottom:true,slots:{left:{min:60,ideal:150,required:true},right:{min:60,ideal:150,required:true},bottom:{min:32,ideal:64,required:true}}});assert.notEqual(l.slots.bottom.mode,'hidden');assert.ok(!overlap(l.gameRect,l.slots.bottom.rect));close(l.slots.bottom.rect.y,l.gameRect.y+l.gameRect.height);assert.ok(l.slots.bottom.rect.y+l.slots.bottom.rect.height<=g.safe.height+1e-6);}});
