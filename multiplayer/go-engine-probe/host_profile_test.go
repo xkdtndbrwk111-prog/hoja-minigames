@@ -4,7 +4,7 @@ func TestHostProfilePreservesExistingCadence(t *testing.T){
  for _,g:=range []string{"puzzle-bubble","infinite-stairs","fish-bread","dance"}{p,e:=profileFor(g,0);if e!=nil||p.snapshotHz!=15||p.maxMessagesPerSecond!=60||p.isolatedDuels{t.Fatal(g,p,e)};if _,e=profileFor(g,60);e==nil{t.Fatal("legacy override accepted")}}
  for _,hz:=range []int{0,30,60}{p,e:=profileFor("air-hockey",hz);if e!=nil||p.maxMessagesPerSecond!=70||!p.isolatedDuels{t.Fatal(p,e)}}
  if _,e:=profileFor("air-hockey",15);e==nil{t.Fatal("bad hockey profile")}
- if _,e:=newMatchHostForGame(2,30000,"air-hockey");e==nil{t.Fatal("unqualified hockey became available")}
+ if _,e:=newMatchHostForGame(4,30000,"air-hockey");e==nil{t.Fatal("invalid duel capacity became available")}
 }
 func TestDuelRuntimeIsolationAndFailure(t *testing.T){
  p,e:=goja.Compile("isolation.js","var score=0;",false);if e!=nil{t.Fatal(e)}

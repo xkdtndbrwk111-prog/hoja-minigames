@@ -86,6 +86,7 @@ func(h *matchHost) handler()http.Handler{
   w.Header().Set("Cache-Control","no-store");w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Referrer-Policy","no-referrer");w.Header().Set("Content-Security-Policy","default-src 'self'; connect-src 'self' ws:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
   if r.URL.Path=="/match"&&r.Method=="GET"{h.ws(w,r);return}
   if r.URL.Path=="/api/config"&&r.Method=="GET"&&h.gameID!="puzzle-bubble"{jsonReply(w,200,map[string]string{"gameId":h.gameID});return}
+  if h.gameID=="air-hockey"&&r.Method=="GET"&&(r.URL.Path=="/"||r.URL.Path=="/index.html"){http.Error(w,"Hockey candidate: student renderer not qualified",503);return}
   if h.gameID!="puzzle-bubble"&&r.Method=="GET"&&(r.URL.Path=="/"||r.URL.Path=="/index.html"){raw,e:=fs.ReadFile(web,"multiplayer/classroom-probe/native.html");if e!=nil{http.NotFound(w,r);return};w.Header().Set("Content-Type","text/html; charset=utf-8");w.Write(raw);return}
   if r.Method=="GET"&&!strings.HasPrefix(r.URL.Path,"/api/"){name:=strings.TrimPrefix(r.URL.Path,"/");if name==""{name="index.html"};info,e:=fs.Stat(web,name);if e!=nil||info.IsDir(){http.NotFound(w,r);return};if strings.HasSuffix(name,".mjs"){w.Header().Set("Content-Type","text/javascript; charset=utf-8")};files.ServeHTTP(w,r);return}
   if r.Method!="POST"{jsonReply(w,404,map[string]string{"error":"not found"});return};if r.Header.Get("Origin")!=""&&!sameOrigin(r){jsonReply(w,403,map[string]string{"error":"origin"});return}
@@ -108,6 +109,7 @@ func(h *matchHost) nativeAdmin(w http.ResponseWriter,op string,raw []byte){
 func envInt(name string,fallback int)int{if x:=os.Getenv(name);x!=""{v,e:=strconv.Atoi(x);must(e);return v};return fallback}
 func serveHost(){
  gameID:=os.Getenv("HOJA_HOST_GAME");if gameID==""{gameID="puzzle-bubble"}
+ if gameID=="air-hockey"&&(os.Getenv("HOJA_HOCKEY_LOOPBACK_CANDIDATE")!="1"||os.Getenv("HOJA_CONTROL_CONFIG")!=""||os.Getenv("HOJA_POOL_CONFIG")!=""||os.Getenv("HOJA_STUDENT_BIND")!=""){must(errors.New("hockey loopback candidate only"))}
  if gameID!="puzzle-bubble"&&(os.Getenv("HOJA_CONTROL_CONFIG")!=""||os.Getenv("HOJA_POOL_CONFIG")!=""||os.Getenv("HOJA_STUDENT_BIND")!=""){
   if !validExtraGame(gameID,envInt("HOJA_HOST_SEATS",30))||os.Getenv("HOJA_EXTRA_POOL_CANDIDATE")!="1"||os.Getenv("HOJA_CONTROL_CONFIG")==""||os.Getenv("HOJA_POOL_CONFIG")==""||os.Getenv("HOJA_STUDENT_BIND")==""{must(errors.New("extra games require explicit qualified candidate configuration"))}
  }

@@ -1,9 +1,10 @@
 package main
 import("encoding/json";"errors")
 func validExtraGame(game string,n int)bool{
- switch game{case "infinite-stairs":return n>=2&&n<=30;case "fish-bread":return n==2||n==4;case "dance":return n==2};return false
+ switch game{case "infinite-stairs":return n>=2&&n<=30;case "fish-bread":return n==2||n==4;case "dance","air-hockey":return n==2};return false
 }
 func validateExtraResult(game string,raw json.RawMessage)error{
+ if game=="air-hockey"{return validateHockeyResult(raw)}
  var v struct{Schema int;GameID string;Round int;Mode,Reason string;Rows []struct{ID,ClassID string;Number int;Score,Rank *int};Metrics map[string]json.RawMessage}
  if json.Unmarshal(raw,&v)!=nil||v.Schema!=2||v.GameID!=game||v.Round!=1||!validExtraGame(game,len(v.Rows)){return errors.New("invalid extra result")}
  ids:=map[string]bool{};numbers:=map[int]bool{};class:=v.Rows[0].ClassID

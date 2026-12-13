@@ -1,19 +1,20 @@
 // Same canonical room, admission and wire logic as Node. Only Go may invoke this bridge.
 import './host-compat.mjs';
 import {MatchRoom} from '../platform/match-room.mjs';
+import {hockeyGame} from './hockey-game.mjs';
 import {bubbleGame} from '../advanced/bubble-game.mjs';
 import {extraGame,EXTRA_GAMES} from '../platform/extra-native-games.mjs';
 import {createRosterEncoder,createFieldEncoder} from '../platform/match-wire.mjs';
 import {B_SKILLS} from '../../src/shared/bubble-rules.mjs';
 import {CLASS_COLORS} from '../platform/admission.mjs';
 globalThis.hojaCreateRoom=raw=>{
- const config=JSON.parse(raw),gameId=config.gameId??'puzzle-bubble',extra=gameId!=='puzzle-bubble',makeRoom=(classes,options)=>new MatchRoom({classes,capacity:config.capacity,game:extra?extraGame(gameId,classes.reduce((n,c)=>n+c.numbers.length,0)):bubbleGame(options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
+ const config=JSON.parse(raw),gameId=config.gameId??'puzzle-bubble',hockey=gameId==='air-hockey',extra=gameId!=='puzzle-bubble',makeRoom=(classes,options)=>new MatchRoom({classes,capacity:config.capacity,game:hockey?hockeyGame({stage:'basic',seed:options.seed,bufferMs:25}):extra?extraGame(gameId,classes.reduce((n,c)=>n+c.numbers.length,0)):bubbleGame(options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
  let room=makeRoom(config.classes,config.options),settings={classes:config.classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length})),mode:config.options.mode,durationMs:config.options.durationMs,expected:null};
- const coop=extra&&EXTRA_GAMES[gameId].mode==='coop';
+ const coop=extra&&!hockey&&EXTRA_GAMES[gameId].mode==='coop';
  let reportedRound=0,reservation=null;
  const result=(body,frames=[],close=[])=>({ok:true,body,frames,close});
  const error=message=>({ok:false,error:message,frames:[],close:[]});
- function disconnect(key){const p=peers.get(key);if(!p)return;if(bySeat.get(p.id)===key)bySeat.delete(p.id);peers.delete(key);}
+ function disconnect(key){const p=peers.get(key);if(!p)return;if(bySeat.get(p.id)===key){bySeat.delete(p.id);if(hockey)room.presence(p.id,false);}peers.delete(key);}
  function frame(p,type,extra={},baseline=false,batch=null){
   if(p.round!==room.round){p.after=0;p.fieldAfter=0;}
   const v=room.view(p.id,{after:baseline?Number.MAX_SAFE_INTEGER:p.after,fieldAfter:baseline?Number.MAX_SAFE_INTEGER:p.fieldAfter,batch,online:room.phase==='waiting'?(batch?(batch.online??=new Set(bySeat.keys())):new Set(bySeat.keys())):null});
@@ -26,6 +27,7 @@ globalThis.hojaCreateRoom=raw=>{
   const m=c.message??{};
   switch(c.op){
    case 'setup':{
+    if(hockey)return error('hockey loopback candidate uses fixed two-seat lobby');
     if(extra&&(m.gameId!==gameId||m.reservationId===undefined||m.mode!=='individual'||m.durationMs!==EXTRA_GAMES[gameId].durationMs))return error('unsupported extra game setup');
     if(!extra&&m.gameId!==undefined&&m.gameId!==gameId)return error('wrong game');
     const bound=m.reservationId!==undefined;if(bound&&(!/^[a-f0-9]{48}$/.test(m.reservationId)||m.reservationId===m.sessionId||!/^[a-f0-9]{64}$/.test(c.setupDigest??'')))return error('invalid reservation');
@@ -60,21 +62,22 @@ globalThis.hojaCreateRoom=raw=>{
    case 'self':try{return result(room.self(m));}catch(e){return error(String(e.message));}
    case 'correct':try{return result(room.correct(m));}catch(e){return error(String(e.message));}
    case 'release':{let body;try{body=room.release(m);}catch(e){return error(String(e.message));}const old=bySeat.get(m.id);if(old)disconnect(old);return {...result(body),revoked:old?[old]:[]};}
-   case 'prepare':{if(coop&&reservation&&(room.roster().length!==settings.classes[0].capacity||bySeat.size!==settings.classes[0].capacity))return error('all cooperative seats must be connected');if(reservation&&(m.sessionId!==room.sessionId||room.phase!=='waiting'||room.startAt!==null))return error('bound round already started or stale');if(m.sessionId!==undefined&&m.sessionId!==room.sessionId)return error('stale session');let body;try{body=room.prepare(c.now,m.delayMs);}catch(e){return error(String(e.message));}return result(body,broadcast());}
+   case 'prepare':{if(hockey&&(room.roster().length!==2||bySeat.size!==2))return error('both duel seats must be connected');if(coop&&reservation&&(room.roster().length!==settings.classes[0].capacity||bySeat.size!==settings.classes[0].capacity))return error('all cooperative seats must be connected');if(reservation&&(m.sessionId!==room.sessionId||room.phase!=='waiting'||room.startAt!==null))return error('bound round already started or stale');if(m.sessionId!==undefined&&m.sessionId!==room.sessionId)return error('stale session');let body;try{body=room.prepare(c.now,m.delayMs);}catch(e){return error(String(e.message));}return result(body,broadcast());}
    case 'tick':room.advance(c.now);return result(null);
    case 'broadcast':room.advance(c.now);return result(null,broadcast());
    case 'disconnect':disconnect(c.key);return result(null);
    case 'hello':{
     if(m.type!=='hello'||m.version!==1||m.sessionId!==room.sessionId)return error('unauthorized');
     let seat;try{seat=room.authenticate(m.playerToken);}catch{return error('unauthorized');}
-    room.advance(c.now);const old=bySeat.get(seat.id);if(old)disconnect(old);
+    room.advance(c.now);const old=bySeat.get(seat.id);if(old){if(hockey){peers.delete(old);bySeat.delete(seat.id);}else disconnect(old);}
     const p={key:c.key,id:seat.id,round:0,after:0,fieldAfter:0,lastRequest:0,roster:m.rosterCache===true?createRosterEncoder({patch:m.rosterPatch===true}):null,field:m.fieldDelta===true?createFieldEncoder():null};
-    peers.set(c.key,p);bySeat.set(seat.id,c.key);return result(null,[frame(p,'welcome',{},true)],old?[old]:[]);
+    peers.set(c.key,p);bySeat.set(seat.id,c.key);if(hockey)room.presence(seat.id,true);return result(null,[frame(p,'welcome',{},true)],old?[old]:[]);
    }
    case 'message':{
     const p=peers.get(c.key);if(!p||bySeat.get(p.id)!==c.key||!Number.isSafeInteger(m.requestId)||m.requestId<=p.lastRequest||!['choice','input'].includes(m.type))return error('invalid request');
     p.lastRequest=m.requestId;
-    const accepted=m.type==='choice'?room.choose(p.id,{round:m.round,character:m.character},c.now):room.command(p.id,extra?{round:m.round,seq:m.seq,action:m.action}:{round:m.round,seq:m.seq,action:m.action,angle:m.angle,slot:m.slot},c.now);
+    const accepted=m.type==='choice'?room.choose(p.id,{round:m.round,character:m.character},c.now):hockey?(m.round===room.round&&room.command(p.id,m.input,c.now)):room.command(p.id,extra?{round:m.round,seq:m.seq,action:m.action}:{round:m.round,seq:m.seq,action:m.action,angle:m.angle,slot:m.slot},c.now);
+    if(hockey&&m.type==='input')return result(null,[{key:p.key,message:JSON.stringify({type:'ack',requestId:m.requestId,accepted})}]);
     return result(null,[frame(p,'ack',{requestId:m.requestId,accepted})]);
    }
    default:throw Error('unknown host operation');

@@ -21,7 +21,7 @@ var safeResultID=regexp.MustCompile(`^[a-f0-9]{48}-[1-9][0-9]{0,2}$`)
 var safeSessionID=regexp.MustCompile(`^[a-f0-9]{48}$`)
 func openResultStore(dir string)(*resultStore,error){return openGameResultStore(dir,"puzzle-bubble")}
 func openGameResultStore(dir,gameID string)(*resultStore,error){
- if gameID!="puzzle-bubble"&&gameID!="infinite-stairs"&&gameID!="fish-bread"&&gameID!="dance"{return nil,errors.New("unsupported result game")};if dir==""{return nil,errors.New("missing result directory")};if e:=os.MkdirAll(dir,0700);e!=nil{return nil,e};if e:=syncDir(dir);e!=nil{return nil,e};return &resultStore{dir,gameID},nil}
+ if gameID!="puzzle-bubble"&&gameID!="infinite-stairs"&&gameID!="fish-bread"&&gameID!="dance"&&gameID!="air-hockey"{return nil,errors.New("unsupported result game")};if dir==""{return nil,errors.New("missing result directory")};if e:=os.MkdirAll(dir,0700);e!=nil{return nil,e};if e:=syncDir(dir);e!=nil{return nil,e};return &resultStore{dir,gameID},nil}
 func syncDir(dir string)error{d,e:=os.Open(dir);if e!=nil{return e};defer d.Close();return d.Sync()}
 func atomicFile(dir,name string,b []byte)error{
  f,e:=os.CreateTemp(dir,".pending-");if e!=nil{return e};tmp:=f.Name();defer os.Remove(tmp)
