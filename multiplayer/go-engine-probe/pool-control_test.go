@@ -242,10 +242,27 @@ func TestControlTLSActualRequests(t *testing.T) {
 	}
 	setup := map[string]any{"sessionId": status.SessionID, "reservationId": res, "mode": "individual", "classes": []any{map[string]any{"label": "synthetic", "capacity": 2}}, "durationMs": 30000, "expected": nil}
 	cmd := strings.Repeat("2", 48)
-	first, _ := call("setup", cmd, setup)
-	second, _ := call("setup", cmd, setup)
-	if first.Status != "ok" || second.Status != "ok" || string(first.Payload) != string(second.Payload) {
-		t.Fatal("setup receipt unstable")
+	parallel := func(action, id string, payload any) poolcontrol.Response {
+		results := make([]poolcontrol.Response, 4)
+		var wg sync.WaitGroup
+		for i := range results {
+			wg.Add(1)
+			go func(i int) { defer wg.Done(); results[i], _ = call(action, id, payload) }(i)
+		}
+		wg.Wait()
+		for _, r := range results {
+			if r.Status != "ok" || !bytes.Equal(r.Payload, results[0].Payload) {
+				t.Fatalf("%s duplicate receipt unstable", action)
+			}
+		}
+		return results[0]
+	}
+	first := parallel("setup", cmd, setup)
+	var bound struct {
+		SessionID string `json:"sessionId"`
+	}
+	if json.Unmarshal(first.Payload, &bound) != nil {
+		t.Fatal("setup session")
 	}
 	wrong := signedControl(key, h.boot, strings.Repeat("9", 48), strings.Repeat("a", 48), "invitations", strings.Repeat("e", 48), map[string]any{})
 	wrongResp, e := client.Post(ts.URL+poolcontrol.Path, "application/json", bytes.NewReader(wrong))
@@ -258,6 +275,26 @@ func TestControlTLSActualRequests(t *testing.T) {
 	if e != nil || denied.Status != "rejected" {
 		t.Fatal("cross-reservation invitation accepted")
 	}
+	inv, e := h.call("invitations", "", nil)
+	if e != nil || !inv.OK {
+		t.Fatal("invitation")
+	}
+	var seats struct {
+		Classes []struct {
+			EntryToken string `json:"entryToken"`
+		} `json:"classes"`
+	}
+	if json.Unmarshal(inv.Body, &seats) != nil || len(seats.Classes) != 1 {
+		t.Fatal("invitation body")
+	}
+	for i, name := range []string{"Alpha", "Beta"} {
+		raw, _ := json.Marshal(map[string]any{"entryToken": seats.Classes[0].EntryToken, "number": i + 1, "name": name})
+		r, e := h.call("join", "", raw)
+		if e != nil || !r.OK {
+			t.Fatal("join")
+		}
+	}
+	parallel("prepare", strings.Repeat("b", 48), map[string]any{"sessionId": bound.SessionID, "delayMs": 0})
 	setup["durationMs"] = 40000
 	conflict, _ := call("setup", cmd, setup)
 	if conflict.Status != "conflict" {
