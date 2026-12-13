@@ -53,3 +53,11 @@
 .bubble-final-metrics strong{font-size:clamp(22px,5vh,56px);font-variant-numeric:tabular-nums}
 .bubble-final-groups .bubble-final-paper[data-own=true]{border-color:#e1b655;box-shadow:inset 0 0 0 2px #e1b655}
 .bubble-final-wait{opacity:.9}
+
+/* Fit a complete sprite row to the logical bottom rail, independent of device rotation. */
+.bubble-match .bubble-incoming-icons{position:relative;gap:3px;justify-content:flex-start;align-items:center;--queue-icon:0px}
+.bubble-match .bubble-incoming-row{flex:none;width:auto;max-width:none;gap:1px;height:var(--queue-icon);position:relative;justify-content:flex-start}
+.bubble-match .bubble-pending-sprite{flex:none;width:var(--queue-icon);height:var(--queue-icon);max-width:none;aspect-ratio:1;object-fit:contain}
+.bubble-match .bubble-incoming-row[data-state=ready]::after{content:'';position:absolute;left:10%;right:10%;bottom:0;height:2px;border-radius:2px;background:#ffd36b;pointer-events:none}
+.bubble-match .bubble-connection:empty{display:none}
+.bubble-match .survival-marker.own{outline:2px solid #f5c75e;outline-offset:-2px}

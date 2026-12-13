@@ -12,6 +12,8 @@ import {unlock,sound,playMood,stopMusic,audioDiagnostic} from './art-client.mjs'
 const make=(tag,cls='',text='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e;};
 const circle=(g,x,y,r,fill,stroke=null,lw=4)=>{g.beginPath();g.arc(x,y,r,0,Math.PI*2);if(fill){g.fillStyle=fill;g.fill();}if(stroke){g.strokeStyle=stroke;g.lineWidth=lw;g.stroke();}};
 const text=(g,s,x,y,size=22,color='#3b3229')=>{g.font='bold '+size+'px HojaTitle, sans-serif';g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';g.fillText(s,x,y);};
+// Actual sprite count controls a single-row queue, including rock-heavy attacks.
+export function pendingIconSize(width,height,rows){const count=rows.reduce((n,r)=>n+1+Math.max(0,Math.min(3,r.rocks??0)),0);const gaps=Math.max(0,rows.length-1)*3+Math.max(0,count-rows.length);return count?Math.max(0,Math.min(48,Math.floor(height),Math.floor((width-gaps)/count))):0;}
 export const bubbleAdapter=Object.freeze({
  cards:BUBBLE_CHARACTER_CARDS,
  layout:{axis:'vertical',balanceSides:true,reserveBottom:true,gameWidth:B_W,gameHeight:B_FH,slots:{left:{min:78,ideal:150,required:true,priority:1},right:{min:60,ideal:220,required:true,priority:2},bottom:{min:32,ideal:64,required:true}}},
@@ -28,11 +30,13 @@ export const bubbleAdapter=Object.freeze({
   function renderPending(now,blocked=new Set()){
    if(!state)return;const rows=state.pending??[],all=new Set(rows.map(r=>r.id));nextArrival=Infinity;
    const visible=rows.filter(r=>{const at=arrival.get(r.id)??0;if(at>now){nextArrival=Math.min(nextArrival,at);return false;}return true;}).slice(0,12),ids=new Set(visible.map(r=>r.id));
-   for(const [id,node] of nodes)if(!ids.has(id)){nodes.delete(id);if(blocked.has(id)&&!reduced()){node.classList.add('bubble-row-cancel');const timer=setTimeout(()=>{removalTimers.delete(timer);node.remove();},240);removalTimers.add(timer);}else node.remove();}
+   for(const [id,node] of nodes)if(!ids.has(id)){nodes.delete(id);if(blocked.has(id)&&!reduced()){const x=node.offsetLeft,y=node.offsetTop,w=node.offsetWidth,h=node.offsetHeight;Object.assign(node.style,{position:'absolute',left:x+'px',top:y+'px',width:w+'px',height:h+'px',pointerEvents:'none'});node.classList.add('bubble-row-cancel');const timer=setTimeout(()=>{removalTimers.delete(timer);node.remove();},240);removalTimers.add(timer);}else node.remove();}
    for(const row of visible){let node=nodes.get(row.id);if(!node){node=make('span','bubble-incoming-row bubble-row-arrive');node.dataset.attackId=String(row.id);nodes.set(row.id,node);const count=Math.min(3,row.rocks??0);for(const v of [1+((Math.imul(row.id,2654435761)>>>0)%5),...Array(count).fill(B_ROCK)]){const cv=make('canvas','bubble-pending-sprite');cv.width=cv.height=128;cv.dataset.value=String(v);sprites.drawIcon(cv,v);node.append(cv);}incoming.append(node);}node.dataset.state=row.state;}
+   // Reserve real icon dimensions so a row with rocks cannot crush its neighbors.
+   incoming.style.setProperty('--queue-icon',pendingIconSize(incoming.clientWidth,incoming.clientHeight,visible)+'px');
    for(const id of arrival.keys())if(!all.has(id))arrival.delete(id);pending.dataset.count=String(rows.length);pending.setAttribute('aria-label','대기 공격 '+rows.length+'줄, 돌 '+rows.reduce((n,r)=>n+(r.rocks||0),0)+'개');
   }
-  function afterHudUpdate(v){if(v!==state)return;const now=performance.now(),latest=Number.isSafeInteger(v.eventSeq)?v.eventSeq:0;
+  function afterHudUpdate(v){if(v!==state)return;if(v.phase==='finished'){beams.clear();clearQueue();return;}const now=performance.now(),latest=Number.isSafeInteger(v.eventSeq)?v.eventSeq:0;
    if(queueRound!==v.round||queueEvents===null){queueRound=v.round;queueEvents=latest;beams.clear();clearQueue();renderPending(now);return;}
    const blocked=new Set();for(const e of (v.events??[]).filter(e=>Number.isSafeInteger(e.seq)&&e.seq>queueEvents).sort((a,b)=>a.seq-b.seq)){
     if((e.type==='attack'||e.type==='support-pulse')&&(e.source===v.selfId||e.helper===v.selfId||e.target===v.selfId)){
@@ -87,6 +91,6 @@ export const bubbleAdapter=Object.freeze({
    g.setTransform(1,0,0,1,0,0);beams.draw(now);
   }
   raf=requestAnimationFrame(draw);
-  return {update,afterHudUpdate,geometryChanged(){surface.resize();beams.clear();},releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;queueEvents=null;effects.clear();beams.clear();clearQueue();}},destroy(){destroyed=true;clearQueue();surface.destroy();beams.destroy();finalPanel.destroy();pending.remove();stopMusic();releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
+  return {update,afterHudUpdate,geometryChanged(){surface.resize();beams.clear();if(online&&state?.phase==='playing')renderPending(performance.now());},releaseInputs,connectionChanged(status){online=status==='connected';connection.textContent=online?'':'연결 복구 중';if(!online){releaseInputs();baseline=true;queueEvents=null;effects.clear();beams.clear();clearQueue();}},destroy(){destroyed=true;clearQueue();surface.destroy();beams.destroy();finalPanel.destroy();pending.remove();stopMusic();releaseInputs();cancelAnimationFrame(raf);sprites.destroy();effects.clear();canvas.remove();left.remove();}};
  }
 });

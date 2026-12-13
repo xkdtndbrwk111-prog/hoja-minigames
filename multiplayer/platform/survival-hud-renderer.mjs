@@ -42,7 +42,7 @@ export function mountSurvivalHud(bar,{side='all'}={}){
  }
  const observer=typeof ResizeObserver==='function'?new ResizeObserver(render):null;observer?.observe(bar);
  return {update(next){
-  if(destroyed)return false;const full=survivalRoster(next),r=survivalSide(full,side);if(!r){data=null;roster=null;cursor=null;round=null;asOf=-Infinity;clearNotice();last='';body.replaceChildren();fx.replaceChildren();markers.clear();return false;}
+  if(destroyed)return false;const full=survivalRoster(next),bubble=bar.closest('.bubble-match'),splitSingle=!!bubble&&next.mode==='individual'&&!bubble.querySelector('.hoja-game-slot-left')?.hidden&&!bubble.querySelector('.hoja-game-slot-right')?.hidden,r=survivalSide(full,side,{splitSingle});if(!r){data=null;roster=null;cursor=null;round=null;asOf=-Infinity;clearNotice();last='';body.replaceChildren();fx.replaceChildren();markers.clear();return false;}
   const t=Number.isFinite(next.asOf)?next.asOf:null;
   if(round!==null&&(r.round<round||r.round===round&&t!==null&&(t<asOf||t===asOf&&Number.isSafeInteger(next.eventSeq)&&next.eventSeq<cursor.seq)))return true;
   if(round!==r.round){clearNotice();fx.replaceChildren();last='';asOf=-Infinity;}

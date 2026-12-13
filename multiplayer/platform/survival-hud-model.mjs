@@ -80,4 +80,6 @@ export function survivalNotice(event,roster){
 }
 
 // Stable side assignment based only on classes, not current survival counts.
-export function survivalSide(roster,side='all'){if(!roster||side==='all')return roster;const classes=roster.classes,n=classes.length,cut=n===1?0:Math.floor(n/2);const chosen=side==='left'?classes.slice(0,cut):classes.slice(cut);if(!chosen.length)return null;const counts={alive:0,support:0,out:0,total:0};for(const g of chosen){for(const k of states)counts[k]+=g[k];counts.total+=g.players.length;}return {...roster,classes:chosen,counts};}
+export function survivalSide(roster,side='all',{splitSingle=false}={}){if(!roster||side==='all')return roster;const classes=roster.classes,n=classes.length,cut=n===1?0:Math.floor(n/2);let chosen=side==='left'?classes.slice(0,cut):classes.slice(cut);
+ // Bubble individual play can use both protected rails, without splitting team/class matches.
+ if(splitSingle&&n===1&&classes[0].players.length>1){const g=classes[0],mid=Math.ceil(g.players.length/2),players=side==='left'?g.players.slice(0,mid):g.players.slice(mid);const counts={alive:0,support:0,out:0};for(const p of players)counts[p.status]++;chosen=[{...g,...counts,players}];}if(!chosen.length)return null;const counts={alive:0,support:0,out:0,total:0};for(const g of chosen){for(const k of states)counts[k]+=g[k];counts.total+=g.players.length;}return {...roster,classes:chosen,counts};}

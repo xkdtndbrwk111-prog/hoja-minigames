@@ -4,7 +4,7 @@ import {plan,attach} from '../platform/render-surface.mjs';
 import {beamProgress,canvasPoint,BEAM_ARRIVAL} from '../advanced/bubble-beams.mjs';
 import {shotOrigin} from '../advanced/bubble-survival.mjs';
 import {SurvivalSession} from '../platform/survival.mjs';
-import {survivalRoster,survivalPlan} from '../platform/survival-hud-model.mjs';
+import {survivalRoster,survivalPlan,survivalSide} from '../platform/survival-hud-model.mjs';
 import {B_W,B_FH} from '../../src/shared/bubble-rules.mjs';
 test('DPR budget, logical coordinates and cleanup',()=>{
  for(const [w,h,d] of [[680,1016,1],[680,1016,2],[340,508,2],[1920,1080,3],[3840,2160,2],[440,660,3]]){const p=plan(w,h,d);assert.ok(p.width*p.height<=3000000);assert.ok(Math.max(p.width,p.height)<=2560);assert.ok(p.density<=2);}
@@ -32,4 +32,11 @@ test('expanded bubble HUD fits landscape rails without hiding typical class rost
  const rows=Array.from({length:n},(_,i)=>({id:'p'+i,classId:'c'+i%k,classLabel:(i%k+1)+'반',number:Math.floor(i/k)+1,color:'#3779ca',status:'alive'}));
  const p=survivalPlan(survivalRoster({round:1,phase:'playing',selfId:'p0',players:rows}),{width,height,expanded:true});
  assert.equal(p.hidden,0);assert.ok(p.titleFont>=12);assert.ok(p.headHeight+p.noticeHeight+p.groups.reduce((sum,g)=>sum+p.classHeight+g.markerRows*p.rowHeight,0)<=height);}
+});
+
+test('individual bubble rails split the same class without duplication, preserve stable markers and use more space',()=>{
+ const rows=Array.from({length:25},(_,i)=>({id:'p'+i,classId:'A',classLabel:'1반',number:i+1,color:'#3779ca',status:'alive'}));const d={round:1,phase:'playing',selfId:'p12',players:rows};const r=survivalRoster(d),l=survivalSide(r,'left',{splitSingle:true}),q=survivalSide(r,'right',{splitSingle:true});
+ assert.equal(l.counts.total,13);assert.equal(q.counts.total,12);assert.equal(new Set([...l.classes[0].players,...q.classes[0].players].map(p=>p.id)).size,25);assert.equal(survivalSide(r,'left'),null);assert.equal(survivalSide(r,'right').counts.total,25);
+ const whole=survivalPlan(r,{width:270,height:600,expanded:true});for(const side of [l,q]){const p=survivalPlan(side,{width:270,height:600,expanded:true});assert.equal(p.hidden,0);assert.ok(p.diameter>=whole.diameter);}
+ const changed=survivalRoster({...d,players:rows.map(p=>({...p,status:p.number%2?'out':'alive'}))});assert.deepEqual(survivalSide(changed,'left',{splitSingle:true}).classes[0].players.map(p=>p.id),l.classes[0].players.map(p=>p.id));
 });
