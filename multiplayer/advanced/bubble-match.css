@@ -17,3 +17,26 @@
 .bubble-incoming-fx.flash{animation:queue-defense .9s ease-out forwards;background:linear-gradient(100deg,transparent,#78ffd866,transparent)}
 @keyframes queue-defense{0%{opacity:1;filter:brightness(2)}70%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.bubble-incoming-fx.flash{animation:none}}
+
+/* Review-approved unified turquoise rails and cream bubble markers. */
+.bubble-match{background:#2d6f78}
+.bubble-match .hoja-game-slot-left,.bubble-match .hoja-game-slot-right{background:linear-gradient(180deg,#275c64,#3e7778 63%,#568c85);box-shadow:inset 0 0 0 1px #1e525a}
+.bubble-match .bubble-match-status,.bubble-match[data-teams=true] .bubble-match-status{flex:0 0 auto;display:flex;flex-direction:row;justify-content:center;align-items:center;gap:4px;min-height:0;padding:3px;order:2}
+.bubble-match .bubble-match-status [hidden],.bubble-match .bubble-pending [hidden]{display:none!important}
+.bubble-match .bubble-role,.bubble-match .bubble-connection{font:600 clamp(10px,1.2vw,15px) system-ui,sans-serif;color:#fff9ee}
+.bubble-match .hoja-hud-survival .survival-summary{height:var(--survival-head-row,36px);border:1px solid #d9ceb3;border-radius:8px;background:#fff9ee;padding:3px 5px;line-height:1.15}
+.bubble-match .hoja-hud-survival .survival-summary strong{font-size:var(--survival-head-font,12px);letter-spacing:0}
+.bubble-match .hoja-hud-survival .survival-summary span{font-size:var(--survival-detail-font,10px);letter-spacing:0}
+.bubble-match .hoja-hud-survival .survival-class{font-size:var(--survival-detail-font,10px);color:#fff9ee}
+.bubble-match .survival-marker{border:1px solid #253c43;color:#493321;text-shadow:none;background:radial-gradient(circle at 34% 24%,#ffffffa0 0%,transparent 43%),radial-gradient(circle at center,#fff9ee 0 68%,var(--class-color,#657d8a) 70% 92%,#243d46 96%);box-shadow:inset 0 0 0 1px #29333b66}
+.bubble-match .survival-marker[data-status=support]{border:2px dashed #d3ffdd}
+.bubble-match .survival-marker.active{box-shadow:0 0 5px #baffd7}
+.bubble-match .bubble-pending{padding:3px 6px;background:#285c64;border:1px solid #c9e1d6;color:#fff9ee}
+.bubble-match .bubble-incoming-row{flex:0 1 auto;min-width:0;max-width:90px;gap:0;height:100%;border:0;background:none;border-radius:0}
+.bubble-match .bubble-incoming-row[data-state=ready]{border:0;background:none}
+.bubble-pending-sprite{display:block;width:auto;max-width:100%;height:100%;min-width:0;aspect-ratio:1;object-fit:contain}
+.bubble-row-arrive{animation:bubble-arrive .18s ease-out both}
+.bubble-row-cancel{animation:bubble-cancel .24s ease-out both}
+@keyframes bubble-arrive{from{opacity:0;transform:scale(.65)}to{opacity:1;transform:scale(1)}}
+@keyframes bubble-cancel{from{opacity:1;filter:brightness(2)}to{opacity:0;transform:scale(.4)}}
+@media(prefers-reduced-motion:reduce){.bubble-row-arrive,.bubble-row-cancel{animation:none}}
