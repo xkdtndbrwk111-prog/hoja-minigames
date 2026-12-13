@@ -338,7 +338,7 @@ func TestControlResultRecoveryAfterBoot(t *testing.T) {
 	}
 	rows := make([]map[string]any, 150)
 	for i := range rows {
-		rows[i] = map[string]any{"id": fmt.Sprintf("synthetic-%d", i), "score": i}
+		rows[i] = map[string]any{"id": fmt.Sprintf("synthetic-%d", i), "score": i, "padding": strings.Repeat("x", 250)}
 	}
 	for round := 1; round <= 6; round++ {
 		raw := object(map[string]any{"round": round, "reason": "time-limit", "rows": rows})
@@ -372,6 +372,14 @@ func TestControlResultRecoveryAfterBoot(t *testing.T) {
 	}
 	if json.Unmarshal(payload, &got) != nil || got.RecordJSON != string(original) || got.Digest != rec.Digest {
 		t.Fatal("original result mismatch")
+	}
+	if len(payload) <= 32768 {
+		t.Fatal("large-record response limit not exercised")
+	}
+	read.ServerID = "game-1"
+	read.MAC = strings.Repeat("a", 64)
+	if _, e = poolcontrol.SignBoundResponse([]byte(strings.Repeat("k", 32)), read, "ok", payload); e != nil {
+		t.Fatal("large response cannot be signed", e)
 	}
 	ack := poolcontrol.Request{CommandID: strings.Repeat("3", 48), ReservationID: reservation, HostBoot: newBoot, Action: "resultAck", Payload: object(map[string]any{"resultId": session + "-1", "digest": rec.Digest}), PayloadSHA256: strings.Repeat("9", 64)}
 	if status, _ = c.execute(ack); status != "ok" {
