@@ -61,3 +61,5 @@
 .bubble-match .bubble-incoming-row[data-state=ready]::after{content:'';position:absolute;left:10%;right:10%;bottom:0;height:2px;border-radius:2px;background:#ffd36b;pointer-events:none}
 .bubble-match .bubble-connection:empty{display:none}
 .bubble-match .survival-marker.own{outline:2px solid #f5c75e;outline-offset:-2px}
+
+.bubble-match .bubble-pending{box-sizing:border-box}

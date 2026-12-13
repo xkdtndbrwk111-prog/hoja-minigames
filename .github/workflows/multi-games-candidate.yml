@@ -20,6 +20,14 @@ jobs:
       - run: node multiplayer/suite/layout-browser.mjs
       - run: node multiplayer/suite/character-picker-browser.mjs
       - run: node multiplayer/suite/match-scene-browser.mjs
+        env:
+          HOJA_SCREENSHOT_DIR: /tmp/hoja-bubble-review
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bubble-actual-screen-review
+          path: /tmp/hoja-bubble-review/*.png
+          if-no-files-found: ignore
       - run: node multiplayer/camera-browser.mjs
       - run: node multiplayer/load-loopback.mjs
       - run: node --check multiplayer/action/server.mjs && node --check multiplayer/action/player.mjs
