@@ -62,7 +62,7 @@ export class SurvivalSession{
   if(now>=this.#deadline)this.#finish('time-limit',this.#deadline); // No invented tiebreak; adapter/PO must approve one.
  }
  #command({round,id,seq},now,status){this.#assertRound(round);const p=this.#player(id);if(p.status!==status||!int(seq,0,100000)||seq<=p.lastSeq)throw Error('invalid or repeated action');this.advance(now);this.#assertRound(round);return p;}
- attack({round,id,seq,rows,rocks=0},now){
+ attack({round,id,seq,rows,rocks=0,origin=null},now){
   if(!int(rows,1,32)||!int(rocks,0,3))throw Error('invalid attack');
   const p=this.#command({round,id,seq},now,'alive');
   const targets=this.#live().filter(q=>q!==p&&(this.mode==='individual'||this.#group(q)!==this.#group(p)));
@@ -72,12 +72,12 @@ export class SurvivalSession{
   const q=targets[0];if(q.queue.length+rows>4096)throw Error('attack queue capacity');
   p.lastSeq=seq;p.attacks+=rows;q.assigned+=rows;const ids=[];
   for(let i=0;i<rows;i++){const row={id:++this.#attackSeq,source:id,rocks:i===0?rocks:0,due:now+this.graceMs,state:'waiting'};q.queue.push(row);ids.push(row.id);}
-  this.#emit('attack',{source:id,target:q.identity.id,rows,rocks,attackIds:ids,due:now+this.graceMs},now);return {target:q.identity.id,attackIds:ids};
+  this.#emit('attack',{source:id,target:q.identity.id,rows,rocks,attackIds:ids,due:now+this.graceMs,...(origin?{origin}: {})},now);return {target:q.identity.id,attackIds:ids};
  }
- support({round,id,seq,removed},now){
+ support({round,id,seq,removed,origin=null},now){
   if(this.mode==='individual'||!int(removed,3,256))throw Error('invalid support');
   const p=this.#command({round,id,seq},now,'support');if(!this.#classLive(this.#group(p)).length)throw Error('class eliminated');
-  p.lastSeq=seq;p.lastSupport=now;return true;
+  p.lastSeq=seq;p.lastSupport=now;if(origin){for(const q of this.#classLive(this.#group(p)).filter(q=>q.queue.length))this.#emit('support-pulse',{helper:id,target:q.identity.id,origin},now);}return true;
  }
  // Trusted adapter only. Cancel pending rows FIFO, whether still waiting or ready.
  pendingCount({round,id}){this.#assertRound(round);const p=this.#player(id);return p.status==='alive'?p.queue.length:0;}
@@ -97,7 +97,7 @@ export class SurvivalSession{
  view(id,now,after=0,batch=null){const p=this.#player(id);
   // batch is a host-owned, synchronous, read-only broadcast scope; never reuse across commands/ticks.
   if(!batch?.publicProjection){this.advance(now);if(batch)batch.publicProjection={players:Object.freeze([...this.#players.values()].map(q=>Object.freeze({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0}))),result:clone(this.#result)};}
-  return {schema:1,round:this.#round,phase:this.#phase,mode:this.mode,deadline:this.#deadline,asOf:now,eventSeq:this.#eventSeq,selfId:id,players:batch?.publicProjection?.players??[...this.#players.values()].map(q=>({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0})),pending:clone(p.queue||[]),events:this.#events.filter(e=>e.seq>after&&(e.type!=='land'||e.target===id)&&(e.type!=='defense'||e.target===id||e.helper===id)).map(clone),result:batch?.publicProjection?batch.publicProjection.result:clone(this.#result)};
+  return {schema:1,round:this.#round,phase:this.#phase,mode:this.mode,deadline:this.#deadline,asOf:now,eventSeq:this.#eventSeq,selfId:id,players:batch?.publicProjection?.players??[...this.#players.values()].map(q=>({...q.identity,status:q.status,active:q.status==='support'&&supportWeight(q.lastSupport,now,this)>0})),pending:clone(p.queue||[]),events:this.#events.filter(e=>e.seq>after&&(e.type!=='land'||e.target===id)&&(!['defense','support-pulse'].includes(e.type)||e.target===id||e.helper===id)).map(e=>{const out=clone(e);if(out.origin&&(out.source??out.helper)!==id)delete out.origin;return out;}),result:batch?.publicProjection?batch.publicProjection.result:clone(this.#result)};
  }
  // Read-only teacher projection: no stepping, private queues, events or player credentials.
  scoreboard(){return {round:this.#round,phase:this.#phase,remainingMs:this.#phase==='playing'?Math.max(0,this.#deadline-this.#time):0,players:[...this.#players.values()].map(p=>({id:p.identity.id,...(this.mode==='team'?{teamId:p.identity.teamId,bot:p.identity.bot}:{}),status:p.status,attacks:p.attacks,defended:p.defended,received:p.received}))};}
