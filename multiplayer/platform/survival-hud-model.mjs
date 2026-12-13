@@ -2,19 +2,19 @@
 import {validColor,playerLabel} from './hud-model.mjs';
 const states=['alive','support','out'];
 const positiveInt=n=>Number.isSafeInteger(n)&&n>0;
-const order=(a,b)=>a.number-b.number||a.id.localeCompare(b.id);
+const order=(a,b)=>Number(!!a.bot)-Number(!!b.bot)||(a.number??151)-(b.number??151)||a.id.localeCompare(b.id);
 export function survivalRoster(data){
  if(!data||!positiveInt(data.round)||!Array.isArray(data.players)||!data.players.length||data.players.length>150||!['playing','finished'].includes(data.phase))return null;
- const ids=new Set(),seats=new Set(),groups=new Map();let self=null;
+ const ids=new Set(),seats=new Set(),groups=new Map(),team=data.mode==='team';let self=null;
  for(const p of data.players){
-  if(!p||typeof p.id!=='string'||!p.id||ids.has(p.id)||typeof p.classId!=='string'||!p.classId||typeof p.classLabel!=='string'||!p.classLabel||!positiveInt(p.number)||p.number>150||!states.includes(p.status)||seats.has(p.classId+':'+p.number))return null;
-  ids.add(p.id);seats.add(p.classId+':'+p.number);
-  const color=validColor(p.color),row={id:p.id,classId:p.classId,classLabel:p.classLabel,number:p.number,color,status:p.status,active:p.status==='support'&&p.active===true};
-  if(!groups.has(row.classId))groups.set(row.classId,{id:row.classId,label:row.classLabel,color,players:[],alive:0,support:0,out:0});
-  const g=groups.get(row.classId);if(g.label!==row.classLabel||g.color!==color)return null;g.players.push(row);g[row.status]++;if(p.id===data.selfId)self=row;
+  if(!p||typeof p.id!=='string'||!p.id||ids.has(p.id)||typeof p.classId!=='string'||!p.classId||typeof p.classLabel!=='string'||!p.classLabel||!(team&&p.bot===true?p.number===null:positiveInt(p.number)&&p.number<=150)||!states.includes(p.status)||(!p.bot&&seats.has(p.classId+':'+p.number))||team&&!['blue','red'].includes(p.teamId)||!team&&p.bot===true)return null;
+  ids.add(p.id);if(!p.bot)seats.add(p.classId+':'+p.number);
+  const color=team?(p.teamId==='blue'?'#3779ca':'#c94b4b'):validColor(p.color),row={id:p.id,classId:p.classId,classLabel:p.classLabel,number:p.number,color,status:p.status,active:p.status==='support'&&p.active===true,...(team?{teamId:p.teamId,bot:p.bot===true}: {})};const groupId=team?p.teamId:p.classId,label=team?(p.teamId==='blue'?'파랑 팀':'빨강 팀'):row.classLabel;
+  if(!groups.has(groupId))groups.set(groupId,{id:groupId,label,color,players:[],alive:0,support:0,out:0});
+  const g=groups.get(groupId);if(g.label!==label||g.color!==color)return null;g.players.push(row);g[row.status]++;if(p.id===data.selfId)self=row;
  }
  if(!self)return null;
- const classes=[...groups.values()].sort((a,b)=>Number(b.id===self.classId)-Number(a.id===self.classId)||a.label.localeCompare(b.label,'ko',{numeric:true})||a.id.localeCompare(b.id));
+ const classes=[...groups.values()].sort((a,b)=>Number(b.id===(team?self.teamId:self.classId))-Number(a.id===(team?self.teamId:self.classId))||a.label.localeCompare(b.label,'ko',{numeric:true})||a.id.localeCompare(b.id));
  for(const g of classes)g.players.sort(order);
  const counts={alive:0,support:0,out:0,total:ids.size};for(const g of classes)for(const k of states)counts[k]+=g[k];
  return {round:data.round,phase:data.phase,self,classes,counts};
@@ -68,10 +68,10 @@ export function survivalNotice(event,roster){
  if(!event||!roster)return null;const players=roster.classes.flatMap(g=>g.players),byId=id=>players.find(p=>p.id===id);
  if(event.type==='defense'&&(event.target===roster.self.id||event.helper===roster.self.id)&&positiveInt(event.attackId)){
   const p=byId(event.helper);if(!p)return null;
-  return {text:playerLabel(p)+' 방어 성공!',color:p.color,type:'defense',attackId:event.attackId};
+  return {text:(p.bot?'BOT':p.name||p.number+'번')+' 방어 성공!',color:p.color,type:'defense',attackId:event.attackId};
  }
  if(event.type==='round-end'){
-  const p=byId(event.winner?.playerId),g=roster.classes.find(q=>q.id===event.winner?.classId);
+  const p=byId(event.winner?.playerId),g=roster.classes.find(q=>q.id===(event.winner?.teamId??event.winner?.classId));
   if(p)return {text:playerLabel(p)+' 승리!',color:p.color,type:'result'};
   if(g)return {text:g.label+' 승리!',color:g.color,type:'result'};
  }
