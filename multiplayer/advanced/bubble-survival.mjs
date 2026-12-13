@@ -25,6 +25,7 @@ export function botAim(f){
  }
  return best?.angle??0;
 }
+export function shotOrigin(visual){const points=(visual?.pops??[]).map(p=>p.xy).filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite));if(!points.length)return null;return {xy:points.reduce((a,p)=>[a[0]+p[0]/points.length,a[1]+p[1]/points.length],[0,0]),points:points.slice(0,24)};}
 export class BubbleSurvival{
  #session;#selection;#fields=new Map();#status=new Map();#seq=new Map();#ids;#stage;#seed;#now=0;#start=0;#tick=0;#classShield;#duration;#bots=new Set();#botSeq=new Map();
  constructor({roster,stage='std',seed=1,random=Math.random,classShield=true,...settings}={}){
@@ -63,12 +64,12 @@ export class BubbleSurvival{
   // All fields step first. Trusted completed outcomes are committed before batch elimination.
   for(const [id,r] of outcomes){
    const key={round:this.round,id};if(this.#status.get(id)==='support'){
-    if(r.removed>=3)this.#session.support({...key,seq:this.#serial(id),removed:r.removed},this.#now);continue;
+    if(r.removed>=3)this.#session.support({...key,seq:this.#serial(id),removed:r.removed,origin:shotOrigin(r.visual)},this.#now);continue;
    }
    let rows=r.attack;
    if(rows&&this.#session.mode==='individual')rows-=this.#session.cancelRows({...key,rows,kind:'self-cancel'},this.#now);
    // Original all-clear bonus is separate from regular self-cancellation.
-   const total=rows+(r.clear?2:0);if(total)this.#session.attack({...key,seq:this.#serial(id),rows:total,rocks:rows?r.rocks:0},this.#now);
+   const total=rows+(r.clear?2:0);if(total)this.#session.attack({...key,seq:this.#serial(id),rows:total,rocks:rows?r.rocks:0,origin:shotOrigin(r.visual)},this.#now);
   }
   // Every attack is emitted first; active character shield is a distinct cancellation reason.
   for(const id of this.#ids)this.#shield(id);
