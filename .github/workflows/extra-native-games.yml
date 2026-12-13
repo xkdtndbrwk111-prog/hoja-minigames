@@ -17,7 +17,7 @@ jobs:
       - run: node --test multiplayer/hockey-student/*.test.mjs
   real-native-host:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,5 +45,6 @@ jobs:
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/hockey-browser/node_modules/playwright/index.mjs" HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64" node multiplayer/hockey-student/embedded-browser-e2e.mjs
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/hockey-browser/node_modules/playwright/index.mjs" HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64" node multiplayer/hockey-student/embedded-tablet-touch-e2e.mjs
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/hockey-browser/node_modules/playwright/index.mjs" HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64" node multiplayer/hockey-student/embedded-goal-special-e2e.mjs
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/hockey-browser/node_modules/playwright/index.mjs" HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64" node multiplayer/hockey-student/embedded-full-match-e2e.mjs
       - run: GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -buildmode=pie -o engine-android-arm64 .
         working-directory: multiplayer/go-engine-probe
