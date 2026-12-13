@@ -33,6 +33,7 @@ type hockeyClass struct {
  sockets chan struct{}
  started, fault bool
  studentWeb bool
+ ledger *hockeyClassLedger
 }
 func newHockeyClass(n int,dir string)(*hockeyClass,error){
  if n<2||n>20||n%2!=0||dir==""{return nil,errors.New("pilot needs 2–20 even seats and result directory")}
@@ -66,11 +67,14 @@ func(c *hockeyClass) prepare(delay int)(any,error){
  if c.started||c.fault||delay<500||delay>10000{return nil,errors.New("invalid start")}
  // Lock in stable order for admission preflight; no cross-match lock in gameplay.
  for _,d:=range c.duels{d.h.mu.Lock()};defer func(){for i:=len(c.duels)-1;i>=0;i--{c.duels[i].h.mu.Unlock()}}()
+ manifest:=hockeyClassManifest{Schema:1,ClassSessionID:c.id,Duels:[]hockeyClassBinding{}}
  for _,d:=range c.duels{
   q,e:=d.h.callLocked("teacherStatus","",nil);if e!=nil||!q.OK{return nil,errors.New("duel unavailable")}
-  var status struct{Phase string;StartAt *float64;Connected int;Roster []json.RawMessage}
+  var status struct{Phase string;StartAt *float64;Connected int;Roster []struct{ID string;Number int}}
   if json.Unmarshal(q.Body,&status)!=nil||status.Phase!="waiting"||status.StartAt!=nil||status.Connected!=2||len(status.Roster)!=2{return nil,errors.New("all planned students must be connected")}
+  binding:=hockeyClassBinding{SessionID:d.session,Numbers:d.numbers};for _,p:=range status.Roster{if !safeSessionID.MatchString(p.ID){return nil,errors.New("invalid seat identity")};if p.Number==d.numbers[0]{binding.PlayerIDs[0]=p.ID}else if p.Number==d.numbers[1]{binding.PlayerIDs[1]=p.ID}else{return nil,errors.New("invalid seat number")}};manifest.Duels=append(manifest.Duels,binding)
  }
+ ledger,e:=createHockeyClassLedger(c.duels[0].h.store,manifest);if e!=nil{c.fault=true;return nil,errors.New("durable class binding failed")};c.ledger=ledger
  // One start request. If a programming/storage fault occurs, expose fault instead
  // of issuing another start or claiming that all games started.
  for _,d:=range c.duels{
@@ -124,6 +128,10 @@ func(c *hockeyClass) handler()http.Handler{
    rows:=[]any{}
    for _,d:=range c.duels{q,e:=d.h.call("teacherStatus","",nil);if e!=nil||!q.OK{rows=append(rows,map[string]any{"sessionId":d.session,"numbers":d.numbers,"fault":true});continue};rows=append(rows,map[string]any{"sessionId":d.session,"numbers":d.numbers,"status":q.Body})}
    jsonReply(w,200,map[string]any{"classSessionId":c.id,"started":c.started,"fault":c.fault,"matches":rows})
+  case "/api/admin/class-result":
+   if c.ledger==nil{bad("class has not started");return};v,e:=c.ledger.collect();if e!=nil{jsonReply(w,503,map[string]string{"error":"class result unavailable"});return};jsonReply(w,200,v)
+  case "/api/admin/class-result/ack":
+   var a struct{ResultID,Digest string};if c.ledger==nil||strictDecode(raw,&a)!=nil||c.ledger.ack(a.ResultID,a.Digest)!=nil{bad("class result acknowledgement rejected");return};jsonReply(w,200,map[string]bool{"accepted":true})
   case "/api/admin/results":
    // Distinct session IDs use the same durable directory. Atomic writes and
    // per-result digest validation preserve identity; do not expose other classes.
