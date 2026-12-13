@@ -134,7 +134,7 @@ jobs:
         working-directory: multiplayer/go-engine-probe
         env:
           GOTOOLCHAIN: local
-      - run: go test -race ./internal/poolcontrol
+      - run: go test -race ./...
         working-directory: multiplayer/go-engine-probe
         env:
           GOTOOLCHAIN: local
@@ -162,4 +162,5 @@ jobs:
         with:
           name: embedded-engine-probe
           path: multiplayer/go-engine-probe/package/
+
 

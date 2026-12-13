@@ -14,7 +14,7 @@ func TestNonceConcurrentReplayAndCapacity(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	q := Request{Nonce: strings.Repeat("a", 48), ExpiresAt: now.Add(time.Second).UnixMilli()}
+	q := Request{Nonce: strings.Repeat("a", 48), IssuedAt: now.UnixMilli(), ExpiresAt: now.Add(time.Second).UnixMilli()}
 	var successes atomic.Int64
 	var wg sync.WaitGroup
 	for i := 0; i < 32; i++ {
@@ -30,11 +30,13 @@ func TestNonceConcurrentReplayAndCapacity(t *testing.T) {
 	if successes.Load() != 1 {
 		t.Fatalf("accepted %d times", successes.Load())
 	}
-	other := Request{Nonce: strings.Repeat("b", 48), ExpiresAt: now.Add(2 * time.Second).UnixMilli()}
+	other := Request{Nonce: strings.Repeat("b", 48), IssuedAt: now.UnixMilli(), ExpiresAt: now.Add(5 * time.Second).UnixMilli()}
 	if c.Accept(other, now) == nil {
 		t.Fatal("capacity exceeded")
 	}
-	if c.Accept(other, now.Add(time.Second)) != nil {
+	other.IssuedAt = now.Add(4 * time.Second).UnixMilli()
+	other.ExpiresAt = now.Add(5 * time.Second).UnixMilli()
+	if c.Accept(other, now.Add(4*time.Second)) != nil {
 		t.Fatal("expired entry not removed")
 	}
 }

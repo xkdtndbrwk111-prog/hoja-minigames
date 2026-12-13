@@ -26,6 +26,7 @@ type Request struct {
 	HostBoot      string          `json:"hostBoot"`
 	CommandID     string          `json:"commandId"`
 	Nonce         string          `json:"nonce"`
+	IssuedAt      int64           `json:"issuedAt"`
 	ExpiresAt     int64           `json:"expiresAt"`
 	Action        string          `json:"action"`
 	ReservationID string          `json:"reservationId"`
@@ -47,12 +48,29 @@ func Verify(raw, key []byte, server, boot string, now time.Time) (Request, error
 	if err := uniqueJSON(raw); err != nil {
 		return bad()
 	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return bad()
+	}
+	allowed := map[string]bool{"schema": true, "serverId": true, "hostBoot": true, "commandId": true, "nonce": true, "issuedAt": true, "expiresAt": true, "action": true, "reservationId": true, "payload": true, "payloadSha256": true, "mac": true}
+	for name := range fields {
+		if !allowed[name] {
+			return bad()
+		}
+	}
+	if len(fields) != len(allowed) {
+		return bad()
+	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
 		return bad()
 	}
-	if q.Schema != 1 || q.ServerID != server || q.HostBoot != boot || !id48.MatchString(q.CommandID) || !id48.MatchString(q.Nonce) || !id48.MatchString(q.ReservationID) || !hash64.MatchString(q.PayloadSHA256) || !hash64.MatchString(q.MAC) || q.ExpiresAt <= now.UnixMilli() || q.ExpiresAt > now.Add(5*time.Second).UnixMilli() {
+	if q.Schema != 1 || q.ServerID != server || q.HostBoot != boot || !id48.MatchString(q.CommandID) || !id48.MatchString(q.Nonce) || !hash64.MatchString(q.PayloadSHA256) || !hash64.MatchString(q.MAC) || q.IssuedAt < now.Add(-3*time.Second).UnixMilli() || q.IssuedAt > now.Add(3*time.Second).UnixMilli() || q.ExpiresAt <= q.IssuedAt || q.ExpiresAt-q.IssuedAt > 5000 || q.ExpiresAt+3000 <= now.UnixMilli() {
+		return bad()
+	}
+	if (q.Action == "capabilities" || q.Action == "status") && q.ReservationID == "" {
+	} else if !id48.MatchString(q.ReservationID) {
 		return bad()
 	}
 	switch q.Action {
@@ -67,7 +85,7 @@ func Verify(raw, key []byte, server, boot string, now time.Time) (Request, error
 	if !hmac.Equal([]byte(hex.EncodeToString(sum[:])), []byte(q.PayloadSHA256)) {
 		return bad()
 	}
-	canonical, err := json.Marshal([]any{"hoja-pool-control-v1", "POST", Path, q.Schema, q.ServerID, q.HostBoot, q.CommandID, q.Nonce, q.ExpiresAt, q.Action, q.ReservationID, q.PayloadSHA256})
+	canonical, err := json.Marshal([]any{"hoja-pool-control-v1", "POST", Path, q.Schema, q.ServerID, q.HostBoot, q.CommandID, q.Nonce, q.IssuedAt, q.ExpiresAt, q.Action, q.ReservationID, q.PayloadSHA256})
 	if err != nil {
 		return bad()
 	}

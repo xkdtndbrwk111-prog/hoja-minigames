@@ -23,7 +23,7 @@ func NewNonceCache(limit int) (*NonceCache, error) {
 
 // Accept must be called only after the envelope signature is verified.
 func (c *NonceCache) Accept(q Request, now time.Time) error {
-	if c == nil || !id48.MatchString(q.Nonce) || q.ExpiresAt <= now.UnixMilli() || q.ExpiresAt > now.Add(5*time.Second).UnixMilli() {
+	if c == nil || !id48.MatchString(q.Nonce) || q.IssuedAt < now.Add(-3*time.Second).UnixMilli() || q.IssuedAt > now.Add(3*time.Second).UnixMilli() || q.ExpiresAt <= q.IssuedAt || q.ExpiresAt-q.IssuedAt > 5000 || q.ExpiresAt+3000 <= now.UnixMilli() {
 		return errors.New("invalid nonce")
 	}
 	c.mu.Lock()
@@ -39,7 +39,7 @@ func (c *NonceCache) Accept(q Request, now time.Time) error {
 	if len(c.entries) >= c.limit {
 		return errors.New("nonce capacity")
 	}
-	c.entries[q.Nonce] = q.ExpiresAt
+	c.entries[q.Nonce] = q.ExpiresAt + 3000
 	return nil
 }
 
