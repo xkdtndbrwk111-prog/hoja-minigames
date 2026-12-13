@@ -5,3 +5,6 @@ fixture.json
 engine-android-arm64
 engine-linux-amd64
 package/
+
+hockey-canonical.generated.mjs
+hockey-portable.bundle.js
