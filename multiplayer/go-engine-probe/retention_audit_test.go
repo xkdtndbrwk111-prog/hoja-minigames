@@ -23,4 +23,18 @@ func TestHostRetentionIncompleteHockeyNoWrite(t *testing.T){
  l,e:=createHockeyClassLedger(s,m);if e!=nil{t.Fatal(e)}
  v,e:=inspectHostRetention("air-hockey",rd,cd);if e!=nil||v.LocalReviewReady||v.IncompleteClasses!=1{t.Fatal(v,e)}
  if _,e=os.Stat(filepath.Join(rd,l.name("result")));!os.IsNotExist(e){t.Fatal("audit created aggregate")}
+ d:=m.Duels[0]
+ rows:=[]any{}
+ for i:=0;i<2;i++{score,outcome:=0,"loss";if i==0{score,outcome=5,"win"};rows=append(rows,map[string]any{"id":d.PlayerIDs[i],"classId":"A","number":d.Numbers[i],"side":i,"character":"HOJA","score":score,"outcome":outcome,"smash":0,"special":0})}
+ raw,_:=json.Marshal(map[string]any{"schema":2,"gameId":"air-hockey","round":1,"mode":"duel","reason":"score-5","decision":"final","stage":"basic","profile":map[string]int{"w":1440,"h":760},"winnerId":d.PlayerIDs[0],"durationTicks":500,"bestRally":2,"pauses":0,"rewards":map[string]bool{"hallOfFame":false,"coins":false},"rows":rows})
+ if e=s.save(completedRound{d.SessionID,raw});e!=nil{t.Fatal(e)}
+ v,e=inspectHostRetention("air-hockey",rd,cd);if e!=nil||v.LocalReviewReady||v.IncompleteClasses!=1{t.Fatal(v,e)}
+ if _,e=os.Stat(filepath.Join(rd,l.name("result")));!os.IsNotExist(e){t.Fatal("audit must not materialize completed aggregate")}
+ pr,e:=l.collect();if e!=nil||pr.Record==nil{t.Fatal("normal collect",e)}
+ v,e=inspectHostRetention("air-hockey",rd,cd);if e!=nil||v.UnacknowledgedClasses!=1||v.LocalReviewReady{t.Fatal(v,e)}
+ if e=l.ack(pr.Record.ResultID,pr.Record.Digest);e!=nil{t.Fatal(e)}
+ c,e:=openControlReceipts(cd);if e!=nil{t.Fatal(e)};if e=c.persist();e!=nil{t.Fatal(e)}
+ v,e=inspectHostRetention("air-hockey",rd,cd);if e!=nil||!v.LocalReviewReady||v.DeletionAuthorized{t.Fatal(v,e)}
+ if e=os.Remove(filepath.Join(rd,d.SessionID+"-1.ack"));e!=nil{t.Fatal(e)}
+ v,e=inspectHostRetention("air-hockey",rd,cd);if e!=nil||v.LocalReviewReady||v.InvalidRecords!=1{t.Fatal("class ack without constituent ack",v,e)}
 }
