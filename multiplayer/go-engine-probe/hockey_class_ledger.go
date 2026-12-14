@@ -62,6 +62,10 @@ func openHockeyClassLedger(s *resultStore,id string)(*hockeyClassLedger,error){
 }
 func(l *hockeyClassLedger)name(kind string)string{return l.manifest.ClassSessionID+".class-"+kind+".json"}
 func(l *hockeyClassLedger)collect()(hockeyClassProgress,error){
+ return l.collectMode(true)
+}
+// Offline review must never create a missing aggregate.
+func(l *hockeyClassLedger)collectMode(write bool)(hockeyClassProgress,error){
  p:=hockeyClassProgress{ClassSessionID:l.manifest.ClassSessionID,Expected:len(l.manifest.Duels),Missing:[]int{}}
  outcome:=hockeyClassOutcome{Schema:3,GameID:"air-hockey",Round:1,Mode:"class-duels",Reason:"class-complete",Rows:[]json.RawMessage{},Matches:[]resultRecord{}}
  rules:=""
@@ -78,7 +82,7 @@ func(l *hockeyClassLedger)collect()(hockeyClassProgress,error){
  raw,e:=json.Marshal(outcome);if e!=nil{return p,e};digest,e:=digestResult(raw);if e!=nil{return p,e}
  record:=resultRecord{Schema:1,ResultID:l.manifest.ClassSessionID+"-1",SessionID:l.manifest.ClassSessionID,GameID:"air-hockey",Round:1,RulesBuild:rules,Digest:digest,Result:raw}
  b,e:=json.Marshal(record);if e!=nil{return p,e}
- old,e:=os.ReadFile(filepath.Join(l.store.dir,l.name("result")));if e==nil{if !bytes.Equal(old,b){return p,errors.New("class result conflict")}}else if errors.Is(e,fs.ErrNotExist){if e=atomicFile(l.store.dir,l.name("result"),b);e!=nil{return p,e}}else{return p,e}
+ old,e:=os.ReadFile(filepath.Join(l.store.dir,l.name("result")));if e==nil{if !bytes.Equal(old,b){return p,errors.New("class result conflict")}}else if errors.Is(e,fs.ErrNotExist){if !write{return p,nil};if e=atomicFile(l.store.dir,l.name("result"),b);e!=nil{return p,e}}else{return p,e}
  p.Record=&record
  ack,e:=os.ReadFile(filepath.Join(l.store.dir,l.name("ack")));if e==nil{if string(ack)!=digest{return p,errors.New("class acknowledgement conflict")};p.Acked=true}else if !errors.Is(e,fs.ErrNotExist){return p,e}
  return p,nil
