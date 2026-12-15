@@ -25,7 +25,7 @@ func TestExtraLinkedRosterCandidate(t *testing.T){
   dir:=t.TempDir();h.store,e=openGameResultStore(filepath.Join(dir,"results"),tc.game);if e!=nil{t.Fatal(e)}
   key:=bytes.Repeat([]byte{7},32);h.pool=&poolDiscovery{ident:poolIdentity{ID:"game-1",Boot:h.boot},key:key,seen:map[string]int64{}}
   receipts,e:=openControlReceipts(filepath.Join(dir,"receipts"));if e!=nil{t.Fatal(e)};nonces,e:=poolcontrol.NewNonceCache(100);if e!=nil{t.Fatal(e)}
-  c:=&controlService{h:h,secret:key,receipts:receipts,nonces:nonces}
+  c:=&controlService{h:h,secret:key,receipts:receipts,nonces:nonces,reusable:true}
   tlsSrv:=httptest.NewTLSServer(c.handler());defer tlsSrv.Close();c.cfg.Bind=tlsSrv.Listener.Addr().String()
   res:=hostToken()
   call:=func(op,command string,payload any)poolcontrol.Response{
@@ -70,7 +70,38 @@ func TestExtraLinkedRosterCandidate(t *testing.T){
   seen:=map[int]bool{};for _,p:=range outcome.Rows{if p.ClassID!="A"||seen[p.Number]{t.Fatal("bad result seat")};seen[p.Number]=true;if tc.game!="infinite-stairs"&&(p.Score!=nil||p.Rank!=nil){t.Fatal("duplicated cooperative score")}}
   for _,n:=range nums{if !seen[n]{t.Fatal("sparse seat lost")}}
   if call("resultAck",hostToken(),map[string]any{"resultId":rid,"digest":strings.Repeat("0",64)}).Status!="rejected"{t.Fatal("wrong ACK")}
+  // A different reservation may not rearm a finished host until the old outcome is ACKed.
+  oldRes,nextRes:=res,hostToken();res=nextRes
+  if call("status",hostToken(),map[string]any{}).Status!="rejected"{t.Fatal("rearm before ACK")}
+  res=oldRes
   must("resultAck",map[string]any{"resultId":rid,"digest":delivery.Digest})
   reopened,e:=openGameResultStore(filepath.Join(dir,"results"),tc.game);if e!=nil{t.Fatal(e)};stored,e:=reopened.list();if e!=nil||len(stored)!=1||!stored[0].Acked||stored[0].Digest!=delivery.Digest{t.Fatal("ACK persistence")}
+  // The same process must still reject reuse unless explicitly opted in.
+  res=nextRes;c.reusable=false
+  if call("status",hostToken(),map[string]any{}).Status!="rejected"{t.Fatal("nonreusable host rearmed")}
+  c.reusable=true
+  var fresh struct{SessionID,Phase string;Reservation json.RawMessage;Joined,Connected int}
+  if json.Unmarshal(must("status",map[string]any{}),&fresh)!=nil||fresh.SessionID==session.SessionID||fresh.Phase!="waiting"||string(fresh.Reservation)!="null"||fresh.Joined!=0||fresh.Connected!=0{t.Fatal("dirty new room")}
+  post("invitation",map[string]any{"entryToken":entry},400)
+  post("self",map[string]any{"sessionId":session.SessionID,"playerToken":seats[0].PlayerToken},400)
+  // A retired reservation cannot reactivate the reset host.
+  res=oldRes
+  if call("status",hostToken(),map[string]any{}).Status!="rejected"{t.Fatal("retired reservation accepted")}
+  oldResult:=must("results",map[string]any{"resultId":rid})
+  var recovered struct{RecordJSON,Digest string};if json.Unmarshal(oldResult,&recovered)!=nil||recovered.RecordJSON!=delivery.RecordJSON||recovered.Digest!=delivery.Digest{t.Fatal("old result changed")}
+  res=nextRes
+  nextNums:=[]int{7,12,45,89}[:tc.n];nextRows:=[]map[string]any{};for _,n:=range nextNums{nextRows=append(nextRows,map[string]any{"number":n,"name":"새가상학생"})}
+  nextSetup:=map[string]any{"sessionId":fresh.SessionID,"reservationId":res,"gameId":tc.game,"mode":"individual","classes":[]any{map[string]any{"label":"새가상학급","capacity":tc.n,"roster":nextRows}},"durationMs":tc.ms,"expected":nil}
+  var nextSession struct{SessionID string};if json.Unmarshal(must("setup",nextSetup),&nextSession)!=nil||nextSession.SessionID==session.SessionID||nextSession.SessionID==fresh.SessionID{t.Fatal("second session")}
+  var nextInv struct{Classes []struct{EntryToken string}};if json.Unmarshal(must("invitations",map[string]any{}),&nextInv)!=nil||len(nextInv.Classes)!=1||nextInv.Classes[0].EntryToken==entry{t.Fatal("second invitation")}
+  nextEntry:=nextInv.Classes[0].EntryToken
+  post("join",map[string]any{"entryToken":nextEntry,"number":nums[0],"name":"위조"},400)
+  for _,n:=range nextNums{var p seat;if json.Unmarshal(post("join",map[string]any{"entryToken":nextEntry,"number":n,"name":"위조"},200),&p)!=nil||p.Number!=n||p.Name!="새가상학생"{t.Fatal("second roster")};connect(p)}
+  must("prepare",map[string]any{"sessionId":nextSession.SessionID,"delayMs":0})
+  for i:=tc.ms/1000+4;i<=2*(tc.ms/1000)+8;i++{h.mu.Lock();h.start=time.Now().Add(-time.Duration(i)*time.Second);v,e:=h.callLocked("tick","",nil);h.mu.Unlock();if e!=nil||!v.OK{t.Fatal("second tick",e)}}
+  secondID:=nextSession.SessionID+"-1";var second struct{RecordJSON,Digest string};if json.Unmarshal(must("results",map[string]any{"resultId":secondID}),&second)!=nil||len(second.Digest)!=64{t.Fatal("second result")}
+  must("resultAck",map[string]any{"resultId":secondID,"digest":second.Digest})
+  all,e:=reopened.list();if e!=nil||len(all)!=2{t.Fatal("two results")}
+  for _,v:=range all{if !v.Acked{t.Fatal("missing durable ACK")};if v.SessionID==session.SessionID{if v.Digest!=delivery.Digest{t.Fatal("old result modified")}}else if v.SessionID==nextSession.SessionID{var o struct{Rows []struct{Number int}};if json.Unmarshal(v.Result,&o)!=nil||len(o.Rows)!=tc.n{t.Fatal("second outcome rows")};got:=map[int]bool{};for _,p:=range o.Rows{got[p.Number]=true};for _,n:=range nextNums{if !got[n]{t.Fatal("second result uses old roster")}}}else{t.Fatal("unexpected session")}}
  })}
 }

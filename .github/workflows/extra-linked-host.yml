@@ -1,7 +1,7 @@
-name: Extra linked host isolated candidate
+name: Extra linked host rearm isolated candidate
 on:
   push:
-    branches: [candidate/extra-linked-host-20261215]
+    branches: [candidate/extra-linked-rearm-20261215]
 permissions:
   contents: read
 jobs:
