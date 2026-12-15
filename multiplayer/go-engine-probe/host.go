@@ -75,16 +75,26 @@ func(h *matchHost) dispatchLocked(op,key string,m json.RawMessage)(hostReply,err
 // authenticated control/student calls always execute, and the state decision shares the mutex.
 func(h *matchHost) periodic(op string)bool{
  h.mu.Lock();defer h.mu.Unlock()
+ ran,_:=h.periodicLocked(op);return ran
+}
+func(h *matchHost) periodicLocked(op string)(bool,error){
  if !h.fault{
-  if h.idleTrial&&h.idleSafe&&len(h.peers)==0{return false}
+  if h.idleTrial&&h.idleSafe&&len(h.peers)==0{return false,nil}
   // Bound, durably recorded finished round only. Keep sockets open and a
   // 1 Hz authoritative heartbeat; immediate hello/ack/control are unchanged.
   if h.finishedTrial&&h.finishedSafe{
-   if op=="tick"{return false}
-   if op=="broadcast"&&!h.lastFinalPush.IsZero()&&time.Since(h.lastFinalPush)<time.Second{return false}
+   if op=="tick"{return false,nil}
+   if op=="broadcast"&&!h.lastFinalPush.IsZero()&&time.Since(h.lastFinalPush)<time.Second{return false,nil}
   }
  }
- h.dispatchLocked(op,"",nil);return true
+ _,err:=h.dispatchLocked(op,"",nil);return true,err
+}
+// The isolated hockey timer retains its original deadlines and error handling.
+// Only the explicitly enabled enrolled class uses the terminal gate.
+func(h *matchHost) hockeyPeriodic(op string)error{
+ h.mu.Lock();defer h.mu.Unlock()
+ if !h.finishedTrial{_,err:=h.dispatchLocked(op,"",nil);return err}
+ _,err:=h.periodicLocked(op);return err
 }
 func(h *matchHost) loop(){if h.profile.isolatedDuels{h.loopHockey(0);return};tick:=time.NewTicker(4*time.Millisecond);push:=time.NewTicker(time.Second/time.Duration(h.profile.snapshotHz));defer tick.Stop();defer push.Stop();for{select{case <-h.stop:return;case <-tick.C:h.periodic("tick");case <-push.C:h.periodic("broadcast")}}}
 func(h *matchHost) shutdown(){close(h.stop);h.mu.Lock();defer h.mu.Unlock();for _,p:=range h.peers{p.stop()}}

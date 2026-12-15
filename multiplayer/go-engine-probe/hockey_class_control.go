@@ -132,6 +132,9 @@ func(x *hockeyClassControl) execute(q poolcontrol.Request,receipts *controlRecei
    if c.id==x.prior||c.id==q.ReservationID{c.shutdown();return fail("quarantined")}
    c.label=cls.Label;c.studentWeb=x.studentWeb
    // No embedded LAN enabling here. Student route tests explicitly opt in.
+   // Only enrolled class control, opt-in and tagged. A completed constituent result
+   // is durable before the Go terminal gate activates; other duels keep their clocks.
+   if extraRosterTrial&&os.Getenv("HOJA_HOCKEY_FINISHED_TRIAL")=="1"{for _,d:=range c.duels{d.h.finishedTrial=true}}
    c.start();x.active=c;x.reservation=&hockeyReservation{q.ReservationID,x.prior,q.PayloadSHA256}
    return "ok",object(map[string]any{"reservationId":q.ReservationID,"priorSessionId":x.prior,"setupDigest":q.PayloadSHA256,"sessionId":c.id,"hostBoot":x.boot})
   })

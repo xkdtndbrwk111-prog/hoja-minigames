@@ -41,11 +41,11 @@ func(h *matchHost) loopHockey(slot int){
   var missed uint64
   next,missed=nextDuelDeadline(due,now,hockeyTickPeriod)
   h.hockeyClock.observe(now.Sub(due),missed)
-  if _,err:=h.call("tick","",nil);err!=nil{return}
+  if err:=h.hockeyPeriodic("tick");err!=nil{return}
   now=time.Now()
   if !now.Before(nextPush){
    nextPush,_=nextDuelDeadline(nextPush,now,pushPeriod)
-   if _,err:=h.call("broadcast","",nil);err!=nil{return}
+   if err:=h.hockeyPeriodic("broadcast");err!=nil{return}
   }
   timer.Reset(time.Until(next))
  }
