@@ -20,7 +20,7 @@ try{
  await post(base,'prepare',{delayMs:600},admin);
  for(const p of pages){await p.waitForSelector('.bubble-match-canvas');await p.locator('.bubble-match-canvas').focus();}
  const x=pages[0];await x.keyboard.down('ArrowRight');await x.waitForTimeout(260);await x.keyboard.up('ArrowRight');await x.keyboard.press('ArrowUp');
- await x.waitForFunction(()=>window.testInputs.some(m=>m.action==='fire')&&window.testAcks.some(m=>m.accepted===true));
+ await x.waitForFunction(()=>window.testInputs.some(m=>m.action==='fire'&&window.testAcks.some(a=>a.requestId===m.requestId&&a.accepted===true)));
  const first=await x.evaluate(()=>window.testInputs.find(m=>m.action==='fire'));assert.ok(first.angle>.1&&first.angle<1.37,JSON.stringify(first));assert.equal(await pages[1].evaluate(()=>window.testInputs.length),0);
  // A held fire key cannot generate extra shots via repeat; use the actual browser repeat path.
  await x.keyboard.down('ArrowUp');await x.keyboard.down('ArrowUp');await x.keyboard.up('ArrowUp');
