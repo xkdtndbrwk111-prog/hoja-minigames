@@ -9,9 +9,9 @@ const $=id=>document.getElementById(id);
 mountLandscapePage($('main'));
 // This page must fail closed outside the isolated loopback fixture.
 const config=await (async()=>{if(location.hostname!=='127.0.0.1')return null;try{const r=await fetch('/__gc/config',{cache:'no-store'});if(!r.ok)return null;const c=await r.json();return c.fixture===true&&['bubble','hockey'].includes(c.game)&&[0,1].includes(c.seat)?c:null}catch{return null}})();
-if(!config){$('workspace').hidden=true;$('centerHint').hidden=true;$('account').hidden=true;$('closedScreen').hidden=false;document.body.dataset.phase='closed';throw new Error('fixture unavailable');}
+if(!config){$('workspace').hidden=true;$('centerHint').hidden=true;$('account').hidden=true;$('closedScreen').hidden=false;document.body.dataset.phase='closed';}else{
 if(config.game==='hockey'){const l=document.createElement('link');l.rel='stylesheet';l.href='/multiplayer/hockey-student/special-cut.css';document.head.append(l)}
-let saved=null,serial=0,scene=null,transport=null,view=null,attempt=null,readyBusy=false,resultBusy=false,closed=false,connected=false,selectedGame=null,roomSelected=false,roomConsumed=false,admitting=false;
+let saved=null,serial=0,scene=null,transport=null,view=null,attempt=null,readyBusy=false,resultBusy=false,closed=false,connected=false,selectedGame=null,roomSelected=false,roomConsumed=false,admitting=false,centerSignature='';
 const now=()=>Math.floor(performance.now()),driver=createLaunchDriver({journal:{load:()=>saved,save:s=>{saved=s}},clock:now});
 const event=(type,data={})=>({type,attemptId:attempt,...data});
 const req=async(path,body={})=>{const r=await fetch('/__gc/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.error||path);return j};
@@ -30,7 +30,7 @@ async function ready(){if(readyBusy||driver.snapshot().phase!=='preparing'||!vie
 const inputs={bubble:['touch','keyboard','mouse'],hockey:['touch','mouse']},names={bubble:'퍼즐버블',hockey:'에어하키'},observed=new Set();
 function capabilities(){const touch=(navigator.maxTouchPoints||0)>0||observed.has('touch'),mouse=matchMedia('(any-pointer: fine)').matches||observed.has('mouse'),desktop=/CrOS|Windows|X11|Linux x86_64|Macintosh/i.test(navigator.userAgent)&&!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)&&!(touch&&/Macintosh/i.test(navigator.userAgent));return new Set([...(touch?['touch']:[]),...(mouse?['mouse']:[]),...(desktop||observed.has('keyboard')?['keyboard']:[])])}
 function compatible(game){return inputs[game]?.some(x=>capabilities().has(x))??false}
-function paintCenter(){const cap=capabilities();for(const b of $('cards').querySelectorAll('[data-game]')){const game=b.dataset.game;b.hidden=game!==config.game;b.disabled=roomConsumed||admitting||!compatible(game);b.classList.toggle('selected',selectedGame===game);b.classList.toggle('incompatible',!compatible(game));b.setAttribute('aria-pressed',String(selectedGame===game));for(const t of b.querySelectorAll('.input-tag'))t.classList.toggle('unavailable',!cap.has(['touch','keyboard','mouse'].find(x=>t.classList.contains(x))))}
+function paintCenter(){const cap=capabilities(),sig=JSON.stringify([selectedGame,roomSelected,roomConsumed,admitting,[...cap].sort()]);if(sig===centerSignature)return;centerSignature=sig;for(const b of $('cards').querySelectorAll('[data-game]')){const game=b.dataset.game;b.hidden=game!==config.game;b.disabled=roomConsumed||admitting||!compatible(game);b.classList.toggle('selected',selectedGame===game);b.classList.toggle('incompatible',!compatible(game));b.setAttribute('aria-pressed',String(selectedGame===game));for(const t of b.querySelectorAll('.input-tag'))t.classList.toggle('unavailable',!cap.has(['touch','keyboard','mouse'].find(x=>t.classList.contains(x))))}
  $('roomTitle').textContent=selectedGame?names[selectedGame]:'게임을 선택해 주세요';$('roomCount').textContent=selectedGame&&!roomConsumed?'1개':'0개';$('roomList').replaceChildren();if(selectedGame&&!roomConsumed){const b=document.createElement('button');b.type='button';b.className='room-row'+(roomSelected?' selected':'');const title=document.createElement('strong');title.textContent=names[selectedGame]+' 친선전';const count=document.createElement('span');count.className='room-count';count.textContent='2인';b.append(title,count);b.disabled=!compatible(selectedGame);b.onclick=()=>{roomSelected=true;paintCenter()};$('roomList').append(b)}else{const m=document.createElement('div');m.className='notice';m.textContent=roomConsumed?'이번 시험 경기가 끝났어요.':'게임 카드를 선택해 주세요.';$('roomList').append(m)}
  $('joinRoom').disabled=!selectedGame||!roomSelected||roomConsumed||admitting||!compatible(selectedGame);$('price').textContent=selectedGame?'내 이용료 5코인 · 가상 정산':'검토용 코인 · 실제 차감 없음';
 }
@@ -44,3 +44,5 @@ for(const q of ['(any-pointer: fine)','(any-pointer: coarse)'])matchMedia(q).add
 $('ready').onclick=()=>ready().catch(fail);$('return').onclick=()=>{driver.ui(event('return'));selectedGame=null;roomSelected=false;drainLocal()};
 document.addEventListener('click',()=>unlock(),true);const tick=setInterval(()=>{try{driver.tick();drainLocal();if(driver.snapshot().phase==='settling')settle().catch(fail)}catch(e){fail(e)}},200);
 window.addEventListener('pagehide',()=>{clearInterval(tick);dispose()},{once:true});paint();
+
+}
