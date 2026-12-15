@@ -46,4 +46,5 @@ jobs:
         run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-input/node_modules/playwright/index.mjs"
           export HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64"
-          node game-center-candidate/engine-link/browser-e2e.mjs
+          node --check game-center-candidate/engine-link/review-v05.mjs
+          node game-center-candidate/engine-link/browser-e2e.mjs --v05
