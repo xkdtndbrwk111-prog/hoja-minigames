@@ -33,7 +33,7 @@ function runTests(make,createTrial,sampleFixture){
    d.authority(event('settlement',{matchId:mid,receiptId:'receipt-'+(++serial),status:m.state==='refunded'?'refunded':'settled'}));
   }
   const balance=id=>trial.snapshot().students.find(x=>x.id===id).balance;
-  return {d:()=>d,trial,event,begin,ready,executeStart,mount,finish,time,balance,mid:()=>mid,count:()=>startCount,fail:()=>{fail=true},reboot:()=>{d=make({journal,clock:()=>now});d.restart();return d},stored:()=>stored};
+  return {d:()=>d,trial,event,begin,ready,executeStart,mount,finish,time,balance,mid:()=>mid,count:()=>startCount,fail:()=>{fail=true},reboot:()=>{d=make({journal,clock:()=>now});eq(d.effects(),[]);bad(()=>d.tick(),'RECOVERY_REQUIRED');d.restart();return d},stored:()=>stored};
  }
  t(()=>{const f=fixture();f.begin();eq(f.balance('a1'),50);f.ready();eq(f.balance('a1'),50);f.executeStart();eq(f.balance('a1'),45);f.mount();eq(f.d().snapshot().phase,'playing');f.d().engine(f.event('engine-end',{reason:'normal'}));eq(f.d().snapshot().phase,'settling');f.finish();eq(f.balance('a1'),45);f.d().ui(f.event('return'));eq(f.d().snapshot().phase,'center');eq(f.count(),1)});
  t(()=>{const f=fixture();f.begin('friends');f.ready();f.executeStart();f.mount();eq([f.balance('a1'),f.balance('b1')],[45,27]);f.d().link(f.event('disconnect',{recoverBy:2000}));f.time(2000);f.d().tick();f.finish();eq([f.balance('a1'),f.balance('b1')],[50,30]);eq(f.d().snapshot().active.receipt.status,'refunded');bad(()=>f.d().authority(f.event('settlement',{matchId:f.mid(),receiptId:'late',status:'settled'})),'BAD_PHASE')});
