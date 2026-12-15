@@ -1,0 +1,31 @@
+import {createLaunchState,launchTransition} from './launch-contract.mjs';
+function launchTests(make,step){
+ let n=0;const eq=(a,b)=>{if(JSON.stringify(a)!==JSON.stringify(b))throw Error(JSON.stringify({a,b}))};const bad=(f,m)=>{try{f()}catch(e){eq(e.message,m);return}throw Error("expected "+m)};const test=f=>{f();n++};
+ const e=(type,now=0,extra={})=>({type,now,attemptId:"attempt1",...extra});
+ const select=(mode="solo",offerId)=>step(make(),e("select",0,{gameId:"bubble",mode,offerId}));
+ const auth=(mode="solo")=>step(select(mode),e("engine-ready"));
+ const grant=(mode="solo",opts={})=>({grantId:"g1",matchId:"m1",attemptId:"attempt1",gameId:"bubble",mode,startBy:1000,warningAt:10000,stopAt:40000,payment:mode==="teacher"?"free":mode==="board"?"board-authorized":"committed",...opts});
+ const play=(mode="solo")=>step(step(auth(mode),e("grant",1,{grant:grant(mode)})),e("engine-started",2,{grantId:"g1"}));
+ test(()=>{const s=select();eq(s.phase,"preparing");eq(s.outbox.map(x=>x.kind),["prepare-engine"]);const t=step(s,e("cancel"));eq(t.phase,"center");eq(t.outbox.map(x=>x.kind),["dispose-engine"])});
+ test(()=>{const s=auth();eq(s.phase,"authorizing");eq(s.outbox.map(x=>x.kind),["request-start"]);bad(()=>step(s,e("engine-started",1,{grantId:"g1"})),"BAD_PHASE")});
+ test(()=>bad(()=>step(auth(),e("grant",1,{grant:grant("solo",{payment:"free"})})),"PAYMENT_REQUIRED"));
+ test(()=>bad(()=>step(auth(),e("grant",1,{grant:grant("solo",{gameId:"other"})})),"GRANT_MISMATCH"));
+ test(()=>bad(()=>step(auth(),e("grant",1,{grant:grant("solo",{stopAt:50000})})),"BAD_DEADLINE"));
+ test(()=>{const s=play();eq(s.phase,"playing");eq(s.active.grant.matchId,"m1");eq(s.outbox.map(x=>x.kind),["started"])});
+ test(()=>{let s=step(auth(),e("grant",1,{grant:grant()}));s=step(s,e("tick",1000));eq(s.phase,"settling");eq(s.active.ended.reason,"start-failure")});
+ test(()=>{let s=step(play(),e("disconnect",3));eq(s.phase,"playing");s=step(s,e("tick",10000));eq(s.active.warned,true);s=step(s,e("tick",40000));eq(s.phase,"settling");eq(s.active.ended.reason,"time-limit")});
+ test(()=>{let s=step(play("friends"),e("disconnect",3,{recoverBy:3000}));eq(s.phase,"recovering");bad(()=>step(s,e("reconnect",4,{matchId:"m2",hostConfirmed:true})),"HOST_CONFIRM_REQUIRED");s=step(s,e("reconnect",4,{matchId:"m1",hostConfirmed:true}));eq(s.phase,"playing")});
+ test(()=>{let s=step(play("friends"),e("disconnect",3,{recoverBy:3000}));s=step(s,e("tick",3000));eq(s.phase,"settling");eq(s.active.ended.reason,"server-fault")});
+ test(()=>bad(()=>step(play("friends"),e("engine-end",4,{reason:"normal"})),"HOST_RESULT_REQUIRED"));
+ test(()=>{let s=step(play("friends"),e("host-end",4,{matchId:"m1",reason:"normal"}));eq(s.phase,"settling");bad(()=>step(s,e("return",5)),"BAD_PHASE");s=step(s,e("settlement",5,{matchId:"m1",receiptId:"r1",status:"settled"}));eq(s.phase,"result");s=step(s,e("return",6));eq(s.phase,"center");bad(()=>step(s,e("select",7,{mode:"solo",gameId:"bubble"})),"BAD_ATTEMPT")});
+ test(()=>{const s=play();bad(()=>step(s,e("tighten",5,{warningAt:11000,stopAt:41000})),"NO_EXTENSION");let t=step(s,e("tighten",5,{warningAt:5000,stopAt:35000}));t=step(t,e("tick",35000));eq(t.active.ended.reason,"time-limit")});
+ test(()=>{let s=step(play(),e("teacher-offer",5,{offerId:"t1",gameId:"bubble"}));eq(s.phase,"settling");eq(s.active.ended.reason,"teacher-priority");s=step(s,e("settlement",6,{matchId:"m1",receiptId:"r1",status:"refunded"}));s=step(s,e("return",7));bad(()=>step(s,e("select",8,{attemptId:"attempt2",gameId:"bubble",mode:"solo"})),"TEACHER_PRIORITY");s=step(s,e("select",8,{attemptId:"attempt2",gameId:"bubble",mode:"teacher",offerId:"t1"}));eq(s.phase,"preparing")});
+ test(()=>{let s=step(make(),e("teacher-offer",0,{offerId:"t1",gameId:"bubble"}));s=step(s,e("select",0,{gameId:"bubble",mode:"teacher",offerId:"t1"}));s=step(s,e("engine-ready"));s=step(s,e("grant",1,{grant:grant("teacher")}));s=step(s,e("engine-started",2,{grantId:"g1"}));eq(s.active.grant.payment,"free");s=step(s,e("host-end",3,{matchId:"m1",reason:"normal"}));bad(()=>step(s,e("settlement",4,{matchId:"m1",receiptId:"r1",status:"settled"})),"BAD_RECEIPT")});
+ test(()=>{let s=step(auth(),e("restart",4));eq(s.phase,"settling");eq(s.outbox.some(x=>x.kind==="request-start"),false);eq(s.outbox.some(x=>x.kind==="reconcile"),true);s=step(s,e("settlement",5,{receiptId:"r1",status:"not-charged"}));eq(s.phase,"result")});
+ test(()=>{let s=step(play(),e("engine-end",4,{reason:"normal"}));s=step(s,e("restart",5));eq(s.active.ended.reason,"normal");eq(s.outbox.some(x=>x.kind==="reconcile"),true);bad(()=>step(s,e("settlement",6,{attemptId:"other",receiptId:"r1",status:"refunded",matchId:"m1"})),"STALE_ATTEMPT")});
+ test(()=>{const s=play();bad(()=>step(s,e("tick",1)),"CLOCK_REGRESSION");eq(s.phase,"playing")});
+ test(()=>{const s=play("board");eq(s.active.grant.payment,"board-authorized");eq(step(s,e("engine-end",3,{reason:"normal"})).phase,"settling")});
+ test(()=>{let s=select();let x=s.outbox[0].effectId;s=step(s,e("effect-ack",0,{effectId:x}));s=step(s,e("effect-ack",0,{effectId:x}));eq(s.outbox,[])});
+ return n;
+}
+console.log('LAUNCH_CONTRACT_PASS',launchTests(createLaunchState,launchTransition));
