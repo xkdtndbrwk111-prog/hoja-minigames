@@ -26,6 +26,8 @@ function launchTests(make,step){
  test(()=>{const s=play();bad(()=>step(s,e("tick",1)),"CLOCK_REGRESSION");eq(s.phase,"playing")});
  test(()=>{const s=play("board");eq(s.active.grant.payment,"board-authorized");eq(step(s,e("engine-end",3,{reason:"normal"})).phase,"settling")});
  test(()=>{let s=select();let x=s.outbox[0].effectId;s=step(s,e("effect-ack",0,{effectId:x}));s=step(s,e("effect-ack",0,{effectId:x}));eq(s.outbox,[])});
+ test(()=>{let s=step(auth(),e("grant",1,{grant:grant()}));s=step(s,e("engine-started",1000,{grantId:"g1"}));eq(s.phase,"settling");eq(s.active.ended.reason,"start-failure")});
+ test(()=>{let s=step(play("friends"),e("host-end",40000,{matchId:"m1",reason:"normal"}));eq(s.phase,"settling");eq(s.active.ended.reason,"time-limit")});
  return n;
 }
 console.log('LAUNCH_CONTRACT_PASS',launchTests(createLaunchState,launchTransition));
