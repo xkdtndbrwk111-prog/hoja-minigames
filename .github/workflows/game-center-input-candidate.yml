@@ -1,0 +1,49 @@
+name: Game center input candidate verification
+on:
+  push:
+    branches: [candidate/game-center-bubble-keyboard-20261215]
+permissions:
+  contents: read
+jobs:
+  input:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Pure input and syntax checks
+        run: |
+          node multiplayer/advanced/bubble-keyboard.test.mjs
+          node --test multiplayer/hockey-student/input.test.mjs
+          node --check multiplayer/advanced/bubble-adapter.mjs
+          node --check multiplayer/hockey-student/hockey-adapter.mjs
+      - name: Build local host and pack candidate browser files
+        run: |
+          node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          node multiplayer/go-engine-probe/pack-web.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/advanced/bubble-keyboard.mjs
+          cd multiplayer/go-engine-probe
+          go mod tidy && go mod verify
+          go build -trimpath -o engine-linux-amd64 .
+      - name: Install pinned browser runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hoja-input" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/hoja-input/node_modules/.bin/playwright" install chromium --with-deps
+      - name: Real host input and existing touch regression
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-input/node_modules/playwright/index.mjs"
+          export HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64"
+          node multiplayer/realtime-probe/bubble-keyboard-browser.mjs
+          node multiplayer/hockey-student/embedded-mouse-e2e.mjs
+          node multiplayer/hockey-student/embedded-tablet-touch-e2e.mjs
