@@ -18,4 +18,6 @@ jobs:
       - run: |
           node game-center-candidate/game-registry.test.mjs
           node game-center-candidate/trial-model.test.mjs
+          node game-center-candidate/launch-contract.test.mjs
+          node game-center-candidate/launch-driver.test.mjs
           node game-center-candidate/build-review.mjs --check
