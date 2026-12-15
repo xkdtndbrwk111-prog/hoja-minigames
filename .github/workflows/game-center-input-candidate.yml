@@ -25,6 +25,8 @@ jobs:
           node --test multiplayer/hockey-student/input.test.mjs
           node --check multiplayer/advanced/bubble-adapter.mjs
           node --check multiplayer/hockey-student/hockey-adapter.mjs
+          node multiplayer/classroom-probe/extra-keyboard.test.mjs
+          node --check multiplayer/classroom-probe/adapters.mjs
       - name: Build local host and pack candidate browser files
         run: |
           node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
@@ -47,3 +49,4 @@ jobs:
           node multiplayer/realtime-probe/bubble-keyboard-browser.mjs
           node multiplayer/hockey-student/embedded-mouse-e2e.mjs
           node multiplayer/hockey-student/embedded-tablet-touch-e2e.mjs
+          node multiplayer/classroom-probe/extra-keyboard-browser.mjs
