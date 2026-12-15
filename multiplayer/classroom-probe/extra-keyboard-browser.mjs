@@ -33,7 +33,7 @@ async function run(game){
   await x.keyboard.down(press);await x.keyboard.down(press);await x.keyboard.up(press);await ack(x,0);
   await poll(()=>y.evaluate(()=>window.latest.position?.rows?.some(r=>r.floor===1)),'peer sees floor');
   assert.equal(await count(x),1);assert.equal(await count(y),0);
-  const s=(await view(x)).state;await x.getByRole('button',{name:s.path[0]===s.dir?'직진':'방향 전환',exact:true}).click();await ack(x,1);
+  await sleep(100);const s=(await view(x)).state;await x.getByRole('button',{name:s.path[0]===s.dir?'직진':'방향 전환',exact:true}).click();await ack(x,1);
   await poll(()=>y.evaluate(()=>window.latest.position?.rows?.some(r=>r.floor===2)),'pointer regression');
   console.log('STAIRS_KEYBOARD_REAL_HOST_PASS: keyboard + repeat gate + pointer + authoritative peer floor');
  }else if(game==='dance'){
