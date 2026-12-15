@@ -8,7 +8,7 @@ const bin=process.env.HOCKEY_HOST_BIN;if(!bin)throw Error('set HOCKEY_HOST_BIN')
 const dir=await mkdtemp(join(tmpdir(),'hoja-bubble-keyboard-'));let host,browser;const errors=[];
 async function post(base,path,body,token){const r=await fetch(base+'/api/admin/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(path+': '+JSON.stringify(j));return j;}
 try{
- host=spawn(bin,['serve'],{env:{...process.env,HOJA_HOST_GAME:'bubble',HOJA_RESULT_DIR:dir,HOJA_STUDENT_BIND:'',HOJA_POOL_CONFIG:'',HOJA_CONTROL_CONFIG:''},stdio:['ignore','pipe','pipe']});
+ host=spawn(bin,['serve'],{env:{...process.env,HOJA_HOST_GAME:'puzzle-bubble',HOJA_RESULT_DIR:dir,HOJA_STUDENT_BIND:'',HOJA_POOL_CONFIG:'',HOJA_CONTROL_CONFIG:''},stdio:['ignore','pipe','pipe']});
  const [_,addr,admin]=await new Promise((resolve,reject)=>{let s='';host.stdout.on('data',d=>{s+=d;let m=s.match(/GO_HOST_READY ([^ ]+) ([a-f0-9]+)\n/);if(m)resolve(m)});host.once('exit',c=>reject(Error('host exit '+c)));host.stderr.on('data',d=>errors.push(String(d)))});
  const base='http://'+addr,inv=(await post(base,'invitations',{},admin)).classes;
  assert.equal((await fetch(base+'/multiplayer/advanced/bubble-keyboard.mjs')).status,200);
