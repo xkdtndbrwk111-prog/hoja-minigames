@@ -1,7 +1,7 @@
-name: Extra linked host rearm isolated candidate
+name: Finished host throttling isolated candidate
 on:
   push:
-    branches: [candidate/idle-host-tick-20261215]
+    branches: [candidate/finished-host-throttle-20261215]
 permissions:
   contents: read
 jobs:

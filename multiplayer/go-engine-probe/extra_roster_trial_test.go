@@ -22,6 +22,7 @@ import (
 func TestExtraLinkedRosterCandidate(t *testing.T){
  for _,tc:=range []struct{game string;n,ms int}{{"infinite-stairs",2,40000},{"fish-bread",2,120000},{"fish-bread",4,120000},{"dance",2,63000}}{t.Run(tc.game+fmt.Sprint(tc.n),func(t *testing.T){
   t.Setenv("HOJA_IDLE_ENGINE_TRIAL","1")
+  t.Setenv("HOJA_FINISHED_HOST_TRIAL","1")
   h,e:=newMatchHostForGame(tc.n,tc.ms,tc.game);if e!=nil{t.Fatal(e)};defer h.shutdown()
   if !h.periodic("tick"){t.Fatal("initial tick must establish proof")};if h.periodic("tick")==extraRosterTrial{t.Fatal("default/idle gate mismatch")}
   dir:=t.TempDir();h.store,e=openGameResultStore(filepath.Join(dir,"results"),tc.game);if e!=nil{t.Fatal(e)}
@@ -67,6 +68,19 @@ func TestExtraLinkedRosterCandidate(t *testing.T){
   must("prepare",map[string]any{"sessionId":session.SessionID,"delayMs":0})
   // Advance the actual engine deterministically, not a manufactured result.
   for i:=1;i<=tc.ms/1000+3;i++{h.mu.Lock();h.start=time.Now().Add(-time.Duration(i)*time.Second);v,e:=h.callLocked("tick","",nil);h.mu.Unlock();if e!=nil||!v.OK{t.Fatal("tick",e)}}
+  // The final state proof must not suppress the first final broadcast.
+  if !h.finishedSafe||h.periodic("tick"){t.Fatal("durable terminal tick not suppressed")}
+  if !h.periodic("broadcast"){t.Fatal("first final broadcast suppressed")}
+  if h.periodic("broadcast"){t.Fatal("terminal heartbeat not throttled")}
+  h.mu.Lock();h.lastFinalPush=time.Now().Add(-time.Second);h.mu.Unlock()
+  if !h.periodic("broadcast"){t.Fatal("terminal heartbeat missing")}
+  // Reconnecting before rearm receives a fresh final welcome and stays authorized.
+  finalPeer:=connect(seats[0]);if finalPeer==nil{t.Fatal("finished reconnect")}
+  if h.periodic("tick"){t.Fatal("finished reconnect woke simulation")}
+  // Disabling the new opt-in preserves the original behavior for connected peers.
+  h.mu.Lock();h.finishedTrial=false;h.mu.Unlock()
+  if !h.periodic("tick"){t.Fatal("disabled terminal gate changed original behavior")}
+  h.mu.Lock();h.finishedTrial=true;h.mu.Unlock()
   rid:=session.SessionID+"-1";var delivery struct{RecordJSON,ResultID,SessionID,Digest string};if json.Unmarshal(must("results",map[string]any{"resultId":rid}),&delivery)!=nil||delivery.ResultID!=rid||delivery.SessionID!=session.SessionID||len(delivery.Digest)!=64{t.Fatal("durable result")}
   var record resultRecord;if json.Unmarshal([]byte(delivery.RecordJSON),&record)!=nil||record.GameID!=tc.game||record.Digest!=delivery.Digest{t.Fatal("record")}
   var outcome struct{Rows []struct{Number int;ClassID string;Score,Rank *int};Metrics map[string]int};if json.Unmarshal(record.Result,&outcome)!=nil||len(outcome.Rows)!=tc.n||bytes.Contains(record.Result,[]byte("가상")){t.Fatal("result rows")}
@@ -105,6 +119,7 @@ func TestExtraLinkedRosterCandidate(t *testing.T){
   post("join",map[string]any{"entryToken":nextEntry,"number":nums[0],"name":"위조"},400)
   for _,n:=range nextNums{var p seat;if json.Unmarshal(post("join",map[string]any{"entryToken":nextEntry,"number":n,"name":"위조"},200),&p)!=nil||p.Number!=n||p.Name!="새가상학생"{t.Fatal("second roster")};connect(p)}
   must("prepare",map[string]any{"sessionId":nextSession.SessionID,"delayMs":0})
+  if h.finishedSafe||!h.periodic("tick")||!h.periodic("broadcast"){t.Fatal("rearm failed to restore active cadence")}
   for i:=tc.ms/1000+4;i<=2*(tc.ms/1000)+8;i++{h.mu.Lock();h.start=time.Now().Add(-time.Duration(i)*time.Second);v,e:=h.callLocked("tick","",nil);h.mu.Unlock();if e!=nil||!v.OK{t.Fatal("second tick",e)}}
   secondID:=nextSession.SessionID+"-1";var second struct{RecordJSON,Digest string};if json.Unmarshal(must("results",map[string]any{"resultId":secondID}),&second)!=nil||len(second.Digest)!=64{t.Fatal("second result")}
   must("resultAck",map[string]any{"resultId":secondID,"digest":second.Digest})

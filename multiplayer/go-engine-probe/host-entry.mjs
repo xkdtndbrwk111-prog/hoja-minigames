@@ -107,6 +107,9 @@ globalThis.hojaCreateRoom=raw=>{
   // reported finished round with no connected peers. Go must persist completed records
   // before accepting this flag. No change to active simulation, clocks or wire frames.
   reply.idleSafe=config.extraRosterTrial===true&&!hockey&&peers.size===0&&((room.phase==='waiting'&&room.startAt===null&&reservation===null&&room.roster().length===0)||(room.phase==='finished'&&reportedRound===room.round));
+  // A reserved finished room cannot start a new round without native rearm.
+  // Go accepts the proof only after saving any completed record and queuing frames.
+  reply.finishedSafe=config.extraRosterTrial===true&&!hockey&&reservation!==null&&room.phase==='finished'&&room.startAt===null&&room.round>0&&reportedRound===room.round;
   reply.lagMs=room.lag;return JSON.stringify(reply);
  };
 };

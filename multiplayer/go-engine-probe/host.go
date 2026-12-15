@@ -32,11 +32,11 @@ var hostBundle []byte
 var webFiles embed.FS
 
 type hostFrame struct { Key string `json:"key"`; Message string `json:"message"` }
-type hostReply struct { OK bool `json:"ok"`; Error string `json:"error"`; Body json.RawMessage `json:"body"`; Frames []hostFrame `json:"frames"`; Close []string `json:"close"`; Completed []completedRound `json:"completed"`; Revoked []string `json:"revoked"`; LagMS float64 `json:"lagMs"`; IdleSafe bool `json:"idleSafe"` }
+type hostReply struct { OK bool `json:"ok"`; Error string `json:"error"`; Body json.RawMessage `json:"body"`; Frames []hostFrame `json:"frames"`; Close []string `json:"close"`; Completed []completedRound `json:"completed"`; Revoked []string `json:"revoked"`; LagMS float64 `json:"lagMs"`; IdleSafe bool `json:"idleSafe"`; FinishedSafe bool `json:"finishedSafe"` }
 type outbound struct { kind int; data []byte; close bool }
 type hostPeer struct { socket *websocket.Conn; queue chan outbound; done chan struct{}; once sync.Once }
 func(p *hostPeer) stop(){p.once.Do(func(){close(p.done);p.socket.Close()})}
-type matchHost struct { gameID string; profile hostProfile; mu sync.Mutex; vm *goja.Runtime; dispatch goja.Callable; peers map[string]*hostPeer; start time.Time; admin string; boot string; pool *poolDiscovery; fault bool; stop chan struct{}; capacity int; store *resultStore; sentFrames atomic.Uint64; sentBytes atomic.Uint64; slow atomic.Uint64; maxLag float64; hockeyClock duelClockStats; idleTrial bool; idleSafe bool }
+type matchHost struct { gameID string; profile hostProfile; mu sync.Mutex; vm *goja.Runtime; dispatch goja.Callable; peers map[string]*hostPeer; start time.Time; admin string; boot string; pool *poolDiscovery; fault bool; stop chan struct{}; capacity int; store *resultStore; sentFrames atomic.Uint64; sentBytes atomic.Uint64; slow atomic.Uint64; maxLag float64; hockeyClock duelClockStats; idleTrial bool; idleSafe bool; finishedTrial bool; finishedSafe bool; lastFinalPush time.Time }
 func hostToken()string{b:=make([]byte,24);if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b)}
 func newMatchHost(n,duration int)(*matchHost,error){return newMatchHostForGame(n,duration,"puzzle-bubble")}
 func newMatchHostForGame(n,duration int,gameID string)(*matchHost,error){return newMatchHostWithNumbers(n,duration,gameID,nil,1234)}
@@ -50,7 +50,7 @@ func newMatchHostWithRoster(n,duration int,gameID string,duelNumbers []int,seed 
  groups:=2;if n>60{groups=(n+29)/30};if gameID!="puzzle-bubble"{groups=1};colors:=[]string{"#3779ca","#c94b4b","#278965","#a37420","#8553ae"};classes:=[]map[string]any{};for i:=0;i<groups;i++{count:=n/groups;if i<n%groups{count++};numbers:=make([]int,count);for j:=range numbers{numbers[j]=j+1};if duelNumbers!=nil{numbers=append([]int(nil),duelNumbers...)};classes=append(classes,map[string]any{"id":string(rune('A'+i)),"label":fmt.Sprintf("%d반",i+1),"color":colors[i],"numbers":numbers})}
  if label!=""&&gameID=="air-hockey"{classes[0]["label"]=label};if roster!=nil{if gameID!="air-hockey"||len(roster)!=2{return nil,errors.New("invalid linked duel")};classes[0]["roster"]=roster}
  boot:=hostToken(); raw,err:=json.Marshal(map[string]any{"hostBoot":boot,"gameId":gameID,"extraRosterTrial":extraRosterTrial,"classes":classes,"capacity":n,"options":map[string]any{"mode":"class","stage":"fast","seed":seed,"durationMs":duration}});if err!=nil{return nil,err};v,err:=create(goja.Undefined(),vm.ToValue(string(raw)));if err!=nil{return nil,err};d,ok:=goja.AssertFunction(v);if !ok{return nil,errors.New("missing dispatch")}
- profile,err:=profileFor(gameID,0);if err!=nil{return nil,err};return &matchHost{gameID:gameID,profile:profile,vm:vm,dispatch:d,peers:map[string]*hostPeer{},start:time.Now(),admin:hostToken(),boot:boot,stop:make(chan struct{}),capacity:n,idleTrial:extraRosterTrial&&os.Getenv("HOJA_IDLE_ENGINE_TRIAL")=="1"&&gameID!="air-hockey"},nil
+ profile,err:=profileFor(gameID,0);if err!=nil{return nil,err};return &matchHost{gameID:gameID,profile:profile,vm:vm,dispatch:d,peers:map[string]*hostPeer{},start:time.Now(),admin:hostToken(),boot:boot,stop:make(chan struct{}),capacity:n,idleTrial:extraRosterTrial&&os.Getenv("HOJA_IDLE_ENGINE_TRIAL")=="1"&&gameID!="air-hockey",finishedTrial:extraRosterTrial&&os.Getenv("HOJA_FINISHED_HOST_TRIAL")=="1"&&gameID!="air-hockey"},nil
 }
 func(h *matchHost) closePeer(key string,code int,reason string){if p:=h.peers[key];p!=nil{delete(h.peers,key);select{case p.queue<-outbound{kind:websocket.CloseMessage,data:websocket.FormatCloseMessage(code,reason),close:true}:default:p.stop()}}}
 func(h *matchHost) callLocked(op,key string,message json.RawMessage)(hostReply,error){
@@ -63,13 +63,29 @@ func(h *matchHost) callLocked(op,key string,message json.RawMessage)(hostReply,e
  }}}
  // Only record the bridge decision after completed outcomes are durable and frames handled.
  h.idleSafe=reply.IdleSafe
+ // A newly completed durable round must get its first normal final broadcast immediately.
+ if !reply.FinishedSafe||!h.finishedSafe{h.lastFinalPush=time.Time{}}
+ h.finishedSafe=reply.FinishedSafe
+ if op=="broadcast"&&h.finishedSafe{h.lastFinalPush=time.Now()}
  return reply,nil
 }
 func(h *matchHost) call(op,key string,m json.RawMessage)(hostReply,error){h.mu.Lock();defer h.mu.Unlock();return h.dispatchLocked(op,key,m)}
 func(h *matchHost) dispatchLocked(op,key string,m json.RawMessage)(hostReply,error){r,e:=h.callLocked(op,key,m);if e!=nil&&!h.fault{h.fault=true;for k:=range h.peers{h.closePeer(k,1011,"match fault")};fmt.Fprintln(os.Stderr,"MATCH_FAULT",e)};return r,e}
 // Keep the original timer cadence for active games. Only periodic VM work may be skipped;
 // authenticated control/student calls always execute, and the state decision shares the mutex.
-func(h *matchHost) periodic(op string)bool{h.mu.Lock();defer h.mu.Unlock();if h.idleTrial&&h.idleSafe&&len(h.peers)==0&&!h.fault{return false};h.dispatchLocked(op,"",nil);return true}
+func(h *matchHost) periodic(op string)bool{
+ h.mu.Lock();defer h.mu.Unlock()
+ if !h.fault{
+  if h.idleTrial&&h.idleSafe&&len(h.peers)==0{return false}
+  // Bound, durably recorded finished round only. Keep sockets open and a
+  // 1 Hz authoritative heartbeat; immediate hello/ack/control are unchanged.
+  if h.finishedTrial&&h.finishedSafe{
+   if op=="tick"{return false}
+   if op=="broadcast"&&!h.lastFinalPush.IsZero()&&time.Since(h.lastFinalPush)<time.Second{return false}
+  }
+ }
+ h.dispatchLocked(op,"",nil);return true
+}
 func(h *matchHost) loop(){if h.profile.isolatedDuels{h.loopHockey(0);return};tick:=time.NewTicker(4*time.Millisecond);push:=time.NewTicker(time.Second/time.Duration(h.profile.snapshotHz));defer tick.Stop();defer push.Stop();for{select{case <-h.stop:return;case <-tick.C:h.periodic("tick");case <-push.C:h.periodic("broadcast")}}}
 func(h *matchHost) shutdown(){close(h.stop);h.mu.Lock();defer h.mu.Unlock();for _,p:=range h.peers{p.stop()}}
 func sameOrigin(r *http.Request)bool{return r.Header.Get("Origin")=="http://"+r.Host}
