@@ -103,6 +103,10 @@ globalThis.hojaCreateRoom=raw=>{
    const completed=room.history().filter(x=>x.round>reportedRound);
    if(completed.length){reply.completed=completed.map(result=>({sessionId:room.sessionId,result}));reportedRound=completed[completed.length-1].round;}
   }
+  // Internal-only proof: no countdown, no roster/peers and no reservation, or a fully
+  // reported finished round with no connected peers. Go must persist completed records
+  // before accepting this flag. No change to active simulation, clocks or wire frames.
+  reply.idleSafe=config.extraRosterTrial===true&&!hockey&&peers.size===0&&((room.phase==='waiting'&&room.startAt===null&&reservation===null&&room.roster().length===0)||(room.phase==='finished'&&reportedRound===room.round));
   reply.lagMs=room.lag;return JSON.stringify(reply);
  };
 };

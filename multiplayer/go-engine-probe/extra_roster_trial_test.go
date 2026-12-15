@@ -21,7 +21,9 @@ import (
 // Match time is advanced by the test clock; this is not a device/load test.
 func TestExtraLinkedRosterCandidate(t *testing.T){
  for _,tc:=range []struct{game string;n,ms int}{{"infinite-stairs",2,40000},{"fish-bread",2,120000},{"fish-bread",4,120000},{"dance",2,63000}}{t.Run(tc.game+fmt.Sprint(tc.n),func(t *testing.T){
+  t.Setenv("HOJA_IDLE_ENGINE_TRIAL","1")
   h,e:=newMatchHostForGame(tc.n,tc.ms,tc.game);if e!=nil{t.Fatal(e)};defer h.shutdown()
+  if !h.periodic("tick"){t.Fatal("initial tick must establish proof")};if h.periodic("tick")==extraRosterTrial{t.Fatal("default/idle gate mismatch")}
   dir:=t.TempDir();h.store,e=openGameResultStore(filepath.Join(dir,"results"),tc.game);if e!=nil{t.Fatal(e)}
   key:=bytes.Repeat([]byte{7},32);h.pool=&poolDiscovery{ident:poolIdentity{ID:"game-1",Boot:h.boot},key:key,seen:map[string]int64{}}
   receipts,e:=openControlReceipts(filepath.Join(dir,"receipts"));if e!=nil{t.Fatal(e)};nonces,e:=poolcontrol.NewNonceCache(100);if e!=nil{t.Fatal(e)}
@@ -45,6 +47,7 @@ func TestExtraLinkedRosterCandidate(t *testing.T){
   cmd:=hostToken();bound:=call("setup",cmd,setup)
   if !extraRosterTrial{if bound.Status!="rejected"{t.Fatal("default build linked setup enabled")};return}
   if bound.Status!="ok"{t.Fatal("linked setup",bound.Status)}
+  if !h.periodic("tick")||!h.periodic("broadcast"){t.Fatal("reserved host must tick") }
   again:=call("setup",cmd,setup);if again.Status!="ok"||!bytes.Equal(again.Payload,bound.Payload){t.Fatal("unstable setup receipt")}
   var session struct{SessionID string};if json.Unmarshal(bound.Payload,&session)!=nil||session.SessionID==initial.SessionID{t.Fatal("bound session")}
   var inv struct{Classes []struct{EntryToken string}};if json.Unmarshal(must("invitations",map[string]any{}),&inv)!=nil||len(inv.Classes)!=1{t.Fatal("invitation")}
@@ -84,6 +87,10 @@ func TestExtraLinkedRosterCandidate(t *testing.T){
   if json.Unmarshal(must("status",map[string]any{}),&fresh)!=nil||fresh.SessionID==session.SessionID||fresh.Phase!="waiting"||string(fresh.Reservation)!="null"||fresh.Joined!=0||fresh.Connected!=0{t.Fatal("dirty new room")}
   post("invitation",map[string]any{"entryToken":entry},400)
   post("self",map[string]any{"sessionId":session.SessionID,"playerToken":seats[0].PlayerToken},400)
+  // Rearm is a new unreserved room; no periodic work is needed once old peers are gone.
+  // Go transport peers can still be closing, so wait for the native map to drain.
+  idleDeadline:=time.Now().Add(3*time.Second);for {h.mu.Lock();n:=len(h.peers);h.mu.Unlock();if n==0{break};if time.Now().After(idleDeadline){t.Fatal("retired peers did not drain")};time.Sleep(10*time.Millisecond)}
+  if h.periodic("tick"){t.Fatal("fresh rearm should idle")}
   // A retired reservation cannot reactivate the reset host.
   res=oldRes
   if call("status",hostToken(),map[string]any{}).Status!="rejected"{t.Fatal("retired reservation accepted")}
