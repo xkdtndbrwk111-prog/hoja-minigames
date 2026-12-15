@@ -1,7 +1,7 @@
-name: Game center repeat and teacher candidate
+name: Game center durable engine candidate
 on:
   push:
-    branches: [candidate/game-center-repeat-teacher-20261216]
+    branches: [candidate/game-center-durable-engine-20261216]
 permissions:
   contents: read
 jobs:
@@ -42,9 +42,10 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/hoja-input" --no-save --ignore-scripts playwright@1.51.1
           "$RUNNER_TEMP/hoja-input/node_modules/.bin/playwright" install chromium --with-deps
-      - name: Real host repeat and teacher free match
+      - name: Real host rounds with persistent settlement
         run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-input/node_modules/playwright/index.mjs"
           export HOCKEY_HOST_BIN="$PWD/multiplayer/go-engine-probe/engine-linux-amd64"
           node --check game-center-candidate/engine-link/review-v05.mjs
+          node game-center-candidate/fixture-journal.test.mjs
           node game-center-candidate/engine-link/repeat-teacher-e2e.mjs
