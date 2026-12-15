@@ -21,7 +21,7 @@ async function run(game){
  const ctx=await browser.newContext({viewport:{width:1024,height:768},hasTouch:false});contexts.push(ctx);const p=await ctx.newPage();pages.push(p);
  p.on('pageerror',e=>errors.push('PAGEERROR '+e.message));p.on('response',r=>{if(r.status()>=400&&!r.url().endsWith('/favicon.ico'))errors.push('HTTPERROR '+r.status()+' '+r.url())});
  await p.addInitScript(()=>{window.inputs=[];window.acks=[];window.latest=null;const Native=window.WebSocket;window.WebSocket=class extends Native{constructor(...a){super(...a);this.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.view?.state&&(!window.latest||m.view.revision>=window.latest.revision))window.latest=m.view;if(m.type==='ack')window.acks.push(m)})}send(raw){const m=JSON.parse(raw);if(m.type==='input')window.inputs.push(m);return super.send(raw)}}});
- await p.goto(base+'/#entry='+inv.entryToken);await p.waitForSelector('#number option');await p.selectOption('#number',String(i+1));await p.fill('#name','가상'+(i?'나':'가'));await p.click('#join');await poll(()=>p.evaluate(()=>document.querySelector('#entry').hidden),'join');
+ await p.goto(base+'/#entry='+inv.entryToken);await p.waitForSelector('#number option',{state:'attached'});await p.selectOption('#number',String(i+1));await p.fill('#name','가상'+(i?'나':'가'));await p.click('#join');await poll(()=>p.evaluate(()=>document.querySelector('#entry').hidden),'join');
  }
  await post('prepare',{delayMs:300});for(const p of pages){await p.waitForSelector('.probe-game');await poll(()=>p.evaluate(()=>window.latest?.phase==='playing'),'playing')}
  const [x,y]=pages,view=p=>p.evaluate(()=>window.latest),count=p=>p.evaluate(()=>window.inputs.length);
