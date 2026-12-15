@@ -37,14 +37,14 @@ async function run(game){
    assert.ok(s.admission&&!s.ready);assert.ok(['HOJA','SUMAKSAE','NAHANSANG','random'].includes(data.choice));
    s.ready=true;
    if(seats.every(x=>x.ready)&&!chargePromise){chargePromise=Promise.resolve().then(()=>{for(const x of seats){x.balance-=5;chargeCount++}})}
-   await poll(()=>chargePromise,'both ready');await chargePromise;
+   await poll(()=>!!chargePromise,'both ready');await chargePromise;
    return {grantId:'grant-'+i,matchId:s.admission.sessionId,balance:s.balance};
   }
   assert.equal(data.matchId,s.admission.sessionId);
   if(kind==='armed'){
    assert.ok(s.ready&&s.balance===45);s.armed=true;
    if(seats.every(x=>x.armed)&&!preparePromise){startCount++;preparePromise=post('admin/prepare',{delayMs:600},true)}
-   await poll(()=>preparePromise,'both armed');await preparePromise;return {ok:true};
+   await poll(()=>!!preparePromise,'both armed');await preparePromise;return {ok:true};
   }
   if(kind==='result'){
    assert.equal(startCount,1);record=await recordFor(s.admission.sessionId);
