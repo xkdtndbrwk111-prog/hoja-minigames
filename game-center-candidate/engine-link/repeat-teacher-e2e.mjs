@@ -1,6 +1,6 @@
 // Loopback-only test: three independent native hosts, two real browser contexts.
 // The proxy and coordinator are test fixtures, not deployed student/auth/ledger APIs.
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -12,7 +12,19 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function poll(fn,label,ms=30000){const end=Date.now()+ms;while(Date.now()<end){const v=await fn();if(v)return v;await sleep(50)}throw Error('timeout '+label)}
 const dir=await mkdtemp(join(tmpdir(),'hoja-repeat-teacher-')),hosts=[],sockets=new Set(),errors=[];
 let browser,proxy;
-const balances=[50,50],attempts=[new Set(),new Set()];let current=0,offered=false,charges=0;
+const attempts=[new Set(),new Set()];let current=0,offered=false,charges=0,lostReplies=0;
+const journalDir=join(dir,'ledger');
+const journalURL=new URL('../fixture-journal.mjs',import.meta.url).href;
+// Each command opens the journal in a fresh process. spawnSync serializes this test's single writer.
+function ledger(op,data={}){
+ const code='import {openFixtureJournal} from '+JSON.stringify(journalURL)+';const [dir,op,payload]=process.argv.slice(1);const j=openFixtureJournal(dir,{a:50,b:50});const d=JSON.parse(payload);const value=op==="snapshot"?j.snapshot():op==="charge"?j.charge(d):op==="finalize"?j.finalize(d):null;console.log(JSON.stringify(value));';
+ const child=spawnSync(process.execPath,['--input-type=module','-e',code,journalDir,op,JSON.stringify(data)],{encoding:'utf8',timeout:5000});
+ assert.equal(child.status,0,child.stderr||String(child.error||''));return JSON.parse(child.stdout);
+}
+const seat=i=>i?'b':'a',balances=()=>{const s=ledger('snapshot');return [s.balances.a,s.balances.b]};
+const tx=(r,i)=>({txId:r.id+'-'+seat(i),matchId:r.sessionId,seat:seat(i),price:r.mode==='friends'?5:0});
+const final=(r,i)=>ledger('finalize',{txId:tx(r,i).txId,matchId:r.sessionId,evidence:{kind:'normal',evidenceId:'result-'+r.id}});
+
 const rooms=[{id:'free-1',mode:'friends'},{id:'free-2',mode:'friends'},{id:'teacher-1',mode:'teacher',offerId:'offer-1'}].map(r=>({...r,game:'bubble',seats:[{},{}],starts:0,acked:false}));
 const publicRoom=r=>r?{id:r.id,game:r.game,mode:r.mode,...(r.offerId?{offerId:r.offerId}:{})}:null;
 async function post(r,path,data={},auth=false){const res=await fetch(r.base+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+r.admin}:{})},body:JSON.stringify(data),signal:AbortSignal.timeout(6000)});const j=await res.json();if(!res.ok)throw Error(path+' '+JSON.stringify(j));return j}
@@ -30,8 +42,8 @@ async function fixture(i,kind,d){
  r=rooms.find(x=>x.seats[i].attempt===d.attemptId);assert.ok(r,'unknown attempt');s=r.seats[i];
  if(kind==='ready'){
   assert.ok(s.admission&&!s.ready);assert.ok(['HOJA','SUMAKSAE','NAHANSANG','random'].includes(d.choice));s.ready=true;
-  if(r.seats.every(x=>x.ready)&&!r.charged){r.charged=true;if(r.mode==='friends'){for(let j=0;j<2;j++){balances[j]-=5;charges++}}}
-  await poll(()=>r.charged,'ready '+r.id);return {grantId:'grant-'+r.id+'-'+i,matchId:r.sessionId,balance:balances[i],startMs:15000,warningMs:240000};
+  if(r.seats.every(x=>x.ready)&&!r.charged){for(let j=0;j<2;j++){const t=tx(r,j);assert.deepEqual(ledger('charge',t),ledger('charge',t));if(t.price)charges++}r.charged=true;}
+  await poll(()=>r.charged,'ready '+r.id);return {grantId:'grant-'+r.id+'-'+i,matchId:r.sessionId,balance:balances()[i],startMs:15000,warningMs:240000};
  }
  assert.equal(d.matchId,r.sessionId);
  if(kind==='armed'){s.armed=true;if(r.seats.every(x=>x.armed)&&!r.prepare){r.starts++;r.prepare=post(r,'admin/prepare',{delayMs:600},true)}await poll(()=>!!r.prepare,'armed '+r.id);await r.prepare;return {ok:true}}
@@ -39,7 +51,12 @@ async function fixture(i,kind,d){
  if(kind==='settle'){
   if(s.receipt)return s.receipt;
   if(!r.result)return {pending:true};
-  assert.equal(d.reason,'normal');s.receipt={receiptId:r.result.resultId,status:r.mode==='teacher'?'free':'settled',balance:balances[i]};
+  assert.equal(d.reason,'normal');
+  const durable=final(r,i);assert.equal(durable.status,'settled');
+  // The first reply for each seat/round is intentionally lost after the commit.
+  if(!s.firstReceipt){s.firstReceipt=durable;lostReplies++;return {pending:true}}
+  assert.deepEqual(durable,s.firstReceipt);
+  s.receipt={receiptId:r.result.resultId,status:r.mode==='teacher'?'free':'settled',balance:durable.balance};
   if(r.seats.every(x=>x.receipt)&&!r.ackPromise){r.ackPromise=(async()=>{await post(r,'admin/results/ack',{resultId:r.result.resultId,digest:r.result.digest},true);const rows=(await post(r,'admin/results',{},true)).results;assert.ok(rows.find(x=>x.resultId===r.result.resultId).acked);r.acked=true;assert.equal(rooms[current],r);current++})()}
   if(r.ackPromise)await r.ackPromise;return s.receipt;
  }
@@ -68,13 +85,13 @@ try{
  async function pickReady(){for(let i=0;i<2;i++){const p=pages[i];await p.waitForSelector('[data-character=HOJA]');await p.click('[data-character='+(i?'SUMAKSAE':'HOJA')+']');await poll(()=>p.locator('.picker-status').textContent().then(s=>s.includes('현재 선택:')&&!s.includes('랜덤')),'picker ACK')};await Promise.all(pages.map(p=>p.locator('#ready').click()));for(const p of pages)await poll(()=>p.evaluate(()=>document.body.dataset.phase==='playing'),'playing')}
  async function result(){for(const p of pages)await poll(()=>p.evaluate(()=>document.body.dataset.phase==='result'),'result',25000)}
  async function back(){for(const p of pages){await p.locator('#return').click();await poll(()=>p.evaluate(()=>document.body.dataset.phase==='center'),'return');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}}
- await enterFree();assert.deepEqual(balances,[50,50]);await pickReady();assert.deepEqual(balances,[45,45]);await result();await back();
- await enterFree();assert.deepEqual(balances,[45,45]);await pickReady();assert.deepEqual(balances,[40,40]);
+ await enterFree();assert.deepEqual(balances(),[50,50]);await pickReady();assert.deepEqual(balances(),[45,45]);await result();await back();
+ await enterFree();assert.deepEqual(balances(),[45,45]);await pickReady();assert.deepEqual(balances(),[40,40]);
  // Offer during second paid match. No forced early cancellation/refund policy assumed.
  offered=true;await poll(()=>rooms[1].acked,'second durable settlement',25000);
  for(const p of pages){await poll(()=>p.evaluate(()=>document.body.dataset.phase==='preparing'&&document.getElementById('gameName').textContent.includes('선생님')),'automatic teacher lobby',15000);assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
- assert.deepEqual(balances,[40,40]);await pickReady();assert.deepEqual(balances,[40,40]);await result();
+ assert.deepEqual(balances(),[40,40]);await pickReady();assert.deepEqual(balances(),[40,40]);await result();
  for(const p of pages)assert.equal(await p.locator('#receipt').textContent(),'무료 경기 완료');
- await back();assert.equal(current,3);assert.equal(charges,4);assert.deepEqual(balances,[40,40]);assert.ok(rooms.every(r=>r.acked&&r.starts===1));assert.deepEqual(attempts.map(x=>x.size),[3,3]);assert.equal(new Set(rooms.map(r=>r.result.resultId)).size,3);assert.ok(!errors.length,errors.join('\n'));
- console.log('GAME_CENTER_REPEAT_TEACHER_PASS: 2 paid rounds, unique hosts/attempts, automatic free teacher lobby, 3 durable ACKs, unchanged identity, return');
+ await back();assert.equal(current,3);assert.equal(charges,4);assert.equal(lostReplies,6);const disk=ledger('snapshot');assert.equal(Object.keys(disk.transactions).length,6);assert.ok(Object.values(disk.transactions).every(t=>t.status==='settled'&&t.receipt));assert.deepEqual(balances(),[40,40]);assert.ok(rooms.every(r=>r.acked&&r.starts===1));assert.deepEqual(attempts.map(x=>x.size),[3,3]);assert.equal(new Set(rooms.map(r=>r.result.resultId)).size,3);assert.ok(!errors.length,errors.join('\n'));
+ console.log('GAME_CENTER_DURABLE_ENGINE_PASS: 3 hosts, 2 browsers, 4 paid debits, 2 zero-price records, 6 lost receipt replies, process reopen, 3 durable ACKs, return');
 }finally{await browser?.close();for(const s of sockets)s.destroy();if(proxy)await new Promise(r=>proxy.close(r));for(const h of hosts)if(h.exitCode===null&&h.signalCode===null){const stopped=new Promise(r=>h.once('exit',r));h.kill();await stopped}await rm(dir,{recursive:true,force:true})}
