@@ -1,0 +1,21 @@
+name: Game center registry candidate
+on:
+  push:
+    branches: [candidate/student-game-center-20261215]
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node game-center-candidate/game-registry.test.mjs
+          node game-center-candidate/trial-model.test.mjs
+          node game-center-candidate/build-review.mjs --check
