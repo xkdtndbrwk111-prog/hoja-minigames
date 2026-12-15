@@ -69,7 +69,7 @@ async function run(game){
   page.on('pageerror',e=>errors.push('PAGEERROR '+e.message));page.on('response',r=>{if(r.status()>=400&&!r.url().endsWith('/favicon.ico'))errors.push('HTTPERROR '+r.status()+' '+r.url())});
   await page.route(base+'/__gc/**',async route=>{
    const kind=new URL(route.request().url()).pathname.split('/').at(-1);
-   if(Object.hasOwn(source,kind))return route.fulfill({status:200,contentType:kind.endsWith('.html')?'text/html':kind.endsWith('.css')?'text/css':'text/javascript',body:source[kind],headers:{'Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://"+m[1]+"; media-src 'self' data: blob:"}});
+   if(Object.hasOwn(source,kind))return route.fulfill({status:200,contentType:kind.endsWith('.html')?'text/html':kind.endsWith('.css')?'text/css':'text/javascript',body:source[kind],headers:{'Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://"+m[1]+"; media-src 'self' data: blob:"}});
    try{const data=route.request().method()==='POST'?route.request().postDataJSON():{};return route.fulfill({json:await fixtureRoute(i,kind,data)})}
    catch(e){errors.push('FIXTURE '+e.message);return route.fulfill({status:400,json:{error:e.message}})}
   });
