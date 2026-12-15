@@ -20,13 +20,15 @@ export function launchTransition(previous,event){
  const cancel=()=>{clearEffects("prepare-engine","request-start","mount-engine");effect("dispose-engine");s.phase="center";s.active=null};
  const enforce=()=>{
    const x=s.active;if(!x?.grant)return;
-   if(pre.includes(s.phase)&&s.now>=x.grant.warningAt){finish("start-failure","controller");return}
+   if(pre.includes(s.phase)&&(s.now>=x.grant.warningAt||s.now>=x.grant.startBy)){finish("start-failure","controller");return}
    if(live.includes(s.phase)&&s.now>=x.grant.stopAt){finish("time-limit","controller");return}
    if(s.phase==="recovering"&&s.now>=x.recoverBy){finish("server-fault","controller");return}
    if(live.includes(s.phase)&&s.now>=x.grant.warningAt&&!x.warned){x.warned=true;effect("warning",{stopAt:x.grant.stopAt})}
  };
  assert(e&&typeof e.type==="string"&&ms(e.now)&&e.now>=s.now,"CLOCK_REGRESSION");
- s.now=e.now;enforce();
+ s.now=e.now;const before=s.phase;enforce();
+ // Expiry wins over late engine/host events; return the expired state instead of discarding it.
+ if(before!==s.phase&&s.phase==="settling"&&!["settlement","teacher-offer","teacher-clear","effect-ack","restart","tick"].includes(e.type))return s;
  switch(e.type){
  case "select":{
    assert(s.phase==="center"&&!s.active,"BUSY");assert(id(e.attemptId)&&id(e.gameId)&&modes.includes(e.mode)&&!s.seen.includes(e.attemptId),"BAD_ATTEMPT");
