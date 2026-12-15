@@ -9,7 +9,8 @@ const bin=process.env.HOCKEY_HOST_BIN;if(!bin)throw Error('set HOCKEY_HOST_BIN')
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function poll(fn,label,ms=20000){const deadline=Date.now()+ms;while(Date.now()<deadline){const v=await fn();if(v)return v;await sleep(50)}throw Error('timeout '+label)}
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
-const files={'review.html':'./review.html','review.css':'./review.css','review.mjs':'./review.mjs','launch-driver.mjs':'../launch-driver.mjs','launch-contract.mjs':'../launch-contract.mjs'};
+const v05=process.argv.includes('--v05');
+const files={'review.html':'./review.html','review.css':'./review.css','review.mjs':'./review.mjs','launch-driver.mjs':'../launch-driver.mjs','launch-contract.mjs':'../launch-contract.mjs',...(v05?{'review-v05.html':'./review-v05.html','review-v05.mjs':'./review-v05.mjs','center-v05.css':'./center-v05.css','engine-v05.css':'./engine-v05.css'}:{})};
 const source=Object.fromEntries(await Promise.all(Object.entries(files).map(async([k,p])=>[k,await readFile(new URL(p,import.meta.url),'utf8')])));
 async function run(game){
  const hockey=game==='hockey',dir=await mkdtemp(join(tmpdir(),'hoja-center-link-')),contexts=[],errors=[];
@@ -19,7 +20,9 @@ async function run(game){
  const m=await poll(()=>{if(host.exitCode!==null)throw Error(stderr);return stdout.match(/GO_(?:HOCKEY_CLASS|HOST)_READY ([^ ]+) ([a-f0-9]+)\n/)},'host');
  const base='http://'+m[1],admin=m[2];
  async function post(path,data={},auth=false){const r=await fetch(base+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+admin}:{})},body:JSON.stringify(data),signal:AbortSignal.timeout(6000)});const j=await r.json();if(!r.ok)throw Error(path+' '+JSON.stringify(j));return j}
- const inv=(await post('admin/invitations',{},true)).classes;
+ let invitations=await post('admin/invitations',{},true);
+ if(v05&&!hockey){await post('admin/setup',{sessionId:invitations.sessionId,gameId:'puzzle-bubble',mode:'individual',durationMs:10000,expected:2,classes:[{label:'가상 5학년 2반',capacity:2}]},true);invitations=await post('admin/invitations',{},true)}
+ const inv=invitations.classes;
  const seats=[{balance:50,number:1},{balance:50,number:2}],pages=[];
  let startCount=0,chargeCount=0,record=null,ackPromise=null,preparePromise=null,chargePromise=null;
  const recordFor=async session=>poll(async()=>{const rows=(await post('admin/results',{},true)).results;return rows.find(r=>r.sessionId===session)},'durable result '+game,180000);
@@ -29,7 +32,7 @@ async function run(game){
   if(kind==='admit'){
    assert.equal(data.game,game);assert.ok(!s.attempt);
    s.attempt=data.attemptId;
-   s.admission=await post('join',{entryToken:inv[hockey?0:i].entryToken,number:hockey?i+1:1,name:i?'가상나':'가상가'});
+   s.admission=await post('join',{entryToken:inv[hockey||v05?0:i].entryToken,number:hockey||v05?i+1:1,name:i?'가상나':'가상가'});
    return s.admission;
   }
   assert.equal(data.attemptId,s.attempt);
@@ -70,7 +73,9 @@ async function run(game){
    try{const data=route.request().method()==='POST'?route.request().postDataJSON():{};return route.fulfill({json:await fixtureRoute(i,kind,data)})}
    catch(e){errors.push('FIXTURE '+e.message);return route.fulfill({status:400,json:{error:e.message}})}
   });
-  await page.goto(base+'/__gc/review.html');await page.getByRole('button',{name:hockey?'에어하키':'퍼즐버블',exact:true}).click();
+  await page.goto(base+'/__gc/'+(v05?'review-v05.html':'review.html'));
+ if(v05){const card=page.locator('[data-game="'+game+'"]');await card.waitFor({state:'visible'});assert.equal(await page.locator('[data-game="'+(hockey?'bubble':'hockey')+'"]').isVisible(),false);assert.equal(await page.locator('#joinRoom').isDisabled(),true);await card.click();assert.equal(await page.locator('#joinRoom').isDisabled(),true);await page.locator('#roomList .room-row').click();await page.locator('#joinRoom').click();}
+ else await page.getByRole('button',{name:hockey?'에어하키':'퍼즐버블',exact:true}).click();
   await page.waitForSelector('[data-character=HOJA]');const character=i?'SUMAKSAE':'HOJA';await page.click('[data-character='+character+']');
   await poll(()=>page.locator('.picker-status').textContent().then(s=>s.includes('현재 선택:')&&!s.includes('랜덤')),'character ACK');
  }
@@ -83,9 +88,9 @@ async function run(game){
  for(const p of pages)await poll(()=>p.evaluate(()=>document.body.dataset.phase==='result'),'result '+game,180000);
  assert.ok(record&&seats.every(x=>x.receipt));await ackPromise;
  assert.ok((await post('admin/results',{},true)).results.find(x=>x.resultId===record.resultId).acked);
- for(const p of pages){await p.getByRole('button',{name:'게임센터로 돌아가기',exact:true}).click();await poll(()=>p.evaluate(()=>document.body.dataset.phase==='center'),'return');assert.equal(await p.locator('#scene').evaluate(e=>e.childElementCount),0);assert.equal(await p.locator('#error').textContent(),'')}
+ for(const p of pages){await p.getByRole('button',{name:'게임센터로 돌아가기',exact:true}).click();await poll(()=>p.evaluate(()=>document.body.dataset.phase==='center'),'return');assert.equal(await p.locator('#scene').evaluate(e=>e.childElementCount),0);assert.equal(await p.locator('#error').textContent(),'');if(v05){assert.equal(await p.locator('#joinRoom').isDisabled(),true);assert.equal(await p.locator('#centerStyle').evaluate(e=>e.disabled),false);assert.equal(await p.locator('#balance').textContent(),seats[pages.indexOf(p)].balance+' 코인')}}
  assert.equal(startCount,1);assert.equal(chargeCount,2);assert.ok(!errors.length,errors.join('\n'));
- console.log('GAME_CENTER_ENGINE_LINK_PASS '+game+' selection, original picker, actual Go host, durable result ACK, fixture settlement, return '+JSON.stringify(seats.map(x=>x.receipt.status)));
+ console.log((v05?'GAME_CENTER_V05_PASS ':'GAME_CENTER_ENGINE_LINK_PASS ')+game+' selection, original picker, actual Go host, durable result ACK, fixture settlement, return '+JSON.stringify(seats.map(x=>x.receipt.status)));
  }finally{for(const c of contexts)await c.close();if(host.exitCode===null){const stopped=new Promise(r=>host.once('exit',r));host.kill();await stopped}await rm(dir,{recursive:true,force:true})}
 }
 try{for(const game of ['bubble','hockey'])await run(game)}finally{await browser.close()}
