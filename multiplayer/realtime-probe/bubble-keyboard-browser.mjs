@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright-core');
 const bin=process.env.HOCKEY_HOST_BIN;if(!bin)throw Error('set HOCKEY_HOST_BIN');
 const dir=await mkdtemp(join(tmpdir(),'hoja-bubble-keyboard-'));let host,browser;const errors=[];
+async function pollPage(page,predicate,arg){const end=Date.now()+15000;while(Date.now()<end){if(await page.evaluate(predicate,arg))return;await new Promise(r=>setTimeout(r,50));}throw Error('page predicate timed out: '+predicate.toString());}
 async function post(base,path,body,token){const r=await fetch(base+'/api/admin/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(path+': '+JSON.stringify(j));return j;}
 try{
  host=spawn(bin,['serve'],{env:{...process.env,HOJA_HOST_GAME:'puzzle-bubble',HOJA_RESULT_DIR:dir,HOJA_STUDENT_BIND:'',HOJA_POOL_CONFIG:'',HOJA_CONTROL_CONFIG:''},stdio:['ignore','pipe','pipe']});
@@ -20,7 +21,7 @@ try{
  await post(base,'prepare',{delayMs:600},admin);
  for(const p of pages){await p.waitForSelector('.bubble-match-canvas');await p.locator('.bubble-match-canvas').focus();}
  const x=pages[0];await x.keyboard.down('ArrowRight');await x.waitForTimeout(260);await x.keyboard.up('ArrowRight');await x.keyboard.press('ArrowUp');
- await x.waitForFunction(()=>window.testInputs.some(m=>m.action==='fire'&&window.testAcks.some(a=>a.requestId===m.requestId&&a.accepted===true)));
+ await pollPage(x,()=>window.testInputs.some(m=>m.action==='fire'&&window.testAcks.some(a=>a.requestId===m.requestId&&a.accepted===true)));
  const first=await x.evaluate(()=>window.testInputs.find(m=>m.action==='fire'));assert.ok(first.angle>.1&&first.angle<1.37,JSON.stringify(first));assert.equal(await pages[1].evaluate(()=>window.testInputs.length),0);
  // A held fire key cannot generate extra shots via repeat; use the actual browser repeat path.
  await x.keyboard.down('ArrowUp');await x.keyboard.down('ArrowUp');await x.keyboard.up('ArrowUp');
