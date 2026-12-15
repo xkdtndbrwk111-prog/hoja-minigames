@@ -1,0 +1,21 @@
+name: Game center PhoneClient V0.1
+on:
+  push:
+    branches: [candidate/game-center-phone-client-20261216]
+permissions:
+  contents: read
+jobs:
+  phone-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node game-center-candidate/phone-client.test.mjs
+          node --check game-center-candidate/launch-contract.mjs
+          node --check game-center-candidate/launch-driver.mjs
