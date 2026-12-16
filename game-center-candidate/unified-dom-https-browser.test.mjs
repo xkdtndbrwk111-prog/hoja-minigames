@@ -12,7 +12,9 @@ try{
  for(const game of ['stairs','shop','bubble','hockey','dance']){
  count++;
  await p.getByRole('button',{name:'혼자 하기',exact:true}).click();
- await p.locator('[data-game='+game+']').click();
+ const card=p.locator('[data-game='+game+']');
+ if(!await card.isVisible()){const tabs=p.locator('#categoryTabs button');for(let i=0;i<await tabs.count();i++){await tabs.nth(i).click();if(await card.isVisible())break}}
+ assert.ok(await card.isVisible(),'game category missing: '+game);await card.click();
  assert.ok((await p.locator('#price').textContent()).includes(fee+'코인'));
  await p.locator('#soloStart:enabled').click();await p.locator('#consent:enabled').waitFor();assert.equal((await s()).phase,'preparing');assert.equal((await s()).mounts,count-1);
  await p.locator('#consent').click();await p.waitForFunction(()=>{const s=lab.snapshot();return !s.busy&&s.phase!=='preparing'}).catch(async e=>{throw Error('consent '+game+' '+JSON.stringify(await s())+' '+e.message)});assert.ok(['authorizing','starting','playing'].includes((await s()).phase),JSON.stringify(await s()));
