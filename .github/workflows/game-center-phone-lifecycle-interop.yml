@@ -1,0 +1,36 @@
+name: Game center durable lifecycle interoperability
+on:
+  push:
+    branches: [candidate/game-center-phone-client-20261216]
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: frontend
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: 13cfad543aa08beceae9bdd728bd39a98c10a8c9
+          persist-credentials: false
+          path: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: |
+          test "$(git -C backend rev-parse HEAD)" = "13cfad543aa08beceae9bdd728bd39a98c10a8c9"
+          cp frontend/game-center-candidate/interop/lifecycle_test.go backend/tools/serverpool-p5/frontend_lifecycle_test.go
+      - working-directory: backend/tools/serverpool-p5
+        env:
+          HOJA_LIFECYCLE_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/lifecycle-interop.mjs
+        run: go test -race -tags hockeyclass -count=1 -v -run '^TestFrontendDurableLifecycleInterop$' ./...
+      - run: git -C backend diff --exit-code
