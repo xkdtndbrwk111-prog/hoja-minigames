@@ -36,7 +36,7 @@ import (
 func TestFrontendExtraActual(t *testing.T){
  game:=os.Getenv("HOJA_EXTRA_GAME");mode:=os.Getenv("HOJA_EXTRA_MODE")
  if game==""||mode==""{t.Fatal("explicit extra game/mode required")}
- fee:=0;teacher:=mode=="teacher";switch mode{case "paid":fee=3;case "zero","teacher":default:t.Fatal("unknown mode")}
+ fee:=0;teacher:=mode=="teacher";if !teacher{t.Fatal("continuous trial requires teacher mode")}
  t.Run(game+"/"+mode,func(t *testing.T){fullScopedBrowserMode(t,false,fee,false,teacher)})
 }
 func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
@@ -67,7 +67,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  switch os.Getenv("HOJA_EXTRA_GAME"){case "stairs":game,duration=stairsGame,40000;case "shop":game,duration=fishGame,120000;case "dance":game,duration=danceGame,63000;default:t.Fatal("unknown extra game")}
  if hockey||fault{t.Fatal("initial extra qualification is normal lifecycle only")}
  cmd:=exec.Command(bin,mode)
- cmd.Env=append(os.Environ(),"HOJA_STUDENT_BIND="+student,"HOJA_POOL_CONFIG="+poolPath,"HOJA_CONTROL_CONFIG="+controlPath,"HOJA_RESULT_DIR="+resultDir,"HOJA_HOST_SEATS=2","HOJA_HOST_GAME="+game,"HOJA_HOCKEY_CLASS_POOL_CANDIDATE="+hockeyFlag,"HOJA_HOCKEY_EMBEDDED_STUDENT_CANDIDATE="+hockeyFlag,"HOJA_EXTRA_POOL_CANDIDATE=1","HOJA_EXTRA_SCOPED_CANDIDATE=1",fmt.Sprintf("HOJA_HOST_DURATION_MS=%d",duration),"HOJA_REUSABLE_HOST_CANDIDATE=0")
+ cmd.Env=append(os.Environ(),"HOJA_STUDENT_BIND="+student,"HOJA_POOL_CONFIG="+poolPath,"HOJA_CONTROL_CONFIG="+controlPath,"HOJA_RESULT_DIR="+resultDir,"HOJA_HOST_SEATS=2","HOJA_HOST_GAME="+game,"HOJA_HOCKEY_CLASS_POOL_CANDIDATE="+hockeyFlag,"HOJA_HOCKEY_EMBEDDED_STUDENT_CANDIDATE="+hockeyFlag,"HOJA_EXTRA_POOL_CANDIDATE=1","HOJA_EXTRA_SCOPED_CANDIDATE=1",fmt.Sprintf("HOJA_HOST_DURATION_MS=%d",duration),"HOJA_REUSABLE_HOST_CANDIDATE=1","HOJA_EXTRA_SCOPED_REARM_CANDIDATE=1")
  if scoped{cmd.Env=append(cmd.Env,"HOJA_SCOPED_ADMISSION_CANDIDATE=1")}
  cmd.Stdout=io.Discard;cmd.Stderr=io.Discard
  if e=cmd.Start();e!=nil{t.Fatal(e)};defer func(){_ = cmd.Process.Kill();_ = cmd.Wait()}()
@@ -79,6 +79,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  room:=strings.Repeat("3",48);firstRoom:=room;secondRoom:=strings.Repeat("7",48)
  rearmed:=false;secondCharges,secondEnds:=0,0
  teacherTerminalRestores,teacherFaultRestores:=0,0
+ var priorRoom Room;var priorResult Result;originalPID:=cmd.Process.Pid
  if !teacher{if e=m.reserveStudent(Room{ID:room,Server:"s1",Game:game,Seats:seats},"match1",true);e!=nil{t.Fatal(e)}}
  setup:=json.RawMessage(fmt.Sprintf(`{"mode":"individual","classes":[{"label":"가상","capacity":2}],"durationMs":%d,"expected":2}`,duration))
  nowMs:=m.now().UnixMilli()
@@ -145,7 +146,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  // cannot strand the HTTP worker. It is not a student endpoint.
  type stage struct{op,id string;reply chan string}
  stages:=make(chan stage)
- ctx,cancel:=context.WithTimeout(context.Background(),300*time.Second);defer cancel()
+ ctx,cancel:=context.WithTimeout(context.Background(),420*time.Second);defer cancel()
  srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if r.Method!="POST"{w.WriteHeader(405);return}
   if r.URL.Path=="/__fixture/stage"{
@@ -170,7 +171,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
    if teacher{
     r:=m.data.Rooms[room];g:=r.StudentGate
-    if !validTeacherAllocation(r)||g.Preparation==nil||r.Active||!r.Complete||r.Quarantined||g.TeacherStart==nil||g.TeacherResult==nil||!studentStartAllowedSnapshot(m,r)||g.ChargeIntent!=nil||g.Payment!=nil||g.SettlementIntent!=nil||g.Settlement!=nil||dispatches!=0||reads!=0||ends!=0||teacherTerminalRestores!=1{t.Fatal("teacher terminal state invalid")}
+    if !validTeacherAllocation(r)||g.Preparation==nil||r.Active||!r.Complete||r.Quarantined||g.TeacherStart==nil||g.TeacherResult==nil||!studentStartAllowedSnapshot(m,r)||g.ChargeIntent!=nil||g.Payment!=nil||g.SettlementIntent!=nil||g.Settlement!=nil||dispatches!=0||reads!=0||ends!=0||teacherTerminalRestores!=2{t.Fatal("teacher terminal state invalid")}
     for _,x:=range g.Preparation.Seats{if x.SessionID==""{t.Fatal("missing signed admission mapping")}}
     x,ok:=m.data.Results[r.ResultID]
     if !ok||!x.Acked||!validTeacherFreeReceipt(m.data,r,x,*g.TeacherResult)||!m.eligibleLocked("s1"){t.Fatal("teacher host not released")}
@@ -180,7 +181,11 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
      old:=m.data.Rooms[firstRoom];ab:=old.StudentGate.TeacherAbort
      if teacherFaultRestores!=1||!rearmed||room!=secondRoom||ab==nil||!validTeacherAbort(m.data,old,*ab)||old.StudentGate.TeacherRequalification==nil||!rearmedStudentRoom(m.data,old,m.sessions["s1"])||old.StudentGate.TeacherResult!=nil||old.ServerBoot==r.ServerBoot||ab.ReceiptID==g.TeacherResult.ReceiptID{t.Fatal("teacher successor state invalid")}
      t.Log("TEACHER_ACTUAL_FAULT_SUCCESSOR_PASS: original abort retained, exact successor activation and second free match, empty ledger")
-    }else if teacherFaultRestores!=0||rearmed{t.Fatal("unexpected teacher fault")}
+    }else{
+     old,ok:=m.studentStartSnapshot(firstRoom);if !ok||!reflect.DeepEqual(old,priorRoom)||!reflect.DeepEqual(m.data.Results[priorResult.ID],priorResult)||!priorResult.Acked||!rearmed||room!=secondRoom||cmd.Process.Pid!=originalPID||old.ServerBoot!=r.ServerBoot||old.Binding.GameSessionID==r.Binding.GameSessionID||old.StudentGate.TeacherResult.ReceiptID==g.TeacherResult.ReceiptID{t.Fatal("same host successor identity or original result changed")}
+     if len(m.data.Results)!=2||teacherFaultRestores!=0{t.Fatal("expected two durable results and no fault")}
+     t.Log("SAME_HOST_TWO_TEACHER_MATCHES_PASS",game,"same PID/boot, two signed results and ACKs, no coin operation")
+    }
     t.Log("TEACHER_ACTUAL_FREE_TERMINAL_PASS: signed result, exact free receipt, one prepare/ACK, restored terminal, empty ledger, released host")
     return
    }
@@ -308,7 +313,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
      if x.Acked&&allowed{state="free"}
     }
    case "teacher-terminal-restart":
-    if !teacher||teacherTerminalRestores!=0{break}
+    if !teacher||teacherTerminalRestores>=2{break}
     endpointMu.Lock()
     func(){
      defer endpointMu.Unlock()
@@ -325,6 +330,29 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
      if err=ps.PublishTeacherOffer(teacherOffer,true);err!=nil{t.Log("teacher close",err);return}
      if err=renew();err!=nil{t.Log("teacher leisure renewal",err);return}
      h=nextHandler;teacherTerminalRestores++;state="restored"
+    }()
+   case "teacher-next-normal":
+    if !teacher||fault||rearmed||teacherTerminalRestores!=1||!m.eligibleLocked("s1"){break}
+    endpointMu.Lock()
+    func(){
+     defer endpointMu.Unlock()
+     old,ok:=m.studentStartSnapshot(firstRoom);if !ok||!old.Complete||old.Active||old.Quarantined||old.StudentGate.TeacherResult==nil||!teacherOffer.Closed{return}
+     result,ok:=m.data.Results[old.ResultID];if !ok||!result.Acked{return}
+     priorRoom,priorResult=old,result
+     if err:=m.discover("s1",student);err!=nil{t.Log("same host rediscover",err);return}
+     sess:=m.sessions["s1"];if sess.Boot!=old.ServerBoot||cmd.Process.Pid!=originalPID{return}
+     n:=m.now().UnixMilli()
+     teacherOffer=policy.TeacherOffer{Fence:fence,Sequence:teacherOffer.Sequence+1,OfferID:"teacher-offer2",MatchID:"teacher-match2",GameID:frozenGameID(game),RosterRevision:rosterRevision,Members:[]string{"s1","s2"},IssuedAt:n,ValidUntil:n+25000,StartBy:n+60000,StopAt:n+180000}
+     if err:=ps.PublishTeacherOffer(teacherOffer,true);err!=nil{t.Log("next offer",err);return}
+     if err:=teacherAuth.reserveTeacherOffer(Room{ID:secondRoom,Server:"s1",Game:game,Seats:seats},fence,teacherOffer.OfferID);err!=nil{t.Log("same host reserve",err);return}
+     room=secondRoom
+     a:=m.data.Rooms[room].StudentGate.Admission
+     roster:=[]map[string]any{};for _,x:=range a.Members{roster=append(roster,map[string]any{"number":x.Number,"name":x.Name})}
+     raw,_:=json.Marshal(map[string]any{"mode":"individual","classes":[]any{map[string]any{"label":"가상","capacity":2,"roster":roster}},"durationMs":duration,"expected":2})
+     if _,err:=m.controlSetup(room,raw);err!=nil{t.Log("same host setup/rearm",err);return}
+     if err:=teacherAuth.prepareTeacherOffer(room);err!=nil{t.Log("same host prepare",err);return}
+     if err:=renew();err!=nil{t.Log("same host policy",err);return}
+     rearmed=true;state="rearmed"
     }()
    case "freeze":
     if e=renew();e!=nil{t.Log("policy renew",e);break}

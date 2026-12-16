@@ -1,0 +1,86 @@
+name: Game center same-host continuous teacher browser qualification
+on:
+  push:
+    branches: [candidate/game-center-extra-continuous-20261216]
+    paths:
+      - 'game-center-candidate/**'
+      - '.github/workflows/game-center-extra-continuous.yml'
+permissions:
+  contents: read
+concurrency:
+  group: extra-continuous-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  full-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [stairs, shop, dance]
+        mode: [teacher]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: frontend
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: 7db4af5dd4763491a575314a3d20b650ef8b9252
+          persist-credentials: false
+          path: backend
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/hoja-minigames
+          ref: 7957ee85a9af77b50c6e5031c46223a82344cc00
+          persist-credentials: false
+          path: game-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Build local host and pack candidate browser files
+        working-directory: game-source
+        run: |
+          node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          node multiplayer/go-engine-probe/pack-web.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/classroom-probe/adapters.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/platform/match-scene.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/advanced/bubble-adapter.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/hockey-student/hockey-adapter.mjs
+          cd multiplayer/go-engine-probe
+          go mod tidy && go mod verify
+          go build -trimpath -o engine-linux-amd64 .
+      - name: Install pinned browser runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hoja-full" --no-save --ignore-scripts playwright@1.51.1
+          # Microsoft packages are not used by this test; avoid unrelated apt feed outages.
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.list ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.list /tmp/hoja-microsoft-prod.list; fi
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.sources ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.sources /tmp/hoja-microsoft-prod.sources; fi
+          "$RUNNER_TEMP/hoja-full/node_modules/.bin/playwright" install chromium --with-deps
+      - run: |
+          test "$(git -C backend rev-parse HEAD)" = "7db4af5dd4763491a575314a3d20b650ef8b9252"
+          test "$(git -C game-source rev-parse HEAD)" = "7957ee85a9af77b50c6e5031c46223a82344cc00"
+          cp frontend/game-center-candidate/interop/extra_actual_browser_test.go backend/tools/serverpool-p5/frontend_extra_actual_browser_test.go
+      - name: Actual two-browser games and P5 lifecycle
+        working-directory: backend/tools/serverpool-p5
+        env:
+          HOJA_FULL_BROWSER_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/extra-actual-browser-interop.mjs
+          HOJA_REAL_GAME: ${{ github.workspace }}/game-source/multiplayer/go-engine-probe/engine-linux-amd64
+          HOJA_TEST_SCOPED: '1'
+          HOJA_EXTRA_GAME: ${{ matrix.game }}
+          HOJA_EXTRA_MODE: ${{ matrix.mode }}
+          HOJA_TEST_EXTRA_SCOPE: '1'
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-full/node_modules/playwright/index.mjs"
+          # Each suite retains all original game/fee subtests and real match durations.
+          # Separate package deadlines prevent cumulative 90-second hockey games exhausting Go's default timeout.
+          go test -race -tags 'hockeyclass extrascoped' -count=1 -timeout=8m -v -run '^TestFrontendExtraActual$' ./...
+      - run: git -C backend diff --exit-code
