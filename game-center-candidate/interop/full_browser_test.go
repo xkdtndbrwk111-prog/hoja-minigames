@@ -108,7 +108,7 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
  h,lobby,e:=makeEndpoint();if e!=nil{t.Fatal(e)}
  bridge=frozenStudentLobby{m,lobby};gate.bridge=bridge
  var endpointMu sync.RWMutex
- restarts,terminalRestarts:=0,0
+ restarts,chargeRestarts,terminalRestarts:=0,0,0
  l:=ledgerFixture{t.TempDir()};var init map[string]any
  dispatches,reads,ends:=0,0,0
  board:=func(v ledgerProof)studentBoardCharge{return studentBoardCharge{State:v.State,MatchID:v.MatchID,TxID:v.TxID,ReceiptID:v.ReceiptID,RosterDigest:v.RosterDigest,PolicyRevision:v.PolicyRevision,Participants:v.Participants,Fee:v.Fee}}
@@ -146,7 +146,7 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
   select{
   case v:=<-done:
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
-   if restarts!=1||terminalRestarts!=1{t.Fatal("missing restart",restarts,terminalRestarts)}
+   if restarts!=1||chargeRestarts!=1||terminalRestarts!=1{t.Fatal("missing restart",restarts,chargeRestarts,terminalRestarts)}
    if dispatches!=1||reads!=1||ends!=2{t.Fatal("transaction counts",dispatches,reads,ends)}
    debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
    r:=m.data.Rooms[room];if r.StudentGate.Payment==nil||r.StudentGate.Payment.Fee!=fee||r.StudentGate.Payment.PolicyRevision!=policyRevision||r.StudentGate.Settlement==nil{t.Fatal("missing exact fee payment or settlement")}
@@ -189,6 +189,33 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
      h=nextHandler;starter.m=m;settler.m=m;settler.closeLobby=bridge.close
      restarts++;state="restored"
      t.Log("FROZEN_BROWSER_RESTORE_PASS: P5 and phone API recreated, original durable room unchanged, no debit")
+    }()
+   case "charge-restart":
+    // Board debit has committed but its reply was lost. Recreate P5 and
+    // the phone API. No student requests served until read-only recovery.
+    endpointMu.Lock()
+    func(){
+     defer endpointMu.Unlock()
+     before,ok:=m.studentStartSnapshot(room);if !ok||before.StudentGate.ChargeIntent==nil||before.StudentGate.Payment!=nil||before.Active||dispatches!=1||reads!=0||ends!=0||chargeRestarts!=0{t.Log("unexpected charge restart state");return}
+     debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
+     next,err:=openMain(filepath.Join(dir,"p5.json"),cfg);if err!=nil{t.Log("charge reopen",err);return}
+     if err=next.discover("s1",student);err!=nil{t.Log("charge rediscover",err);return}
+     m=next
+     nextHandler,nextLobby,err:=makeEndpoint();if err!=nil{t.Log("charge endpoint",err);return}
+     bridge=frozenStudentLobby{m,nextLobby};gate.bridge=bridge
+     if err=gate.restoreFrozen(room);err==nil{t.Log("unsafe pre-charge restore");return}
+     if err=renew();err!=nil{t.Log("charge policy renew",err);return}
+     if err=gate.restoreCharged(room,plan,func(_ Room,c studentChargeIntent)(studentBoardCharge,error){
+      if c!=*before.StudentGate.ChargeIntent{t.Fatal("charge intent changed")}
+      reads++;return board(l.proof(t,"charge",map[string]any{"readOnly":true})),nil
+     });err!=nil{t.Log("charge recovery",err);return}
+     after,ok:=m.studentStartSnapshot(room);if !ok||after.Active||after.StudentGate.Payment==nil||after.StudentGate.Payment.TxID!=before.StudentGate.ChargeIntent.TxID{t.Log("charge recovery identity");return}
+     // Payment import is the only allowed durable room change.
+     copy:=cloneState(persisted{Rooms:map[string]Room{room:after}}).Rooms[room];copy.StudentGate.Payment=nil
+     if !reflect.DeepEqual(before,copy)||dispatches!=1||reads!=1{t.Log("charge recovery changed match");return}
+     h=nextHandler;starter.m=m;settler.m=m;settler.closeLobby=bridge.close
+     chargeRestarts++;state="restored"
+     t.Log("CHARGE_BROWSER_RESTORE_PASS: lost debit reply, P5 and phone API recreated, exact original receipt read only, no start or duplicate debit")
     }()
    case "start":if e=renew();e!=nil{t.Log("policy renew",e);break};if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}else{t.Logf("start discovery failed: %v",e)}
    case "finish-terminal-restart":

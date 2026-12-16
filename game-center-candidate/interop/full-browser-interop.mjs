@@ -68,6 +68,7 @@ try{
  assert.equal(attempts.length,2);assert.notEqual(attempts[0],attempts[1]);assert.deepEqual(attempts,before.map(v=>v.attemptId));
  await pages[0].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
  await pages[1].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
+ assert.equal(await stage('charge-restart'),'restored');
  for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'authorizing');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
  assert.equal(await stage('start'),'started');
  // Real host can begin before the client reads its grant; keep canvas hidden.
