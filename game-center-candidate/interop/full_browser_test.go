@@ -83,7 +83,7 @@ func fullScopedBrowser(t *testing.T,hockey bool){
  if _,e=m.controlSetup(room,setup);e!=nil{t.Fatal("setup",e)}
  nowMs:=m.now().UnixMilli()
  plan:=studentStartPlan{Fee:3,DelayMS:delay,WarningAt:nowMs+180000,StopAt:nowMs+210000,StartBy:nowMs+60000}
- if e:=m.prepareStudentAdmission(room,4,"policy1",now+90000,true);e!=nil{t.Fatal(e)}
+ if e:=m.prepareStudentAdmission(room,4,"policy1",nowMs+110000,true);e!=nil{t.Fatal(e)}
  n1,n2:=3,25;if hockey{n1,n2=1,2}
  s,_,tokens:=registeredAdmissionFixture(t,m,room,game,n1,n2)
  registered:=func(p auth.Principal,r Room)bool{
@@ -131,7 +131,7 @@ func fullScopedBrowser(t *testing.T,hockey bool){
   if !strings.HasPrefix(r.URL.Path,"/candidate/v1/"){w.WriteHeader(404);return}
   q:=httptest.NewRequest("POST",admissionOrigin+r.URL.Path,r.Body);q.Header.Set("Origin",admissionOrigin);q.Header.Set("Content-Type","application/json");q.AddCookie(&http.Cookie{Name:"__Host-hoja-student",Value:token})
   h.ServeHTTP(w,q)
- }));defer srv.Close()
+ }));defer func(){cancel();srv.Close()}()
  cmd:=exec.CommandContext(ctx,"node",os.Getenv("HOJA_FULL_BROWSER_INTEROP"),srv.URL,"http://"+student,frozenGameID(game),fmt.Sprint(n1),fmt.Sprint(n2))
  type result struct{out []byte;err error};done:=make(chan result,1)
  go func(){out,e:=cmd.CombinedOutput();done<-result{out,e}}()
