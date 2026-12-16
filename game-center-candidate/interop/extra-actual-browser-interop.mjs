@@ -25,11 +25,12 @@ const phone=createPhoneClient({extraScopedGames:true,transport:async(op,q)=>{con
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now(),extraScopedGames:true});
 const review=createAdmissionReview({phone,bridge,driver,now:clock.now,extraScopedGames:true,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,requiresChoice,connect:'ws://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
 const monitor=createTeacherOfferMonitor({phone,bridge,clock,monotonic:()=>performance.now(),readPreparation:true,extraScopedGames:true});
-const studentCenter=createPhoneLobby({phone,extraScopedGames:true,requestId:()=>crypto.randomUUID()});let dom;
+const studentCenter=createPhoneLobby({phone,extraScopedGames:true,requestId:()=>crypto.randomUUID()});let dom,ownerError=null;
 const foreground=createTeacherForeground({monitor,review,driver,visible:()=>document.visibilityState==='visible'});
-const owner=createCenterOwner({lobby:studentCenter,review,driver,teacher:foreground,doc:document,requestId:()=>crypto.randomUUID(),paint:()=>dom?.paint(),onError:e=>{document.querySelector('#error').textContent=e.message}});
+const owner=createCenterOwner({lobby:studentCenter,review,driver,teacher:foreground,doc:document,requestId:()=>crypto.randomUUID(),paint:()=>dom?.paint(),onError:e=>{ownerError=e.message;document.querySelector('#error').textContent=e.message;console.error('center owner error',e.message)}});
 dom=bindCenterDOM({doc:document,owner,registry:createRegistry(),capabilities:()=>new Set(['mouse','keyboard'])});
-window.test={prepare:async()=>{await owner.bootstrap();if(!c.teacher)await owner.list(c.game);await owner.pulse()},stopSchedule:()=>{},pulse:()=>owner.pulse(),snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),teacherPoll:()=>review.pollTeacherStart(),reconcile:async()=>{const v=await review.reconcile();dom.paint();return v},launch:async()=>{const v=await review.launch();dom.paint();return v},playing:async()=>{const v=await review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId});dom.paint();return v},pollHostEnd:async()=>{const v=await review.pollHostEnd();dom.paint();return v},returnCenter:()=>owner.returnCenter(),dispose:()=>owner.dispose(),teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(saved),paint:()=>dom.paint()};
+const centerStatus=()=>{const {lobby:l,launch:s,review:v}=owner.snapshot();return {registered:l.registration,stage:l.stage,available:l.context?.available,gameId:l.gameId,room:l.room?{id:l.room.roomId,count:l.room.memberCount,capacity:l.room.capacity,ready:l.room.members.map(m=>m.ready)}:null,phase:s.phase,admitted:v.admitted,error:ownerError}};
+window.test={centerStatus,prepare:async()=>{await owner.bootstrap();if(!c.teacher){await owner.list(c.game);const status=centerStatus();if(!status.available||status.room?.id!==c.selection.roomId||status.room.ready.some(v=>!v))throw Error('CENTER_FROZEN_VIEW '+JSON.stringify(status))}await owner.pulse();if(ownerError)throw Error('CENTER_PREPARE '+JSON.stringify(centerStatus()))},stopSchedule:()=>{},pulse:()=>owner.pulse(),snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),teacherPoll:()=>review.pollTeacherStart(),reconcile:async()=>{const v=await review.reconcile();dom.paint();return v},launch:async()=>{const v=await review.launch();dom.paint();return v},playing:async()=>{const v=await review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId});dom.paint();return v},pollHostEnd:async()=>{const v=await review.pollHostEnd();dom.paint();return v},returnCenter:()=>owner.returnCenter(),dispose:()=>owner.dispose(),teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(saved),paint:()=>dom.paint()};
 `;
 
 const {createPhoneClient}=await import('../phone-client.mjs');
@@ -42,7 +43,7 @@ async function openPages(roomId,suffix){
   const selection={requestId:'consent'+suffix+i,gameId:game,mode:'friends',roomId};
   const c={game,number:Number(i?n2:n1),name:'가상',selection,teacher};
   const ctx=await browser.newContext({viewport:{width:1024,height:768}});contexts.push(ctx);const p=await ctx.newPage();pages.push(p);
-  p.on('pageerror',e=>{errors.push(e.message);console.error('browser page error',e.message)});p.on('response',r=>{if(r.status()>=400)console.error('browser HTTP',r.status(),new URL(r.url()).pathname)});
+  p.on('pageerror',e=>{errors.push(e.message);console.error('browser page error',e.message)});p.on('console',msg=>{if(msg.type()==='error'&&msg.text().startsWith('center owner error'))console.error(msg.text())});p.on('response',r=>{if(r.status()>=400)console.error('browser HTTP',r.status(),new URL(r.url()).pathname)});
   await p.route(base+'/__gc/**',async route=>{
    const k=new URL(route.request().url()).pathname.split('/').at(-1);
    if(k==='index.html')return route.fulfill({contentType:'text/html',body:html});if(Object.hasOwn(styles,k))return route.fulfill({contentType:'text/css',body:styles[k]});
@@ -55,7 +56,7 @@ async function openPages(roomId,suffix){
    return route.fulfill({status:r.status,json:v});
   });
   await p.goto(base+'/__gc/index.html');await p.waitForFunction(()=>!!window.test);await p.evaluate(()=>test.prepare());
-  await poll(async()=>{await p.evaluate(()=>test.pulse());return p.evaluate(()=>test.snapshot().admitted)},'registered center owner admission');
+  await poll(async()=>{await p.evaluate(()=>test.pulse());const x=await p.evaluate(()=>test.centerStatus());if(x.error)throw Error('CENTER_PULSE '+JSON.stringify(x));return x.admitted},'registered center owner admission').catch(async e=>{throw Error(e.message+' '+JSON.stringify(await p.evaluate(()=>test.centerStatus()))) });
   await poll(()=>p.evaluate(()=>test.snapshot().choiceReady),'fresh no-picker waiting view');
   await p.evaluate(()=>test.paint());assert.ok(await p.locator('#matchPanel').isVisible());assert.equal(await p.locator('#center').isVisible(),false);
   assert.equal(await p.locator('[data-character=HOJA]').count(),0);
