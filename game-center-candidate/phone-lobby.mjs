@@ -10,7 +10,7 @@ export function createPhoneLobby({phone,requestId,games=['bubble','hockey']}){
  async function boot(){
   s.registration='unknown';s.self=null;clearEnrollment();clearRoom();s.stage='bootstrap';
   const b=await phone.bootstrap();s.registration=b.registration;s.self=b.self;s.stage=b.registration==='registered'?'center':b.registration==='unregistered'?'enroll':'closed';
-  if(b.registration==='registered'){s.context=await phone.getContext();if(!s.context.available)s.stage='closed';else if(s.context.self.number!==s.self.number||s.context.self.displayName!==s.self.displayName){clearRoom();s.stage='closed';throw Error('SELF_MISMATCH')}}
+  if(b.registration==='registered'){s.stage='closed';s.context=await phone.getContext();if(!s.context.available)s.stage='closed';else if(s.context.self.number!==s.self.number||s.context.self.displayName!==s.self.displayName){clearRoom();s.stage='closed';throw Error('SELF_MISMATCH')}else s.stage='center'}
  }
  function bootstrap(){return run(boot)}
  function registrationList(capability){return run(async()=>{check(s.registration==='unregistered'&&s.stage==='enroll','REGISTRATION_LOCKED');clearEnrollment();const r=await phone.registrationList({requestId:requestId(),registrationCapability:capability});if(r.state==='denied'){s.message='등록할 수 없어요. 선생님께 확인해 주세요.';return}s.choices=r.choices;s.rosterRevision=r.rosterRevision;s.stage='choose'})}
