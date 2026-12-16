@@ -1,0 +1,17 @@
+name: Game center school match planning
+on:
+  push:
+    branches: [candidate/game-center-school-plan-20261216]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node game-center-candidate/school-match-plan.test.mjs
