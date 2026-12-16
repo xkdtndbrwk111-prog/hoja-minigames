@@ -114,6 +114,7 @@ try{
     await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='starting'},'second teacher grant');
     await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='playing'},'foreground second teacher live view');assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');
    }
+   await assertControls();
    assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]}))),oldReceipts);
   }
   await poll(async()=>{const x=await stage('teacher-finish');assert.ok(['pending','free'].includes(x),x);return x==='free'},'teacher signed timer result',155000,500);
@@ -188,6 +189,7 @@ try{
   await new Promise(r=>setTimeout(r,800));
   for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'starting');await p.evaluate(()=>test.launch());await poll(()=>p.evaluate(()=>test.snapshot().lobby.playing),'second live view');await p.evaluate(()=>test.playing());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
   assert.deepEqual(requests,[1,1]);assert.deepEqual(started,[1,1]);
+  await assertControls();
   await poll(async()=>{const x=await stage('finish');if(x==='settled')return true;assert.equal(x,'pending');return false},'second actual result',155000,500);
   for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');await p.evaluate(()=>test.returnCenter())}
   for(let i=0;i<2;i++){assert.deepEqual(await clients[i].getSettlement({attemptId:oldAttempts[i]}),oldReceipts[i]);assert.equal((await clients[i].getSettlement({attemptId:attempts[i]})).receipt.status,'settled')}

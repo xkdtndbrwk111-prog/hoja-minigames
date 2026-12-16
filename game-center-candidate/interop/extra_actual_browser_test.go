@@ -37,7 +37,7 @@ func TestFrontendExtraActual(t *testing.T){
  game:=os.Getenv("HOJA_EXTRA_GAME");mode:=os.Getenv("HOJA_EXTRA_MODE")
  if game==""||mode==""{t.Fatal("explicit extra game/mode required")}
  fee:=0;teacher:=mode=="teacher";switch mode{case "paid":fee=3;case "zero","teacher":default:t.Fatal("unknown mode")}
- t.Run(game+"/"+mode,func(t *testing.T){fullScopedBrowserMode(t,false,fee,false,teacher)})
+ t.Run(game+"/"+mode,func(t *testing.T){fullScopedBrowserMode(t,false,fee,true,teacher)})
 }
 func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  const scoped=true
@@ -65,7 +65,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  game,mode,duration,delay:=boundGame,"serve",10000,0
  hockeyFlag:=""
  switch os.Getenv("HOJA_EXTRA_GAME"){case "stairs":game,duration=stairsGame,40000;case "shop":game,duration=fishGame,120000;case "dance":game,duration=danceGame,63000;default:t.Fatal("unknown extra game")}
- if hockey||fault{t.Fatal("initial extra qualification is normal lifecycle only")}
+ if hockey||!fault{t.Fatal("extra fault qualification requires native extra host fault")}
  cmd:=exec.Command(bin,mode)
  cmd.Env=append(os.Environ(),"HOJA_STUDENT_BIND="+student,"HOJA_POOL_CONFIG="+poolPath,"HOJA_CONTROL_CONFIG="+controlPath,"HOJA_RESULT_DIR="+resultDir,"HOJA_HOST_SEATS=2","HOJA_HOST_GAME="+game,"HOJA_HOCKEY_CLASS_POOL_CANDIDATE="+hockeyFlag,"HOJA_HOCKEY_EMBEDDED_STUDENT_CANDIDATE="+hockeyFlag,"HOJA_EXTRA_POOL_CANDIDATE=1","HOJA_EXTRA_SCOPED_CANDIDATE=1",fmt.Sprintf("HOJA_HOST_DURATION_MS=%d",duration),"HOJA_REUSABLE_HOST_CANDIDATE=0")
  if scoped{cmd.Env=append(cmd.Env,"HOJA_SCOPED_ADMISSION_CANDIDATE=1")}
@@ -192,6 +192,10 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
     if !rearmed||secondCharges!=1||secondEnds!=1||!m.eligibleLocked("s1")||!next.Complete||next.Active||next.Quarantined||next.StudentGate.Settlement==nil||next.StudentGate.Payment==nil||next.StudentGate.Payment.TxID==r.StudentGate.Payment.TxID||next.ServerBoot==r.ServerBoot||next.StudentGate.Settlement.ReceiptID==r.StudentGate.Abort.ReceiptID{t.Fatal("second match terminal invalid",rearmed,secondCharges,secondEnds)}
     if prior:=l.proof(t,"charge",map[string]any{"readOnly":true});prior.State!="refunded"||prior.ReceiptID!=r.StudentGate.Abort.ReceiptID{t.Fatal("old ledger receipt changed",prior)}
     l.balance(t,2,40-fee,40-fee,debits*2,debits)
+    for _,name:=range []string{"intent.json","intent-second.json"}{
+     raw,err:=os.ReadFile(filepath.Join(l.dir,name));var ledgerIntent struct{Q struct{GameID string}}
+     if err!=nil||json.Unmarshal(raw,&ledgerIntent)!=nil||ledgerIntent.Q.GameID!=game{t.Fatal("wrong synthetic ledger game identity",name,err)}
+    }
     t.Logf("SUCCESSOR_SECOND_MATCH_PASS game=%s fee=%d cumulative debits=%d credits=%d",game,fee,debits*2,debits)
     t.Logf("REAL_HOST_FAULT_REFUND_PASS game=%s fee=%d debit=%d credit=%d original host quarantined",game,fee,debits,debits)
     return
