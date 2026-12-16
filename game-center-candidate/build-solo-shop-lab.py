@@ -36,7 +36,7 @@ def read(rel):
       if(!SH.on){gcSoloPort=null;throw Error('SOLO_ORIGINAL_MOUNT_FAILED')}
       return {stop(){if(!gcSoloPort)return;gcSoloPort=null;leaveShop();stopBgm(0)}};
     },
-    state(){return {on:SH.on,phase:SH.phase,time:SH.time,day:SH.day,active:SH.shops[0]?.molds.some(m=>m.state!==0)??false,point:SH.hits.find(h=>h.key.startsWith('mold'))?(()=>{const h=SH.hits.find(h=>h.key.startsWith('mold'));return [(h.x+h.w/2)/SH.W,(h.y+h.h/2)/SH.H]})():null}},
+    state(){return {on:SH.on,phase:SH.phase,time:SH.time,day:SH.day,active:SH.shops[0]?.molds.some(m=>m.state!==0)??false,point:SH.hits.find(h=>h.key==='m'+SH.shops[0]?.id+'_0')?(()=>{const h=SH.hits.find(h=>h.key==='m'+SH.shops[0]?.id+'_0');return [(h.x+h.w/2)/SH.W,(h.y+h.h/2)/SH.H]})():null}},
     retry(){shNewGame()}
   });
 })();
