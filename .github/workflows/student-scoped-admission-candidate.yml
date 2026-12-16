@@ -1,0 +1,16 @@
+name: Student scoped admission candidate
+on:
+  push:
+    branches: ['candidate/student-scoped-admission-20261216']
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test multiplayer/suite/scoped-admission.test.mjs multiplayer/suite/match-room.test.mjs multiplayer/suite/room.test.mjs
