@@ -34,9 +34,12 @@ import (
 
 // Isolated full actual-host browser test: no synthetic host result or grant.
 func TestFrontendActualScopedBrowser(t *testing.T){
- for _,hockey:=range []bool{false,true}{name:="bubble";if hockey{name="hockey"};t.Run(name,func(t *testing.T){for _,fee:=range []int{3,0}{t.Run(fmt.Sprintf("fee-%d",fee),func(t *testing.T){fullScopedBrowser(t,hockey,fee)})}})}
+ for _,hockey:=range []bool{false,true}{name:="bubble";if hockey{name="hockey"};t.Run(name,func(t *testing.T){for _,fee:=range []int{3,0}{t.Run(fmt.Sprintf("fee-%d",fee),func(t *testing.T){fullScopedBrowser(t,hockey,fee,false)})}})}
 }
-func fullScopedBrowser(t *testing.T,hockey bool,fee int){
+func TestFrontendActualHostFault(t *testing.T){
+ for _,hockey:=range []bool{false,true}{name:="bubble";if hockey{name="hockey"};t.Run(name,func(t *testing.T){for _,fee:=range []int{3,0}{t.Run(fmt.Sprintf("fee-%d",fee),func(t *testing.T){fullScopedBrowser(t,hockey,fee,true)})}})}
+}
+func fullScopedBrowser(t *testing.T,hockey bool,fee int,fault bool){
  const scoped=true
  bin:=os.Getenv("HOJA_REAL_GAME");if bin==""{t.Skip("explicit real host binary required")}
  addresses,e:=net.InterfaceAddrs();if e!=nil{t.Fatal(e)}
@@ -139,13 +142,20 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
   q:=httptest.NewRequest("POST",admissionOrigin+r.URL.Path,r.Body);q.Header.Set("Origin",admissionOrigin);q.Header.Set("Content-Type","application/json");q.AddCookie(&http.Cookie{Name:"__Host-hoja-student",Value:token})
   endpointMu.RLock();defer endpointMu.RUnlock();h.ServeHTTP(w,q)
  }));defer func(){cancel();srv.Close()}()
- browserCmd:=exec.CommandContext(ctx,"node",os.Getenv("HOJA_FULL_BROWSER_INTEROP"),srv.URL,"http://"+student,frozenGameID(game),fmt.Sprint(n1),fmt.Sprint(n2),fmt.Sprint(fee))
+ browserCmd:=exec.CommandContext(ctx,"node",os.Getenv("HOJA_FULL_BROWSER_INTEROP"),srv.URL,"http://"+student,frozenGameID(game),fmt.Sprint(n1),fmt.Sprint(n2),fmt.Sprint(fee),fmt.Sprint(fault))
  type result struct{out []byte;err error};done:=make(chan result,1)
  go func(){out,e:=browserCmd.CombinedOutput();done<-result{out,e}}()
  for{
   select{
   case v:=<-done:
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
+   if fault{
+    if restarts!=1||chargeRestarts!=1||terminalRestarts!=0||dispatches!=1||reads!=1||ends!=1{t.Fatal("fault counters",restarts,chargeRestarts,terminalRestarts,dispatches,reads,ends)}
+    debits:=2;if fee==0{debits=0};l.balance(t,2,40,40,debits,debits)
+    r:=m.data.Rooms[room];if !studentAborted(r)||r.StudentGate.Abort.Status!="refunded"||!r.Quarantined||m.eligibleLocked("s1")||r.StudentGate.Settlement!=nil{t.Fatal("fault terminal invalid")}
+    t.Logf("REAL_HOST_FAULT_REFUND_PASS game=%s fee=%d debit=%d credit=%d original host quarantined",game,fee,debits,debits)
+    return
+   }
    if restarts!=1||chargeRestarts!=1||terminalRestarts!=1{t.Fatal("missing restart",restarts,chargeRestarts,terminalRestarts)}
    if dispatches!=1||reads!=1||ends!=2{t.Fatal("transaction counts",dispatches,reads,ends)}
    debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
@@ -218,6 +228,27 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
      t.Log("CHARGE_BROWSER_RESTORE_PASS: lost debit reply, P5 and phone API recreated, exact original receipt read only, no start or duplicate debit")
     }()
    case "start":if e=renew();e!=nil{t.Log("policy renew",e);break};if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}else{t.Logf("start discovery failed: %v",e)}
+   case "kill-host":
+    if !fault{break}
+    endpointMu.Lock()
+    func(){
+     defer endpointMu.Unlock()
+     before,ok:=m.studentStartSnapshot(room);if !ok||!before.Active||before.Complete||before.StudentGate.Payment==nil||ends!=0{return}
+     // The test owns the exact isolated subprocess. This is NOT a production
+     // death detector. Require observed process exit and no result files.
+     if err:=cmd.Process.Kill();err!=nil{t.Log("kill",err);return}
+     if err:=cmd.Wait();err==nil||cmd.ProcessState==nil||cmd.ProcessState.Success(){t.Log("exit not confirmed",err);return}
+     entries,err:=os.ReadDir(resultDir);if err!=nil&&!os.IsNotExist(err)||len(entries)!=0{t.Log("result evidence uncertain",err,len(entries));return}
+     m.mu.RLock();hasResult:=false;for _,x:=range m.data.Results{if x.Room==room{hasResult=true}};m.mu.RUnlock()
+     if hasResult{return}
+     g:=before.StudentGate
+     proof:=studentAbortProof{EvidenceID:"isolated-process-exit",EvidenceDigest:controlDigest([]byte(fmt.Sprintf("%s:%s:%d",before.ServerBoot,g.ChargeIntent.TxID,cmd.ProcessState.Pid()))),MatchID:g.MatchID,TxID:g.ChargeIntent.TxID,HostBoot:before.ServerBoot,HostEpoch:before.ServerEpoch,GameSessionID:before.Binding.GameSessionID,SetupDigest:before.Binding.SetupDigest,Outcome:"confirmed-fault"}
+     abort:=&studentAbortCoordinator{m:m,verify:func(r Room,p studentAbortProof)bool{return reflect.DeepEqual(r,before)&&p==proof},settle:func(_ Room,p studentAbortProof)(studentBoardCharge,error){ends++;return board(l.proof(t,"settle",map[string]any{"outcome":p.Outcome})),nil}}
+     out,err:=abort.advance(room,proof);if err!=nil||out!="refunded"{t.Log("abort",out,err);return}
+     if out,err=abort.advance(room,proof);err!=nil||out!="refunded"||ends!=1{t.Log("abort replay",out,err);return}
+     if _,err=starter.advance(room,plan);err==nil{t.Log("start after fault");return}
+     state="refunded"
+    }()
    case "finish-terminal-restart":
     // The board committed settlement but its first reply was discarded.
     // Reopen P5 and recreate the phone API with no volatile room, then

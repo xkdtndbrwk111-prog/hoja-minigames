@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: xkdtndbrwk111-prog/teacher-tools
-          ref: 61b339cddcf64ea3105df0790c9bc144d9a7c254
+          ref: eb60d1075c252d3f111f928934e0da32f1cb2d5d
           persist-credentials: false
           path: backend
       - uses: actions/checkout@v4
@@ -57,7 +57,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/hoja-full" --no-save --ignore-scripts playwright@1.51.1
           "$RUNNER_TEMP/hoja-full/node_modules/.bin/playwright" install chromium --with-deps
       - run: |
-          test "$(git -C backend rev-parse HEAD)" = "61b339cddcf64ea3105df0790c9bc144d9a7c254"
+          test "$(git -C backend rev-parse HEAD)" = "eb60d1075c252d3f111f928934e0da32f1cb2d5d"
           test "$(git -C game-source rev-parse HEAD)" = "d654ee51e9a8a2a93e2eb50d8f9272af6c757e71"
           cp frontend/game-center-candidate/interop/full_browser_test.go backend/tools/serverpool-p5/frontend_full_browser_test.go
       - name: Actual two-browser games and P5 lifecycle
@@ -68,5 +68,5 @@ jobs:
           HOJA_TEST_SCOPED: '1'
         run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-full/node_modules/playwright/index.mjs"
-          go test -race -tags hockeyclass -count=1 -v -run '^TestFrontendActualScopedBrowser$' ./...
+          go test -race -tags hockeyclass -count=1 -v -run '^TestFrontendActual(ScopedBrowser|HostFault)$' ./...
       - run: git -C backend diff --exit-code
