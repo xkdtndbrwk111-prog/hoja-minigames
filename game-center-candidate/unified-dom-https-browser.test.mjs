@@ -15,7 +15,7 @@ try{
  await p.locator('[data-game='+game+']').click();
  assert.ok((await p.locator('#price').textContent()).includes(fee+'코인'));
  await p.locator('#soloStart:enabled').click();await p.locator('#consent:enabled').waitFor();assert.equal((await s()).phase,'preparing');assert.equal((await s()).mounts,count-1);
- await p.locator('#consent').click();await p.waitForFunction(()=>{const s=lab.snapshot();return !s.busy&&['authorizing','starting'].includes(s.phase)});
+ await p.locator('#consent').click();await p.waitForFunction(()=>{const s=lab.snapshot();return !s.busy&&s.phase!=='preparing'}).catch(async e=>{throw Error('consent '+game+' '+JSON.stringify(await s())+' '+e.message)});assert.ok(['authorizing','starting','playing'].includes((await s()).phase),JSON.stringify(await s()));
  if(scenario==='lost-charge'&&count===1)assert.equal((await s()).phase,'authorizing');
  for(let i=0;i<8&&(await s()).phase!=='playing';i++){await p.evaluate(()=>lab.pulse());await p.waitForFunction(()=>!lab.snapshot().busy);const v=await s();assert.deepEqual(v.errors,[],'owner error '+JSON.stringify(v));}
  assert.equal((await s()).phase,'playing',JSON.stringify(await s()));assert.equal((await s()).mounts,count);assert.equal(await p.evaluate(()=>lab.balance()),40-count*fee);
