@@ -1,0 +1,41 @@
+name: Actual registered phone HTTPS wire
+on:
+  push:
+    branches: [candidate/game-center-https-wire-20261216]
+permissions:
+  contents: read
+jobs:
+  wire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: frontend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: 7db4af5dd4763491a575314a3d20b650ef8b9252
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/hoja-wire" --no-save --ignore-scripts playwright@1.51.1
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.list ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.list /tmp/hoja-microsoft-prod.list; fi
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.sources ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.sources /tmp/hoja-microsoft-prod.sources; fi
+          "$RUNNER_TEMP/hoja-wire/node_modules/.bin/playwright" install chromium --with-deps
+          cp frontend/game-center-candidate/interop/https_wire_test.go backend/tools/serverpool-p5/frontend_https_wire_test.go
+      - working-directory: backend/tools/serverpool-p5
+        env:
+          HOJA_WIRE_FRONTEND: ${{ github.workspace }}/frontend/game-center-candidate
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-wire/node_modules/playwright/index.mjs"
+          go test -race -tags 'hockeyclass extrascoped' -count=1 -timeout=3m -v -run '^TestFrontendActualHTTPSWire$' .
+      - run: git -C backend diff --exit-code
