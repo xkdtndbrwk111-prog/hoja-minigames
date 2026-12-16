@@ -6,7 +6,7 @@ const HOST_GAME=Object.freeze({bubble:'puzzle-bubble',hockey:'air-hockey'});
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,96}$/.test(x);
 const check=(v,m)=>{if(!v)throw Error(m)};
 export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyHostBarrier,mountRenderer,openLobby,now}){
- check(typeof verifyHostBarrier==='function'&&(typeof openLobby==='function'||[preparePicker,mountRenderer].every(f=>typeof f==='function')),'MISSING_REVIEW_PORT');
+ check((typeof verifyHostBarrier==='function'||typeof phone?.getHostBarrier==='function')&&(typeof openLobby==='function'||[preparePicker,mountRenderer].every(f=>typeof f==='function')),'MISSING_REVIEW_PORT');
  let retrySelection=null,preparation=null,credential=null,picker=null,lobby=null,renderer=null,busy=false,mounted=false,choiceReady=false,started=false;
  const state=()=>driver.snapshot(),active=()=>state().active;
  const event=(type,extra={})=>({type,attemptId:active()?.attemptId,...extra});
@@ -59,8 +59,9 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
  function launch(){return exclusive(async()=>{
   driver.tick();clean();validateMatch();const s=state();check(s.phase==='starting'&&credential&&!mounted,'START_NOT_AUTHORIZED');
   const key=s.active.attemptId,g=s.active.grant,ad=credential;
-  // This is a test port, NOT a new Phone API operation.
-  const proof=await verifyHostBarrier({attemptId:key,matchId:g.matchId,sessionId:ad.sessionId,grantId:g.grantId});
+  // Default to the candidate authenticated read. Injection retained only for legacy fixtures.
+  const request={attemptId:key,sessionId:ad.sessionId,grantId:g.grantId};
+  const proof=verifyHostBarrier?await verifyHostBarrier({...request,matchId:g.matchId}):await phone.getHostBarrier(request).then(r=>({...r,ready:r.state==='ready'}));
   driver.tick();clean();
   check(same(key,'starting')&&credential===ad&&!mounted,'START_NOT_AUTHORIZED');
   if(!proof||proof.ready!==true)return snapshot();
