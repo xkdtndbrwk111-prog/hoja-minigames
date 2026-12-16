@@ -81,8 +81,16 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
   driver.engine(event('engine-started',{grantId:e.grantId}));clean();
   if(state().phase==='playing'){if(lobby)lobby.enableInput(e.grantId);started=true;await bridge.started()}return snapshot()
  })}
+ function pollHostEnd(){return exclusive(async()=>{
+  const s=state();check(['playing','recovering'].includes(s.phase)&&s.active?.grant,'HOST_OUTCOME_NOT_READY');
+  const {attemptId,grant}=s.active;
+  const r=await phone.getHostOutcome({attemptId,matchId:grant.matchId,grantId:grant.grantId});
+  if(r.state==='confirmed'&&active()?.attemptId===attemptId&&['playing','recovering'].includes(state().phase)){
+   driver.authority({type:'host-end',attemptId,matchId:r.matchId,reason:r.reason});clean()
+  }
+ })}
  function cancel(){check(!busy,'ADMISSION_BUSY');if(['preparing','authorizing'].includes(state().phase))driver.ui(event('cancel'));else if(state().phase==='starting')failStart();clean();return snapshot()}
  function tick(){driver.tick();clean();return snapshot()}
  function dispose(){check(!busy,'ADMISSION_BUSY');clear()}
- return Object.freeze({prepare,retryPreparation,ready,reconcile,launch,playing,cancel,tick,dispose,snapshot});
+ return Object.freeze({prepare,retryPreparation,ready,reconcile,launch,playing,pollHostEnd,cancel,tick,dispose,snapshot});
 }
