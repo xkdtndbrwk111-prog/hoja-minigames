@@ -1,0 +1,17 @@
+name: Game center registered UI owner
+on:
+  push:
+    branches: [candidate/game-center-ui-owner-20261216]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node game-center-candidate/center-owner.test.mjs

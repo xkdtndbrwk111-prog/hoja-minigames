@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {createCenterOwner} from './center-owner.mjs';
+let visible='visible',l={registration:'registered',stage:'center',context:{available:true},room:null},s={phase:'center',active:null},v={choiceReady:true},calls=[],errors=[];
+const room={roomId:'r1',gameId:'stairs',memberCount:2,capacity:2,members:[{ready:true},{ready:true}]};
+const lobby={snapshot:()=>l,bootstrap:async()=>{calls.push('bootstrap');l.room=null},list:async()=>calls.push('list'),create:async()=>calls.push('create')};
+const driver={snapshot:()=>s,ui:()=>{s={phase:'center',active:null}}};
+const review={snapshot:()=>v,prepareRoom:async(q)=>{calls.push(q);s={phase:'preparing',active:{attemptId:'a1',mode:'friends'}}},ready:async()=>{calls.push('consent');s.phase='authorizing'},tick(){},reconcile:async()=>calls.push('reconcile'),dispose:()=>calls.push('dispose')};
+const teacher={pulse:async()=>calls.push('teacher'),dispose:()=>calls.push('teacher-dispose')};
+const owner=createCenterOwner({lobby,review,driver,teacher,doc:{get visibilityState(){return visible}},requestId:()=> 'request',onError:e=>errors.push(e.message)});
+await owner.pulse();assert.deepEqual(calls,['teacher']);l.room={...room,members:[{ready:true},{ready:false}]};await owner.pulse();assert.equal(s.phase,'center');assert.equal(calls.filter(x=>x==='teacher').length,1);
+l.room=room;visible='hidden';await owner.pulse();assert.equal(s.phase,'center');visible='visible';await owner.pulse();assert.equal(s.phase,'preparing');assert.deepEqual(calls.at(-1),{requestId:'request',gameId:'stairs',mode:'friends',roomId:'r1'});
+await owner.create(2);assert.equal(errors.at(-1),'CENTER_LOCKED');assert.ok(!calls.includes('create'));await owner.pulse();assert.ok(!calls.includes('consent'));await owner.consent();assert.equal(s.phase,'authorizing');await owner.pulse();assert.equal(calls.at(-1),'reconcile');
+s.phase='result';await owner.returnCenter();assert.equal(s.phase,'center');assert.equal(l.room,null);owner.dispose();console.log('CENTER_OWNER_PASS: one foreground owner, room preparation, individual consent, no preemption, return');
