@@ -28,24 +28,9 @@ const headers=i=>({'Content-Type':'application/json','X-Fixture-Browser':i?'b':'
 const clients=[0,1].map(i=>createPhoneClient({transport:async(op,q)=>{const r=await fetch(phoneBase+'/candidate/v1/'+op,{method:'POST',headers:headers(i),body:JSON.stringify(q)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}}));
 async function stage(op,id=''){const r=await fetch(phoneBase+'/__fixture/stage',{method:'POST',headers:{'Content-Type':'application/json','X-Fixture-Driver':'test-only'},body:JSON.stringify({op,id})});assert.ok(r.ok);return (await r.json()).state}
 const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],tokens=[],attempts=[];
-try{
- for(const client of clients){const v=await client.getContext();assert.equal(v.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);assert.equal(v.coinBalance,40)}
- const room=(await clients[0].createRoom({requestId:'create',gameId:game,capacity:2})).room,roomId=room.roomId;
- await clients[1].joinRoom({requestId:'join',roomId,expectedRevision:1});
- await clients[0].ready({requestId:'r1',roomId,expectedRevision:2,ready:true});
- await clients[1].ready({requestId:'r2',roomId,expectedRevision:3,ready:true});
- assert.equal(await stage('freeze',roomId),'frozen');
- const before=await Promise.all(clients.map(c=>c.getRoomPreparation({roomId})));
- assert.ok(before.every(v=>v.state==='ready'));
- const beforeViews=await Promise.all(clients.map(c=>c.listRooms({gameId:game,scope:'class'})));
- assert.equal(beforeViews[0].rooms[0].owner,true);
- assert.equal(beforeViews[0].rooms[0].members[0].number,Number(n1));
- assert.equal(await stage('restart'),'restored');
- const after=await Promise.all(clients.map(c=>c.getRoomPreparation({roomId})));
- assert.deepEqual(after,before,'server-assigned attempt and admission IDs must survive restart');
- assert.deepEqual(await Promise.all(clients.map(c=>c.listRooms({gameId:game,scope:'class'}))),beforeViews,'owner and original join order must survive restart');
+async function openPages(roomId,suffix){
  for(let i=0;i<2;i++){
-  const selection={requestId:'consent'+i,gameId:game,mode:'friends',roomId};
+  const selection={requestId:'consent'+suffix+i,gameId:game,mode:'friends',roomId};
   const c={game,number:Number(i?n2:n1),name:'가상',selection};
   const ctx=await browser.newContext({viewport:{width:1024,height:768}});contexts.push(ctx);const p=await ctx.newPage();pages.push(p);
   p.on('pageerror',e=>{errors.push(e.message);console.error('browser page error',e.message)});p.on('response',r=>{if(r.status()>=400)console.error('browser HTTP',r.status(),new URL(r.url()).pathname)});
@@ -65,6 +50,25 @@ try{
   await poll(()=>p.locator('.picker-status').textContent().then(s=>s.includes('현재 선택:')&&!s.includes('랜덤')),'choice ack');
   assert.equal(await p.locator('.hoja-game-viewport').count(),0);
  }
+}
+
+try{
+ for(const client of clients){const v=await client.getContext();assert.equal(v.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);assert.equal(v.coinBalance,40)}
+ const room=(await clients[0].createRoom({requestId:'create',gameId:game,capacity:2})).room,roomId=room.roomId;
+ await clients[1].joinRoom({requestId:'join',roomId,expectedRevision:1});
+ await clients[0].ready({requestId:'r1',roomId,expectedRevision:2,ready:true});
+ await clients[1].ready({requestId:'r2',roomId,expectedRevision:3,ready:true});
+ assert.equal(await stage('freeze',roomId),'frozen');
+ const before=await Promise.all(clients.map(c=>c.getRoomPreparation({roomId})));
+ assert.ok(before.every(v=>v.state==='ready'));
+ const beforeViews=await Promise.all(clients.map(c=>c.listRooms({gameId:game,scope:'class'})));
+ assert.equal(beforeViews[0].rooms[0].owner,true);
+ assert.equal(beforeViews[0].rooms[0].members[0].number,Number(n1));
+ assert.equal(await stage('restart'),'restored');
+ const after=await Promise.all(clients.map(c=>c.getRoomPreparation({roomId})));
+ assert.deepEqual(after,before,'server-assigned attempt and admission IDs must survive restart');
+ assert.deepEqual(await Promise.all(clients.map(c=>c.listRooms({gameId:game,scope:'class'}))),beforeViews,'owner and original join order must survive restart');
+ await openPages(roomId,'first');
  assert.equal(attempts.length,2);assert.notEqual(attempts[0],attempts[1]);assert.deepEqual(attempts,before.map(v=>v.attemptId));
  await pages[0].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
  await pages[1].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
@@ -90,6 +94,24 @@ try{
   assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms[0].memberCount,2);
   assert.equal((await clients[0].getRoomPreparation({roomId:draft.roomId})).state,'denied');
   console.log('REAL_HOST_FAULT_BROWSER_PASS '+game+' fee='+fee+' refunded, old lobby closed, new draft only');
+  const oldAttempts=[...attempts],oldReceipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]})));
+  for(const c of contexts)await c.close();contexts.length=0;pages.length=0;attempts.length=0;tokens.length=0;requests.fill(0);started.fill(0);
+  await clients[0].ready({requestId:'second-r1',roomId:draft.roomId,expectedRevision:2,ready:true});
+  await clients[1].ready({requestId:'second-r2',roomId:draft.roomId,expectedRevision:3,ready:true});
+  assert.equal(await stage('rearm'),'rearmed');
+  assert.equal(await stage('freeze',draft.roomId),'frozen');
+  await openPages(draft.roomId,'second');
+  assert.equal(attempts.length,2);assert.ok(attempts.every(id=>!oldAttempts.includes(id)));
+  await pages[0].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
+  await pages[1].evaluate(()=>test.ready());assert.equal(await stage('start'),'started');
+  await new Promise(r=>setTimeout(r,800));
+  for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'starting');await p.evaluate(()=>test.launch());await poll(()=>p.evaluate(()=>test.snapshot().lobby.playing),'second live view');await p.evaluate(()=>test.playing());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
+  assert.deepEqual(requests,[1,1]);assert.deepEqual(started,[1,1]);
+  await poll(async()=>{const x=await stage('finish');if(x==='settled')return true;assert.equal(x,'pending');return false},'second actual result',125000,500);
+  for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');await p.evaluate(()=>test.returnCenter())}
+  for(let i=0;i<2;i++){assert.deepEqual(await clients[i].getSettlement({attemptId:oldAttempts[i]}),oldReceipts[i]);assert.equal((await clients[i].getSettlement({attemptId:attempts[i]})).receipt.status,'settled')}
+  assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms.length,0);
+  assert.deepEqual(errors,[]);console.log('SUCCESSOR_SECOND_BROWSER_PASS '+game+' fee='+fee+' prior refund unchanged, second match settled');
  }else{
  await poll(async()=>{const x=await stage('finish');if(x==='result-ready')return true;assert.equal(x,'pending');return false},'real durable result',125000,500);
  for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling')}

@@ -75,7 +75,8 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int,fault bool){
  m,e:=openMain(state,cfg);if e!=nil{t.Fatal(e)}
  deadline:=time.Now().Add(25*time.Second)
  for{e=m.discover("s1",student);if e==nil{break};if time.Now().After(deadline){t.Fatal("host discovery",e)};time.Sleep(100*time.Millisecond)}
- room:=strings.Repeat("3",48)
+ room:=strings.Repeat("3",48);firstRoom:=room;secondRoom:=strings.Repeat("7",48)
+ rearmed:=false;secondCharges,secondEnds:=0,0
  if e=m.reserveStudent(Room{ID:room,Server:"s1",Game:game,Seats:seats},"match1",true);e!=nil{t.Fatal(e)}
  setup:=json.RawMessage(fmt.Sprintf(`{"mode":"individual","classes":[{"label":"가상","capacity":2}],"durationMs":%d,"expected":2}`,duration))
  nowMs:=m.now().UnixMilli()
@@ -151,8 +152,13 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int,fault bool){
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
    if fault{
     if restarts!=1||chargeRestarts!=1||terminalRestarts!=0||faultRestarts!=1||dispatches!=1||reads!=1||ends!=2{t.Fatal("fault counters",restarts,chargeRestarts,terminalRestarts,faultRestarts,dispatches,reads,ends)}
-    debits:=2;if fee==0{debits=0};l.balance(t,2,40,40,debits,debits)
-    r:=m.data.Rooms[room];if !studentAborted(r)||r.StudentGate.Abort.Status!="refunded"||!r.Quarantined||m.eligibleLocked("s1")||r.StudentGate.Settlement!=nil{t.Fatal("fault terminal invalid")}
+    debits:=2;if fee==0{debits=0}
+    r:=m.data.Rooms[firstRoom];if !studentAborted(r)||r.StudentGate.Abort.Status!="refunded"||!r.Quarantined||r.StudentGate.Settlement!=nil{t.Fatal("fault terminal invalid")}
+    next:=m.data.Rooms[secondRoom]
+    if !rearmed||secondCharges!=1||secondEnds!=1||!m.eligibleLocked("s1")||!next.Complete||next.Active||next.Quarantined||next.StudentGate.Settlement==nil||next.StudentGate.Payment==nil||next.StudentGate.Payment.TxID==r.StudentGate.Payment.TxID||next.ServerBoot==r.ServerBoot||next.StudentGate.Settlement.ReceiptID==r.StudentGate.Abort.ReceiptID{t.Fatal("second match terminal invalid",rearmed,secondCharges,secondEnds)}
+    if prior:=l.proof(t,"charge",map[string]any{"readOnly":true});prior.State!="refunded"||prior.ReceiptID!=r.StudentGate.Abort.ReceiptID{t.Fatal("old ledger receipt changed",prior)}
+    l.balance(t,2,40-fee,40-fee,debits*2,debits)
+    t.Logf("SUCCESSOR_SECOND_MATCH_PASS game=%s fee=%d cumulative debits=%d credits=%d",game,fee,debits*2,debits)
     t.Logf("REAL_HOST_FAULT_REFUND_PASS game=%s fee=%d debit=%d credit=%d original host quarantined",game,fee,debits,debits)
     return
    }
@@ -267,6 +273,55 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int,fault bool){
      h=nextHandler;faultRestarts++
      t.Log("FAULT_TERMINAL_RESTORE_PASS: lost refund reply, P5 and API recreated, exact refund and closed lobby, host remains quarantined")
      state="refunded"
+    }()
+   case "rearm":
+    if !fault||rearmed{break}
+    endpointMu.Lock()
+    func(){
+     defer endpointMu.Unlock()
+     old,ok:=m.studentStartSnapshot(firstRoom);if !ok||!studentAborted(old)||old.StudentGate.Abort.Status!="refunded"||cmd.ProcessState==nil||cmd.ProcessState.Success()||m.eligibleLocked("s1"){t.Log("rearm prerequisite");return}
+     if err:=bridge.closeAborted(old);err!=nil{t.Log("old lobby cleanup",err);return}
+     nextDir:=filepath.Join(dir,"replacement-results")
+     write(controlPath,map[string]any{"bind":control,"cert":certPath,"key":keyPath,"controlSecret":controlSecret,"receiptDir":filepath.Join(dir,"replacement-receipts")})
+     replacement:=exec.Command(bin,mode)
+     for _,v:=range cmd.Env{if !strings.HasPrefix(v,"HOJA_RESULT_DIR="){replacement.Env=append(replacement.Env,v)}}
+     replacement.Env=append(replacement.Env,"HOJA_RESULT_DIR="+nextDir);replacement.Stdout=io.Discard;replacement.Stderr=io.Discard
+     if err:=replacement.Start();err!=nil{t.Log("replacement start",err);return}
+     cmd=replacement
+     limit:=time.Now().Add(20*time.Second)
+     for{err:=m.discover("s1",student);if err==nil{break};if time.Now().After(limit){t.Log("replacement discovery",err);return};time.Sleep(100*time.Millisecond)}
+     sess:=m.sessions["s1"]
+     if sess.Boot==old.ServerBoot||m.eligibleLocked("s1"){t.Log("unsafe discovery");return}
+     // Signed empty-host status, plus test-owned process lifecycle and a
+     // fresh result store. The production Android supervisor is not involved.
+     idle:=func()bool{
+      out,err:=m.callGameControl("s1",secondRoom,"status",json.RawMessage("{}"),"",sess)
+      var v struct{HostBoot,Phase string;Reservation json.RawMessage;Joined,Connected,Round int;StartAt *float64;AdmissionOpen bool}
+      return err==nil&&out.Status=="ok"&&uniqueControlJSON(out.Payload)==nil&&json.Unmarshal(out.Payload,&v)==nil&&v.HostBoot==sess.Boot&&v.Phase=="waiting"&&string(v.Reservation)=="null"&&v.Joined==0&&v.Connected==0&&v.Round==1&&v.StartAt==nil&&v.AdmissionOpen
+     }
+     if !idle(){t.Log("replacement not idle");return}
+     if entries,err:=os.ReadDir(nextDir);err!=nil||len(entries)!=0{t.Log("replacement result store",err,len(entries));return}
+     ab:=old.StudentGate.Abort
+     p:=studentHostRequalification{EvidenceID:"fixture-requalify",EvidenceDigest:controlDigest([]byte("replacement:"+sess.Boot+":"+sess.Epoch+":"+ab.Proof.EvidenceDigest)),AbortEvidenceDigest:ab.Proof.EvidenceDigest,ReceiptID:ab.ReceiptID,RoomID:firstRoom,Server:"s1",MatchID:ab.Proof.MatchID,TxID:ab.Proof.TxID,OldBoot:old.ServerBoot,OldEpoch:old.ServerEpoch,NewBoot:sess.Boot,NewEpoch:sess.Epoch}
+     if err:=m.recordStudentHostRequalification(firstRoom,p,func(r Room,s Session,v studentHostRequalification)bool{return reflect.DeepEqual(r,old)&&s.Boot==sess.Boot&&s.Epoch==sess.Epoch&&v==p&&idle()});err!=nil{t.Log("requalification",err);return}
+     if m.eligibleLocked("s1")||m.reserveStudent(Room{ID:secondRoom,Server:"s1",Game:game,Seats:2},"match2",true)==nil{t.Log("proof alone allowed reserve");return}
+     approval:=studentHostActivation{EvidenceID:"fixture-activate",EvidenceDigest:controlDigest([]byte("activate:"+p.EvidenceDigest)),RequalificationDigest:p.EvidenceDigest}
+     if err:=m.activateStudentHost(firstRoom,approval,func(r Room,s Session,v studentHostActivation)bool{return v==approval&&s.Boot==sess.Boot&&s.Epoch==sess.Epoch&&r.StudentGate.Abort.Requalification!=nil&&bridge.closeAborted(r)==nil&&idle()});err!=nil{t.Log("activate",err);return}
+     if !m.eligibleLocked("s1"){t.Log("activated host unavailable");return}
+     if err:=m.reserveStudent(Room{ID:secondRoom,Server:"s1",Game:game,Seats:2},"match2",true);err!=nil{t.Log("second reserve",err);return}
+     room=secondRoom
+     if err:=renew();err!=nil{t.Log("policy renew",err);return}
+     starter=&studentMatchStarter{m:m,fresh:gate.fresh,charge:func(r Room,c studentChargeIntent,dispatch bool)(studentBoardCharge,error){
+      if !dispatch||r.ID!=secondRoom||c.TxID==ab.Proof.TxID{t.Fatal("wrong successor debit")}
+      secondCharges++;l.call(t,"next",map[string]any{"slot":"second","n":2,"fee":fee,"matchId":"match2","txId":c.TxID,"policyRevision":policyRevision},&init)
+      return board(l.proof(t,"charge",map[string]any{"slot":"second"})),nil
+     }}
+     settler=&studentMatchSettler{m:m,closeLobby:bridge.close,settle:func(r Room,i studentSettlementIntent)(studentBoardCharge,error){
+      if r.ID!=secondRoom||i.MatchID!="match2"||i.TxID==ab.Proof.TxID{t.Fatal("wrong successor settlement")}
+      secondEnds++;return board(l.proof(t,"settle",map[string]any{"slot":"second","outcome":i.Outcome})),nil
+     }}
+     rearmed=true;state="rearmed"
+     t.Log("SUCCESSOR_ACTIVATION_PASS: new actual process, signed idle status, exact durable activation, new match reserved")
     }()
    case "finish-terminal-restart":
     // The board committed settlement but its first reply was discarded.
