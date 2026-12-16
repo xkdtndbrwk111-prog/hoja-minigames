@@ -17,5 +17,7 @@ jobs:
           node-version: '22'
       - run: |
           node game-center-candidate/phone-client.test.mjs
+          node game-center-candidate/phone-lobby.test.mjs
+          node --check game-center-candidate/phone-lobby-review.mjs
           node --check game-center-candidate/launch-contract.mjs
           node --check game-center-candidate/launch-driver.mjs
