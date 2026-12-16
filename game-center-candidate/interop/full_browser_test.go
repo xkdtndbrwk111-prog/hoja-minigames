@@ -1,0 +1,157 @@
+package main
+
+import (
+ "context"
+ "net/http/httptest"
+ "crypto/ecdsa"
+ "crypto/elliptic"
+ "crypto/rand"
+ "crypto/sha256"
+ "crypto/x509"
+ "crypto/x509/pkix"
+ "encoding/base64"
+ "encoding/hex"
+ "encoding/json"
+ "encoding/pem"
+ "fmt"
+ "io"
+ "math/big"
+ "net"
+ "net/http"
+ "net/netip"
+ "os"
+ "os/exec"
+ "path/filepath"
+ "strings"
+ "testing"
+ "time"
+ auth "hoja.local/game-center-student-auth-candidate"
+ api "hoja.local/game-center-student-auth-candidate/phoneapi"
+)
+
+// Isolated full actual-host browser test: no synthetic host result or grant.
+func TestFrontendActualScopedBrowser(t *testing.T){
+ for _,hockey:=range []bool{false,true}{name:="bubble";if hockey{name="hockey"};t.Run(name,func(t *testing.T){fullScopedBrowser(t,hockey)})}
+}
+func fullScopedBrowser(t *testing.T,hockey bool){
+ const scoped=true
+ bin:=os.Getenv("HOJA_REAL_GAME");if bin==""{t.Skip("explicit real host binary required")}
+ addresses,e:=net.InterfaceAddrs();if e!=nil{t.Fatal(e)}
+ ip:="";for _,a:=range addresses{p,e:=netip.ParsePrefix(a.String());if e==nil&&p.Addr().Is4()&&p.Addr().IsPrivate(){ip=p.Addr().String();break}}
+ if ip==""{t.Fatal("private runner IPv4 required")}
+ port:=func()string{l,e:=net.Listen("tcp4",net.JoinHostPort(ip,"0"));if e!=nil{t.Fatal(e)};defer l.Close();return l.Addr().String()}
+ student,control:=port(),port();for student==control{control=port()}
+ dir:=t.TempDir();state:=filepath.Join(dir,"p5.json");resultDir:=filepath.Join(dir,"results")
+ write:=func(p string,v any){b,e:=json.Marshal(v);if e!=nil{t.Fatal(e)};if e=os.WriteFile(p,b,0600);e!=nil{t.Fatal(e)}}
+ k,e:=ecdsa.GenerateKey(elliptic.P256(),rand.Reader);if e!=nil{t.Fatal(e)}
+ now:=time.Now();tmpl:=&x509.Certificate{SerialNumber:big.NewInt(1),Subject:pkix.Name{CommonName:"isolated CI"},NotBefore:now.Add(-time.Minute),NotAfter:now.Add(time.Hour),IPAddresses:[]net.IP{net.ParseIP(ip)},KeyUsage:x509.KeyUsageDigitalSignature,ExtKeyUsage:[]x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+ der,e:=x509.CreateCertificate(rand.Reader,tmpl,tmpl,&k.PublicKey,k);if e!=nil{t.Fatal(e)}
+ kb,e:=x509.MarshalPKCS8PrivateKey(k);if e!=nil{t.Fatal(e)}
+ certPath,keyPath:=filepath.Join(dir,"cert.pem"),filepath.Join(dir,"key.pem")
+ if e=os.WriteFile(certPath,pem.EncodeToMemory(&pem.Block{Type:"CERTIFICATE",Bytes:der}),0600);e!=nil{t.Fatal(e)}
+ if e=os.WriteFile(keyPath,pem.EncodeToMemory(&pem.Block{Type:"PRIVATE KEY",Bytes:kb}),0600);e!=nil{t.Fatal(e)}
+ key:=make([]byte,32);secret:=make([]byte,32);if _,e=rand.Read(key);e!=nil{t.Fatal(e)};if _,e=rand.Read(secret);e!=nil{t.Fatal(e)}
+ poolPath,controlPath:=filepath.Join(dir,"pool.json"),filepath.Join(dir,"control.json")
+ poolSecret,controlSecret:=base64.StdEncoding.EncodeToString(secret),base64.StdEncoding.EncodeToString(key)
+ write(poolPath,map[string]any{"id":"s1","network":"isolated","secret":poolSecret})
+ write(controlPath,map[string]any{"bind":control,"cert":certPath,"key":keyPath,"controlSecret":controlSecret,"receiptDir":filepath.Join(dir,"receipts")})
+ const seats=2
+ game,mode,duration,delay:=boundGame,"serve",10000,0
+ hockeyFlag:=""
+ if hockey{game,mode,duration,delay=hockeyGameID,"serve-hockey-class-pool",90000,500;hockeyFlag="1"}
+ cmd:=exec.Command(bin,mode)
+ cmd.Env=append(os.Environ(),"HOJA_STUDENT_BIND="+student,"HOJA_POOL_CONFIG="+poolPath,"HOJA_CONTROL_CONFIG="+controlPath,"HOJA_RESULT_DIR="+resultDir,"HOJA_HOST_SEATS=2","HOJA_HOST_GAME="+game,"HOJA_HOCKEY_CLASS_POOL_CANDIDATE="+hockeyFlag,"HOJA_EXTRA_POOL_CANDIDATE=","HOJA_REUSABLE_HOST_CANDIDATE=1")
+ if scoped{cmd.Env=append(cmd.Env,"HOJA_SCOPED_ADMISSION_CANDIDATE=1")}
+ cmd.Stdout=io.Discard;cmd.Stderr=io.Discard
+ if e=cmd.Start();e!=nil{t.Fatal(e)};defer func(){_ = cmd.Process.Kill();_ = cmd.Wait()}()
+ pin:=sha256.Sum256(der);zero:=0
+ cfg:=Config{AdminToken:strings.Repeat("A",32),Servers:map[string]Enrollment{"s1":{Secret:poolSecret,Network:"isolated",Capacity:seats,Qualified:true,Games:map[string]int{game:seats},ExternalUsed:&zero,ControlEndpoint:control,ControlSecret:controlSecret,ControlPin:hex.EncodeToString(pin[:])}}}
+ m,e:=openMain(state,cfg);if e!=nil{t.Fatal(e)}
+ deadline:=time.Now().Add(25*time.Second)
+ for{e=m.discover("s1",student);if e==nil{break};if time.Now().After(deadline){t.Fatal("host discovery",e)};time.Sleep(100*time.Millisecond)}
+ room:=strings.Repeat("3",48)
+ if e=m.reserveStudent(Room{ID:room,Server:"s1",Game:game,Seats:seats},"match1",true);e!=nil{t.Fatal(e)}
+ setup:=json.RawMessage(fmt.Sprintf(`{"mode":"individual","classes":[{"label":"가상","capacity":2}],"durationMs":%d,"expected":2}`,duration))
+ if scoped{
+  a:=scopedAdmission{School:"school1",Class:"class1",Members:[]scopedStudent{{StudentID:"s1",AttemptID:"a1",Number:3,Name:"가상",RequestID:strings.Repeat("a",48)},{StudentID:"s2",AttemptID:"a2",Number:25,Name:"가상",RequestID:strings.Repeat("b",48)}}}
+  if hockey{a.Members[0].Number=1;a.Members[1].Number=2}
+  a.RosterDigest=scopedDigest(a.Members)
+  if e=m.configureScopedAdmission(room,a,true);e!=nil{t.Fatal(e)}
+  if _,e=m.controlSetup(room,setup);e==nil{t.Fatal("unlinked setup accepted")}
+  setup=json.RawMessage(fmt.Sprintf(`{"mode":"individual","classes":[{"label":"가상","capacity":2,"roster":[{"number":%d,"name":"가상"},{"number":%d,"name":"가상"}]}],"durationMs":%d,"expected":2}`,a.Members[0].Number,a.Members[1].Number,duration))
+ }
+ if _,e=m.controlSetup(room,setup);e!=nil{t.Fatal("setup",e)}
+ nowMs:=m.now().UnixMilli()
+ plan:=studentStartPlan{Fee:3,DelayMS:delay,WarningAt:nowMs+180000,StopAt:nowMs+210000,StartBy:nowMs+60000}
+ if e:=m.prepareStudentAdmission(room,4,"policy1",now+90000,true);e!=nil{t.Fatal(e)}
+ n1,n2:=3,25;if hockey{n1,n2=1,2}
+ s,_,tokens:=registeredAdmissionFixture(t,m,room,game,n1,n2)
+ registered:=func(p auth.Principal,r Room)bool{
+  for _,token:=range tokens{who,self,e:=s.Authenticate(token);if e!=nil||who!=p{continue}
+   for _,member:=range lobbyMembers(r){if member.Principal==p&&member.Self.Number==self.Number&&member.Self.DisplayName==self.Name{return true}}
+  };return false
+ }
+ var bridge frozenStudentLobby
+ fresh:=func(r Room)bool{
+  if !bridge.fresh(r){return false}
+  for _,member:=range lobbyMembers(r){if !registered(member.Principal,r){return false}};return true
+ }
+ authority:=studentProjectionAuthority{m:m,context:func(auth.Principal)(api.Context,error){
+  bal:=40;return api.Context{CoinBalance:&bal,Available:true,PolicyRevision:"policy1",WarningAt:&plan.WarningAt,StopAt:&plan.StopAt,Quotes:[]api.Quote{{GameID:frozenGameID(game),Mode:"friends",Coins:3}}},nil
+ },consent:func(p auth.Principal,q api.Start)error{return bridge.consent(room,p,q,registered)}}
+ h,lobby,e:=newStudentPhoneEndpointParts(s,authority,preparationAuthority{m,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)}},m,admissionOrigin,time.Now)
+ if e!=nil{t.Fatal(e)}
+ bridge=frozenStudentLobby{m,lobby}
+ l:=ledgerFixture{t.TempDir()};var init map[string]any
+ dispatches,reads,ends:=0,0,0
+ board:=func(v ledgerProof)studentBoardCharge{return studentBoardCharge{State:v.State,MatchID:v.MatchID,TxID:v.TxID,ReceiptID:v.ReceiptID,RosterDigest:v.RosterDigest,PolicyRevision:v.PolicyRevision,Participants:v.Participants,Fee:v.Fee}}
+ starter:=&studentMatchStarter{m:m,fresh:func(r Room,_ studentStartPlan)bool{return fresh(r)},charge:func(_ Room,c studentChargeIntent,dispatch bool)(studentBoardCharge,error){
+  if dispatch{dispatches++;l.call(t,"init",map[string]any{"n":2,"fee":3,"matchId":"match1","gameId":game,"txId":c.TxID},&init);l.proof(t,"charge",nil);return studentBoardCharge{},errStudentStartPending}
+  reads++;return board(l.proof(t,"charge",map[string]any{"readOnly":true})),nil
+ }}
+ settler:=&studentMatchSettler{m:m,closeLobby:bridge.close,settle:func(_ Room,i studentSettlementIntent)(studentBoardCharge,error){
+  ends++;v:=l.proof(t,"settle",map[string]any{"outcome":i.Outcome});if ends==1{return studentBoardCharge{},errStudentSettlementPending};return board(v),nil
+ }}
+ // The fixture stage driver is processed on the Go test goroutine so failures
+ // cannot strand the HTTP worker. It is not a student endpoint.
+ type stage struct{op,id string;reply chan string}
+ stages:=make(chan stage)
+ ctx,cancel:=context.WithTimeout(context.Background(),200*time.Second);defer cancel()
+ srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.Method!="POST"{w.WriteHeader(405);return}
+  if r.URL.Path=="/__fixture/stage"{
+   if r.Header.Get("X-Fixture-Driver")!="test-only"{w.WriteHeader(403);return}
+   var q struct{Op,ID string};if json.NewDecoder(r.Body).Decode(&q)!=nil{w.WriteHeader(400);return}
+   st:=stage{q.Op,q.ID,make(chan string,1)}
+   select{case stages<-st:case <-ctx.Done():w.WriteHeader(503);return}
+   select{case x:=<-st.reply:_=json.NewEncoder(w).Encode(map[string]string{"state":x});case <-ctx.Done():w.WriteHeader(503)};return
+  }
+  var token string
+  switch r.Header.Get("X-Fixture-Browser"){case "a":token=tokens[0];case "b":token=tokens[1];default:w.WriteHeader(403);return}
+  if !strings.HasPrefix(r.URL.Path,"/candidate/v1/"){w.WriteHeader(404);return}
+  q:=httptest.NewRequest("POST",admissionOrigin+r.URL.Path,r.Body);q.Header.Set("Origin",admissionOrigin);q.Header.Set("Content-Type","application/json");q.AddCookie(&http.Cookie{Name:"__Host-hoja-student",Value:token})
+  h.ServeHTTP(w,q)
+ }));defer srv.Close()
+ cmd:=exec.CommandContext(ctx,"node",os.Getenv("HOJA_FULL_BROWSER_INTEROP"),srv.URL,"http://"+student,frozenGameID(game),fmt.Sprint(n1),fmt.Sprint(n2))
+ type result struct{out []byte;err error};done:=make(chan result,1)
+ go func(){out,e:=cmd.CombinedOutput();done<-result{out,e}}()
+ for{
+  select{
+  case v:=<-done:
+   if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
+   if dispatches!=1||reads!=1||ends!=2{t.Fatal("transaction counts",dispatches,reads,ends)}
+   l.balance(t,2,37,37,2,0)
+   if !m.eligibleLocked("s1"){t.Fatal("host not released")}
+   return
+  case st:=<-stages:
+   state:="error"
+   switch st.op{
+   case "freeze":if bridge.bind(room,st.id)==nil{state="frozen"}
+   case "start":if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}
+   case "finish":if e=m.discover("s1",student);e==nil{state,_=settler.advance(room);if state=="pending"&&ends==1{state="result-ready"}}
+   }
+   st.reply<-state
+  case <-ctx.Done():t.Fatal("interop timeout")
+  }
+ }
+}
