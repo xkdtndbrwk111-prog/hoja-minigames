@@ -1,0 +1,22 @@
+name: Unified game center owner candidate
+on:
+  push:
+    branches: [candidate/game-center-unified-owner-20261216]
+permissions:
+  contents: read
+jobs:
+  owner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node game-center-candidate/center-owner.test.mjs
+          node game-center-candidate/unified-center-owner.test.mjs
+          node game-center-candidate/solo-runtime.test.mjs
+          git diff --exit-code -- src index.html
