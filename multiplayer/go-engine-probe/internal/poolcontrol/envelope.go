@@ -74,7 +74,7 @@ func Verify(raw, key []byte, server, boot string, now time.Time) (Request, error
 		return bad()
 	}
 	switch q.Action {
-	case "capabilities", "status", "setup", "invitations", "prepare", "cancel-waiting", "results", "resultAck":
+	case "capabilities", "status", "setup", "invitations", "prepare", "cancel-waiting", "results", "resultAck", "scopedSeat":
 	default:
 		return bad()
 	}
