@@ -64,18 +64,35 @@ func TestSchoolProjectedHockeyNative(t *testing.T){
    var replay seat;if json.Unmarshal(must("scopedSeat",req),&replay)!=nil||replay!=p{t.Fatal("non-idempotent seat")}
    wrong:=map[string]any{"sessionId":session.SessionID,"classId":"A","number":n,"requestId":hostToken()}
    if call("scopedSeat",hostToken(),wrong).Status=="ok"{t.Fatal("duplicate seat")}
-   seats=append(seats,p);connect(p)
+   seats=append(seats,p);w:=connect(p)
+   character:="HOJA";if n%2==0{character="SUMAKSAE"};if e=w.WriteJSON(map[string]any{"type":"choice","requestId":1,"round":1,"character":character});e!=nil{t.Fatal(e)};for{var v struct{Type string;RequestID int;Accepted bool};if e=w.ReadJSON(&v);e!=nil{t.Fatal(e)};if v.Type=="ack"&&v.RequestID==1{if !v.Accepted{t.Fatal("choice rejected")};break}}
    if i==0&&call("prepare",hostToken(),map[string]any{"sessionId":session.SessionID,"delayMs":600}).Status=="ok"{t.Fatal("partial scoped start")}
   }
   sockets[0].Close();connect(seats[0]);var self struct{ID,Name string;Number int;Linked bool};if json.Unmarshal(post("self",map[string]any{"sessionId":seats[0].SessionID,"playerToken":seats[0].PlayerToken},200),&self)!=nil||self.ID!=seats[0].ID||self.Name!="가상학생"||self.Number!=nums[0]||!self.Linked{t.Fatal("reconnect identity")}
   // Each match is a cross-class duel: sorted match-local seats are 1/2 and 3/4.
   if seats[0].SessionID!=seats[2].SessionID||seats[1].SessionID!=seats[3].SessionID||seats[0].SessionID==seats[1].SessionID{t.Fatal("cross-class pairing")}
-  // Drain live sockets throughout the actual 90-second native games.
-  for _,w:=range sockets[1:]{go func(w *websocket.Conn){w.SetReadDeadline(time.Time{});for{if _,_,e:=w.ReadMessage();e!=nil{return}}}(w)}
+  // Canonical game time pauses during serves, and a tie enters golden goal.
+  // Drive ordinary player input through the live WS; never inject scores/results.
+  // Capture last observed gameplay state on timeout to distinguish a rule-driven
+  // overtime from a host/transport stall.
+  type liveView struct{Phase string;Side int;Field struct{State struct{T,Cl,Gg int;St,Ph string;Sc []int;P []float64}}}
+  type observed struct{view liveView;inputs int}
+  observations:=make(chan observed,4)
+  for _,w:=range sockets[1:]{go func(w *websocket.Conn){
+   w.SetReadDeadline(time.Time{});seq:=0;last:=time.Time{};seen:=liveView{}
+   defer func(){observations<-observed{seen,seq}}()
+   for{var m struct{Type string;View *liveView};if e:=w.ReadJSON(&m);e!=nil{return};if m.View==nil{continue};v:=*m.View;seen=v
+    if v.Phase!="playing"||len(v.Field.State.P)<2||v.Field.State.St!="live"||time.Since(last)<120*time.Millisecond{continue}
+    // Move to the puck along the permitted half. The canonical engine clamps
+    // input, applies physics and independently decides goals.
+    px,py:=v.Field.State.P[0],v.Field.State.P[1];x:=px-55.0;if v.Side==1{x=px+55};if v.Side==0&&x>690{x=690};if v.Side==1&&x<750{x=750};if x<90{x=90};if x>1350{x=1350}
+    seq++;last=time.Now();w.SetWriteDeadline(time.Now().Add(2*time.Second));if e:=w.WriteJSON(map[string]any{"type":"input","requestId":seq+1,"round":1,"input":map[string]any{"seq":seq,"s":[][]float64{{float64(v.Field.State.T)*1000/120,x,py}}}});e!=nil{return}
+   }
+  }(w)}
   must("prepare",map[string]any{"sessionId":session.SessionID,"delayMs":600})
-  deadline:=time.Now().Add(110*time.Second);finished:=false
+  deadline:=time.Now().Add(155*time.Second);finished:=false
   for time.Now().Before(deadline){var s struct{Phase string};if json.Unmarshal(must("status",map[string]any{}),&s)!=nil{t.Fatal("status decode")};if s.Phase=="finished"{finished=true;break};time.Sleep(250*time.Millisecond)}
-  if !finished{t.Fatal("native duels did not finish")}
+  if !finished{for _,w:=range sockets[1:]{w.Close()};for i:=0;i<4;i++{select{case o:=<-observations:t.Logf("last view side=%d phase=%s tick=%d clock=%d golden=%d state=%s engine=%s score=%v inputs=%d",o.view.Side,o.view.Phase,o.view.Field.State.T,o.view.Field.State.Cl,o.view.Field.State.Gg,o.view.Field.State.St,o.view.Field.State.Ph,o.view.Field.State.Sc,o.inputs);case <-time.After(2*time.Second):t.Log("observation timeout")}};t.Fatal("native duels did not finish")}
   rid:=session.SessionID+"-1";var delivery struct{RecordJSON,ResultID,SessionID,Digest string};if json.Unmarshal(must("results",map[string]any{"resultId":rid}),&delivery)!=nil||delivery.ResultID!=rid||delivery.SessionID!=session.SessionID||len(delivery.Digest)!=64{t.Fatal("durable result")}
   var record resultRecord;if json.Unmarshal([]byte(delivery.RecordJSON),&record)!=nil||record.GameID!=tc.game||record.Digest!=delivery.Digest{t.Fatal("record")}
   var outcome struct{Rows []struct{Number int;ClassID string;Score,Rank *int};Metrics map[string]int};if json.Unmarshal(record.Result,&outcome)!=nil||len(outcome.Rows)!=tc.n||bytes.Contains(record.Result,[]byte("가상")){t.Fatal("result rows")}
