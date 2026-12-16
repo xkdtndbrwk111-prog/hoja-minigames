@@ -1,0 +1,41 @@
+name: Game center Go backend interoperability
+on:
+  push:
+    branches: [candidate/game-center-phone-client-20261216]
+permissions:
+  contents: read
+jobs:
+  interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: frontend
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: 8ff74459b9e7966cc566905f678239d41099149a
+          persist-credentials: false
+          path: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Verify pinned backend and inject only temporary test drivers
+        run: |
+          test "$(git -C backend rev-parse HEAD)" = "8ff74459b9e7966cc566905f678239d41099149a"
+          cp frontend/game-center-candidate/interop/room_test.go backend/tools/game-center-student-auth-candidate/phoneapi/frontend_interop_test.go
+          cp frontend/game-center-candidate/interop/solo_test.go backend/tools/game-center-student-auth-candidate/coordinator/frontend_interop_test.go
+      - name: Actual Go room and coordinator interop
+        working-directory: backend/tools/game-center-student-auth-candidate
+        env:
+          HOJA_FRONT_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/phone-go-interop.mjs
+        run: |
+          go test -race -count=1 -v ./phoneapi ./coordinator -run '^TestFrontend(Room|Solo)Interop$'
+      - name: Ensure no tracked backend files modified
+        run: git -C backend diff --exit-code
