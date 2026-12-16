@@ -7,7 +7,7 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,6 +28,15 @@ jobs:
       - run: |
           test "$(git -C host rev-parse HEAD)" = "7957ee85a9af77b50c6e5031c46223a82344cc00"
           cp frontend/game-center-candidate/interop/school_native_test.go host/multiplayer/go-engine-probe/frontend_school_native_test.go
+      - working-directory: host
+        run: |
+          node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          node multiplayer/go-engine-probe/pack-web.mjs
+      - working-directory: host/multiplayer/go-engine-probe
+        run: go mod tidy && go mod verify
       - working-directory: host/multiplayer/go-engine-probe
         run: go test -race -count=1 -v -run '^TestSchoolProjectedBubbleNative$' .
         env:
