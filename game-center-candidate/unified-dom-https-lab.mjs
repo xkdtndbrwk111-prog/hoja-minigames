@@ -30,5 +30,5 @@ const owner=createCenterOwner({lobby,review,driver,teacher,solo:runtime,doc:docu
 dom=bindCenterDOM({doc:document,owner,registry:createRegistry(),capabilities:()=>new Set(['touch','keyboard','mouse']),soloEnabled:true});
 await owner.bootstrap();
 if(owner.snapshot().lobby.registration!=='registered'||!owner.snapshot().lobby.context?.available)throw Error('LAB_BOOTSTRAP_FAILED '+JSON.stringify(errors));
-window.lab={snapshot:()=>({phase:driver.snapshot().phase,engine:port().state(),mounts,stops,teacherPolls,errors,receipt:driver.snapshot().active?.receipt??null}),pulse:()=>owner.pulse(),disconnect:()=>runtime.disconnect(),journalState:()=>journal.load(),balance:async()=> (await phone.getContext()).coinBalance};
+window.lab={snapshot:()=>({phase:driver.snapshot().phase,busy:owner.snapshot().busy,engine:port().state(),mounts,stops,teacherPolls,errors,receipt:driver.snapshot().active?.receipt??null}),pulse:()=>owner.pulse(),disconnect:()=>runtime.disconnect(),journalState:()=>journal.load(),balance:async()=> (await phone.getContext()).coinBalance};
 

@@ -12,10 +12,10 @@ try{
  await p.locator('[data-game=stairs]').click();
  assert.ok((await p.locator('#price').textContent()).includes(fee+'코인'));
  await p.locator('#soloStart:enabled').click();await p.locator('#consent:enabled').waitFor();assert.equal((await s()).phase,'preparing');assert.equal((await s()).mounts,0);
- await p.locator('#consent').click();await p.waitForFunction(()=>['authorizing','starting'].includes(lab.snapshot().phase));
+ await p.locator('#consent').click();await p.waitForFunction(()=>{const s=lab.snapshot();return !s.busy&&['authorizing','starting'].includes(s.phase)});
  if(scenario==='lost-charge')assert.equal((await s()).phase,'authorizing');
- for(let i=0;i<5&&(await s()).phase!=='playing';i++)await p.evaluate(()=>lab.pulse());
- assert.equal((await s()).phase,'playing');assert.equal((await s()).mounts,1);assert.equal(await p.evaluate(()=>lab.balance()),40-fee);
+ for(let i=0;i<8&&(await s()).phase!=='playing';i++){await p.evaluate(()=>lab.pulse());await p.waitForFunction(()=>!lab.snapshot().busy);const v=await s();assert.deepEqual(v.errors,[],'owner error '+JSON.stringify(v));}
+ assert.equal((await s()).phase,'playing',JSON.stringify(await s()));assert.equal((await s()).mounts,1);assert.equal(await p.evaluate(()=>lab.balance()),40-fee);
  const f=p.frameLocator('#soloFrame');await f.locator('#stCanvas:visible').waitFor();await p.waitForFunction(()=>lab.snapshot().engine.phase==='run');
  const move=async turn=>{const b=await f.locator('#stCanvas').boundingBox();await p.touchscreen.tap(b.x+b.width*(turn?725:1195)/1920,b.y+b.height*.88)};
  let v=await s();await move(v.engine.turn);await p.waitForFunction(()=>lab.snapshot().engine.score===1);
