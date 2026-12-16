@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
+const [phoneBase,base,game,n1,n2]=process.argv.slice(2);const hockey=game==='hockey';
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--no-proxy-server']});
+async function poll(fn,label,ms=20000){const end=Date.now()+ms;while(Date.now()<end){const x=await fn();if(x)return x;await new Promise(r=>setTimeout(r,50))}throw Error('timeout '+label)}
+const names=['phone-client.mjs','phone-launch-bridge.mjs','phone-admission-review.mjs','launch-driver.mjs','launch-contract.mjs','scoped-lobby-gate.mjs'];
+const files=Object.fromEntries(await Promise.all(names.map(async n=>[n,await readFile(new URL('../'+n,import.meta.url),'utf8')])));
+const html='<meta charset="utf-8"><link rel="stylesheet" href="/multiplayer/platform/character-picker.css"><link rel="stylesheet" href="/multiplayer/platform/hud.css"><link rel="stylesheet" href="/multiplayer/advanced/bubble-match.css"><link rel="stylesheet" href="/multiplayer/realtime-probe/match.css"><main id="scene"></main><script type="module" src="/__gc/page.mjs"></script>';
+const pageSource=`
+import {createPhoneClient,createPhoneClock} from './phone-client.mjs';
+import {createPhoneLaunchBridge} from './phone-launch-bridge.mjs';
+import {createLaunchDriver} from './launch-driver.mjs';
+import {createAdmissionReview} from './phone-admission-review.mjs';
+import {openScopedLobby} from './scoped-lobby-gate.mjs';
+const c=await fetch('/__gc/config').then(r=>r.json());
+const adapter=c.game==='bubble'?(await import('/multiplayer/advanced/bubble-adapter.mjs')).bubbleAdapter:(await import('/multiplayer/hockey-student/hockey-adapter.mjs')).hockeyAdapter;
+const clock=createPhoneClock(()=>performance.now());let saved=null,lobby;
+const driver=createLaunchDriver({journal:{load:()=>saved,save:x=>{saved=structuredClone(x)}},clock:clock.now});
+const phone=createPhoneClient({transport:async(op,q)=>{const r=await fetch('/__gc/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)});if(!r.ok)throw Error('fixture');return r.json()}});
+const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
+const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'ws://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
+window.test={prepare:()=>review.prepare(c.selection),snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:c.selection.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:c.selection.attemptId}),dispose:()=>review.dispose(),journal:()=>JSON.stringify(saved)};
+`;
+
+const {createPhoneClient}=await import('../phone-client.mjs');
+const headers=i=>({'Content-Type':'application/json','X-Fixture-Browser':i?'b':'a'});
+const clients=[0,1].map(i=>createPhoneClient({transport:async(op,q)=>{const r=await fetch(phoneBase+'/candidate/v1/'+op,{method:'POST',headers:headers(i),body:JSON.stringify(q)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}}));
+async function stage(op,id=''){const r=await fetch(phoneBase+'/__fixture/stage',{method:'POST',headers:{'Content-Type':'application/json','X-Fixture-Driver':'test-only'},body:JSON.stringify({op,id})});assert.ok(r.ok);return (await r.json()).state}
+const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],tokens=[];
+try{
+ const room=(await clients[0].createRoom({requestId:'create',gameId:game,capacity:2})).room,roomId=room.roomId;
+ await clients[1].joinRoom({requestId:'join',roomId,expectedRevision:1});
+ await clients[0].ready({requestId:'r1',roomId,expectedRevision:2,ready:true});
+ await clients[1].ready({requestId:'r2',roomId,expectedRevision:3,ready:true});
+ assert.equal(await stage('freeze',roomId),'frozen');
+ for(let i=0;i<2;i++){
+  const selection={requestId:'consent'+i,attemptId:'a'+(i+1),gameId:game,mode:'friends',roomId};
+  const c={game,number:Number(i?n2:n1),name:'가상',selection};
+  const ctx=await browser.newContext({viewport:{width:1024,height:768}});contexts.push(ctx);const p=await ctx.newPage();pages.push(p);
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.route(base+'/__gc/**',async route=>{
+   const k=new URL(route.request().url()).pathname.split('/').at(-1);
+   if(k==='index.html')return route.fulfill({contentType:'text/html',body:html});
+   if(k==='page.mjs'||Object.hasOwn(files,k))return route.fulfill({contentType:'text/javascript',body:k==='page.mjs'?pageSource:files[k]});
+   if(k==='config')return route.fulfill({json:c});
+   const r=await fetch(phoneBase+'/candidate/v1/'+k,{method:'POST',headers:headers(i),body:route.request().postData()});
+   const v=await r.json();if(k==='requestStart')requests[i]++;if(k==='started')started[i]++;
+   if(k==='admission'&&v.state==='ready')tokens[i]=v.playerToken;
+   return route.fulfill({status:r.status,json:v});
+  });
+  await p.goto(base+'/__gc/index.html');await p.waitForFunction(()=>!!window.test);await p.evaluate(()=>test.prepare());
+  await p.locator('[data-character=HOJA]').click();
+  await poll(()=>p.locator('.picker-status').textContent().then(s=>s.includes('현재 선택:')&&!s.includes('랜덤')),'choice ack');
+  assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+ }
+ await pages[0].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
+ await pages[1].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
+ for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'authorizing');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
+ assert.equal(await stage('start'),'started');
+ // Real host can begin before the client reads its grant; keep canvas hidden.
+ await new Promise(r=>setTimeout(r,800));
+ for(const p of pages){assert.equal(await p.locator('.hoja-game-viewport').count(),0);await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'starting');await p.evaluate(()=>test.launch());await poll(()=>p.evaluate(()=>test.snapshot().lobby.playing),'live view');await p.evaluate(()=>test.playing());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');await p.locator(hockey?'canvas[aria-label="에어하키 경기장"]':'.bubble-match-canvas').waitFor();assert.ok(!(await p.evaluate(()=>test.journal())).includes(tokens[pages.indexOf(p)]))}
+ assert.deepEqual(requests,[1,1]);assert.deepEqual(started,[1,1]);
+ // No fabricated host-end event. P5 recovers the actual timer result, then
+ // exposes the verified outcome even though the first settlement reply is lost.
+ for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
+ await poll(async()=>{const x=await stage('finish');if(x==='result-ready')return true;assert.equal(x,'pending');return false},'real durable result',125000);
+ for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling')}
+ assert.equal(await stage('finish'),'settled');
+ for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center')}
+ assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms.length,0);
+ assert.equal((await clients[0].createRoom({requestId:'new',gameId:game,capacity:2})).room.state,'open');
+ assert.deepEqual(errors,[]);console.log('PHONE_P5_ACTUAL_SCOPED_BROWSER_PASS '+game+' real registered admission, two Chromium seats, actual signed grant/barrier, original renderer, actual timer result, lost charge/settlement response, return/new room');
+}finally{for(const c of contexts)await c.close();await browser.close()}
