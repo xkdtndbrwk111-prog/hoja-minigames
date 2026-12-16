@@ -116,7 +116,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  renew:=func()error{snap.Sequence++;snap.IssuedAt=m.now().UnixMilli();snap.ValidUntil=snap.IssuedAt+25000;return ps.Publish(snap,true)}
  if teacher{snap.Available=false;snap.Reason="LESSON_LOCKED";snap.Quotes=nil;snap.WarningAt=0;snap.StopAt=0}
  if e=renew();e!=nil{t.Fatal(e)}
- teacherOffer:=policy.TeacherOffer{Fence:fence,Sequence:1,OfferID:"teacher-offer1",MatchID:"teacher-match1",GameID:frozenGameID(game),RosterRevision:rosterRevision,Members:ids,IssuedAt:nowMs,ValidUntil:nowMs+25000,StartBy:nowMs+150000,StopAt:nowMs+330000}
+ teacherOffer:=policy.TeacherOffer{Fence:fence,Sequence:1,OfferID:"teacher-offer1",MatchID:"teacher-match1",GameID:frozenGameID(game),RosterRevision:rosterRevision,Members:ids,IssuedAt:nowMs,ValidUntil:nowMs+25000,StartBy:nowMs+110000,StopAt:nowMs+330000}
  teacherAuth:=studentTeacherInvitationAuthority{studentProjectionAuthority:studentProjectionAuthority{m:m},registration:s,policy:ps}
  if teacher{
   if e=ps.PublishTeacherOffer(teacherOffer,true);e!=nil{t.Fatal(e)}
@@ -125,7 +125,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
   roster:=[]map[string]any{};for _,x:=range a.Members{roster=append(roster,map[string]any{"number":x.Number,"name":x.Name})}
   raw,_:=json.Marshal(map[string]any{"mode":"individual","classes":[]any{map[string]any{"label":"가상","capacity":seats,"roster":roster}},"durationMs":duration,"expected":seats})
   if _,e=m.controlSetup(room,raw);e!=nil{t.Fatal("teacher setup",e)}
-  if e=teacherAuth.prepareTeacherOffer(room);e!=nil{t.Fatal("teacher prepare",e)}
+  if e=teacherAuth.prepareTeacherOffer(room);e!=nil{t.Fatal("teacher prepare",e,"remaining preparation ms",teacherOffer.StartBy-m.now().UnixMilli())}
  }
  balance:=40
  policyRevision:=ps.Context(auth.Principal{Scope:fence.Scope,StudentID:"s1"},rosterRevision,&balance).PolicyRevision
