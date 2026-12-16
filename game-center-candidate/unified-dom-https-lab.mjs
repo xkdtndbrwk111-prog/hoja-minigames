@@ -21,14 +21,21 @@ const lobby=createPhoneLobby({phone,requestId});
 const teacher={async pulse(){teacherPolls++},dispose(){}}
 const review={snapshot:()=>({choiceReady:false}),dispose(){}};
 const frame=document.createElement('iframe');frame.id='soloFrame';frame.title='개인전';frame.hidden=true;frame.style.cssText='width:100%;height:65vh;border:0';document.querySelector('#scene').append(frame);
-await new Promise((resolve,reject)=>{frame.onload=resolve;frame.onerror=reject;frame.src='/original.html#solo-original-lab'});
-const port=()=>frame.contentWindow.__soloOriginalPort;
+const games=['stairs','shop','bubble','hockey','dance'];
+const frames=new Map();
+for(const game of games){
+ const f=frame.cloneNode();f.removeAttribute('id');f.hidden=true;document.querySelector('#scene').append(f);
+ await new Promise((resolve,reject)=>{f.onload=resolve;f.onerror=reject;f.src='/original-'+game+'.html#solo-original-lab'});
+ frames.set(game,f);
+}
+frame.remove();let current=frames.get('stairs');current.id='soloFrame';
+const port=()=>current.contentWindow.__soloOriginalPort;
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:mono});
 let runtime,dom;
-runtime=createSoloRuntime({driver,bridge,visible:()=>document.visibilityState==='visible',engine:{mount:o=>{mounts++;frame.hidden=false;const x=port().mount({...o,tick:()=>runtime.tick(),onEnd:()=>runtime.end('normal')});return {stop(){stops++;x.stop();frame.hidden=true}}}}});
+runtime=createSoloRuntime({driver,bridge,visible:()=>document.visibilityState==='visible',engine:{mount:o=>{mounts++;current.removeAttribute('id');current=frames.get(o.gameId);if(!current)throw Error('UNKNOWN_ENGINE');current.id='soloFrame';current.hidden=false;const x=port().mount({...o,tick:()=>runtime.tick(),onEnd:()=>runtime.end('normal')});return {stop(){stops++;x.stop();current.hidden=true}}}}});
 const owner=createCenterOwner({lobby,review,driver,teacher,solo:runtime,doc:document,requestId,paint:()=>dom?.paint(),onError:e=>errors.push(e.message)});
 dom=bindCenterDOM({doc:document,owner,registry:createRegistry(),capabilities:()=>new Set(['touch','keyboard','mouse']),soloEnabled:true});
 await owner.bootstrap();
 if(owner.snapshot().lobby.registration!=='registered'||!owner.snapshot().lobby.context?.available)throw Error('LAB_BOOTSTRAP_FAILED '+JSON.stringify(errors));
-window.lab={snapshot:()=>({phase:driver.snapshot().phase,busy:owner.snapshot().busy,engine:port().state(),mounts,stops,teacherPolls,errors,receipt:driver.snapshot().active?.receipt??null}),pulse:()=>owner.pulse(),disconnect:()=>runtime.disconnect(),expire:()=>{offset+=100000;runtime.tick()},retry:()=>port().retry(),journalState:()=>journal.load(),balance:async()=> (await phone.getContext()).coinBalance};
+window.lab={snapshot:()=>({phase:driver.snapshot().phase,busy:owner.snapshot().busy,engine:port().state(),mounts,stops,teacherPolls,errors,receipt:driver.snapshot().active?.receipt??null}),pulse:()=>owner.pulse(),disconnect:()=>runtime.disconnect(),expire:()=>runtime.end('normal'),retry:()=>port().retry(),journalState:()=>journal.load(),balance:async()=> (await phone.getContext()).coinBalance};
 

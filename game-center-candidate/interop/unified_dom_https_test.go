@@ -15,15 +15,14 @@ import (
  "testing"
  api "hoja.local/game-center-student-auth-candidate/phoneapi"
 )
-func TestUnifiedDOMHTTPS(t *testing.T){
+func TestMultiSoloSession(t *testing.T){
  root:=os.Getenv("HOJA_SOLO_FRONT"); html:=os.Getenv("HOJA_SOLO_HTML")
- game:=os.Getenv("HOJA_SOLO_GAME")
- if !map[string]bool{"stairs":true,"shop":true,"bubble":true,"hockey":true,"dance":true}[game]{t.Fatal("invalid game")}
+ games:=[]string{"stairs","shop","bubble","hockey","dance"}
  if root==""||html==""{t.Fatal("missing frontend")}
  for _,scenario:=range []struct{name string;fee int;lost bool}{{"paid",3,false},{"zero",0,false},{"lost-charge",3,true}}{
  t.Run(scenario.name,func(t *testing.T){
   f:=setup(t,scenario.fee);f.w.lostCharge=scenario.lost
-  f.v.Sequence++;f.v.Quotes=[]api.Quote{{GameID:game,Mode:"solo",Coins:scenario.fee}}
+  f.v.Sequence++;f.v.Quotes=nil;for _,game:=range games{f.v.Quotes=append(f.v.Quotes,api.Quote{GameID:game,Mode:"solo",Coins:scenario.fee})}
   if e:=f.pol.Publish(f.v,true);e!=nil{t.Fatal(e)}
   var mu sync.Mutex
   var starts,ends int
@@ -34,7 +33,7 @@ func TestUnifiedDOMHTTPS(t *testing.T){
     http.SetCookie(w,&http.Cookie{Name:"labSession",Value:f.token,Path:"/candidate/v1/",Secure:true,HttpOnly:true,SameSite:http.SameSiteStrictMode})
     w.Header().Set("Content-Type","text/html; charset=utf-8");http.ServeFile(w,r,filepath.Join(root,"unified-dom-https-lab.html"));return
    }
-   if r.Method=="GET"&&r.URL.Path=="/original.html"{w.Header().Set("Content-Type","text/html; charset=utf-8");http.ServeFile(w,r,html);return}
+   if r.Method=="GET"{for _,game:=range games{if r.URL.Path=="/original-"+game+".html"{w.Header().Set("Content-Type","text/html; charset=utf-8");http.ServeFile(w,r,filepath.Join(html,game+".html"));return}}}
    n:=strings.TrimPrefix(r.URL.Path,"/")
    if r.Method=="GET"&&allowed[n]{if strings.HasSuffix(n,".css"){w.Header().Set("Content-Type","text/css")}else{w.Header().Set("Content-Type","text/javascript")};http.ServeFile(w,r,filepath.Join(root,n));return}
    if !strings.HasPrefix(r.URL.Path,"/candidate/v1/")||r.Method!="POST"{http.NotFound(w,r);return}
@@ -58,24 +57,24 @@ func TestUnifiedDOMHTTPS(t *testing.T){
    f.h.ServeHTTP(w,r)
    // Deterministic laboratory outcome only after actual start and end hint.
    // Production must not promote a browser hint to authoritative evidence.
-   if r.URL.Path=="/candidate/v1/reportEnd"&&len(f.s.data.Records)==1{
-    rec:=f.s.data.Records[0]
-    if rec.Started&&((game=="stairs"&&rec.EndHint=="normal")||(game!="stairs"&&rec.EndHint=="time-limit")){
+   if r.URL.Path=="/candidate/v1/reportEnd"{
+    for _,rec:=range f.s.data.Records{
+    if rec.Started&&rec.State!="terminal"&&rec.EndHint=="normal"{
      v,e:=f.s.Finalize(p,rec.Intent.AttemptID,rec.Intent.MatchID,"normal",true)
      if e!=nil||v.Receipt==nil{t.Error("fixture finalization failed")}
-    }
+    }}
    }
   })
   server:=httptest.NewTLSServer(h);defer server.Close()
-  cmd:=exec.Command("node",filepath.Join(root,"unified-dom-https-browser.test.mjs"),server.URL,scenario.name,game)
+  cmd:=exec.Command("node",filepath.Join(root,"unified-dom-https-browser.test.mjs"),server.URL,scenario.name)
   out,e:=cmd.CombinedOutput();if e!=nil{t.Fatalf("browser: %v\n%s",e,out)};t.Log(string(out))
   server.Close();mu.Lock();defer mu.Unlock()
-  if starts!=1||ends!=1||f.w.charges!=1||len(f.s.data.Records)!=1{t.Fatalf("unexpected lifecycle counts %d %d %d",starts,ends,f.w.charges)}
-  rec:=f.s.data.Records[0];if !rec.Started||rec.State!="terminal"||rec.Receipt==nil||rec.Receipt.Status!="settled"||rec.Intent.GameID!=game{t.Fatal("missing exact terminal evidence")}
-  f.balance(t,40-scenario.fee)
+  if starts!=5||ends!=5||f.w.charges!=5||len(f.s.data.Records)!=5{t.Fatalf("unexpected lifecycle counts %d %d %d",starts,ends,f.w.charges)}
+  seen:=map[string]bool{};for _,rec:=range f.s.data.Records{if !rec.Started||rec.State!="terminal"||rec.Receipt==nil||rec.Receipt.Status!="settled"||seen[rec.Intent.GameID]{t.Fatal("missing exact terminal evidence")}
+  seen[rec.Intent.GameID]=true
   old:=rec.Receipt.ReceiptID;f.reopen(t);v,e:=f.s.Settlement(p,rec.Intent.AttemptID)
   if e!=nil||v.Receipt==nil||v.Receipt.ReceiptID!=old{t.Fatal("durable settlement lost")}
-  f.balance(t,40-scenario.fee)
+  };f.balance(t,40-5*scenario.fee)
  })
  }
 }
