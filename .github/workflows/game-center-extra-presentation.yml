@@ -1,0 +1,46 @@
+name: Game center extra presentation candidate
+on:
+  push:
+    branches: [candidate/game-center-extra-ui-20261216]
+permissions:
+  contents: read
+jobs:
+  phone-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node game-center-candidate/phone-client.test.mjs
+          node game-center-candidate/teacher-offer-monitor.test.mjs
+          node game-center-candidate/teacher-foreground.test.mjs
+          node game-center-candidate/center-teacher-runtime.test.mjs
+          node game-center-candidate/phone-lobby.test.mjs
+          node game-center-candidate/phone-admission-review.test.mjs
+          node game-center-candidate/scoped-lobby-gate.test.mjs
+          node game-center-candidate/extra-scoped-presentation.test.mjs
+          node --check game-center-candidate/phone-lobby-review.mjs
+          node --check game-center-candidate/launch-contract.mjs
+          node --check game-center-candidate/launch-driver.mjs
+  phone-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/hoja-phone" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/hoja-phone/node_modules/.bin/playwright" install chromium --with-deps
+      - run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-phone/node_modules/playwright/index.mjs"
+          node game-center-candidate/phone-lobby-browser.mjs
+          node game-center-candidate/phone-admission-browser.test.mjs

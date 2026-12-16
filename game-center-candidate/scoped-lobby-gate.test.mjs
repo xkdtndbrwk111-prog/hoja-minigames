@@ -22,3 +22,18 @@ t.onStatus('reconnecting');assert.equal(await s.sendInput({round:1}),false);t.on
 t.onView(v('playing',6));assert.equal(await s.sendInput({round:1}),false);l.enableInput('g');assert.equal((await s.sendInput({round:1})).accepted,true);
 l.destroy();l.destroy();t.onView(v('playing',7));assert.equal(closed,1);assert.equal(destroyed,1);assert.equal(started,1);
 console.log('SCOPED_LOBBY_GATE_PASS: waiting-only, foreign view, delayed grant/barrier, input fence, reconnect freshness, one socket, cleanup');
+
+// No character picker in stairs, bakery or dance: only fresh signed-session
+// waiting views count as ready. No choice command, no live input before grant.
+let nt,ns,nchoices=0,ninputs=0;const nviews=[];
+const n=openScopedLobby({host:{},adapter:{},requiresChoice:false,connect:'ws://fixture.invalid',admission:a,makeScene:(_,args)=>{ns=args;return {setConnection(){},update:v=>nviews.push(v.phase),destroy(){}}},makeTransport:args=>{nt=args;return {start(){},close(){},choose:async()=>{nchoices++;return v('waiting',2)},input:async()=>{ninputs++;return true}}}});
+try{
+ nt.onStatus('connected');assert.equal(n.snapshot().choiceReady,false);
+ nt.onView(v('waiting',1,{selection:undefined,sessionId:'wrong'}));assert.equal(n.snapshot().choiceReady,false);
+ nt.onView(v('waiting',1,{selection:undefined}));assert.equal(n.snapshot().choiceReady,true);
+ await assert.rejects(()=>ns.sendChoice({round:1,character:'random'}),/LOBBY_GATE_CLOSED/);assert.equal(nchoices,0);
+ nt.onView(v('playing',2,{selection:undefined}));assert.equal(n.snapshot().choiceReady,false);assert.ok(!nviews.includes('playing'));
+ assert.equal(await ns.sendInput({round:1}),false);n.activate(grant,proof);assert.equal(await ns.sendInput({round:1}),false);n.enableInput('g');assert.equal((await ns.sendInput({round:1})).accepted,true);assert.equal(ninputs,1);
+}finally{n.destroy()}
+assert.throws(()=>openScopedLobby({host:{},adapter:{cards:[]},requiresChoice:false,connect:'ws://fixture.invalid',admission:a}),/LOBBY_GATE_CLOSED/);
+console.log('NO_PICKER_SCOPED_LOBBY_PASS: fresh waiting view, no choice, barrier and input fences');

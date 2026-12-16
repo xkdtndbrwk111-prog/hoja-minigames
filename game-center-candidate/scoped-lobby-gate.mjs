@@ -4,12 +4,13 @@
 import {createMatchTransport} from '../multiplayer/platform/match-transport.mjs';
 import {mountMatchScene,acceptMatchSnapshot} from '../multiplayer/platform/match-scene.mjs';
 const reject=()=>{throw Error('LOBBY_GATE_CLOSED')};
-export function openScopedLobby({host,adapter,connect,admission,identity,onChange=()=>{},makeTransport=createMatchTransport,makeScene=mountMatchScene}){
+export function openScopedLobby({host,adapter,connect,admission,identity,requiresChoice=true,onChange=()=>{},makeTransport=createMatchTransport,makeScene=mountMatchScene}){
+ if(typeof requiresChoice!=='boolean'||!requiresChoice&&adapter?.cards)reject();
  if(typeof connect!=='string'||!admission?.sessionId||!admission?.playerToken||!admission?.attemptId||!admission?.matchId)reject();
  const binding={attemptId:admission.attemptId,matchId:admission.matchId,sessionId:admission.sessionId};
  let closed=false,online=false,fresh=false,latest=null,grant=null,playing=false,scene,transport;
  const valid=v=>v?.sessionId===binding.sessionId&&v.round===1&&Number.isSafeInteger(v.revision)&&acceptMatchSnapshot(latest,v);
- const state=()=>({connected:online&&fresh,choiceReady:online&&fresh&&latest?.phase==='waiting'&&latest.selection?.waiting===true,playing:online&&fresh&&!!grant&&latest?.phase==='playing',finished:!!grant&&latest?.phase==='finished',authorized:!!grant});
+ const state=()=>({connected:online&&fresh,choiceReady:online&&fresh&&latest?.phase==='waiting'&&(!requiresChoice||latest.selection?.waiting===true),playing:online&&fresh&&!!grant&&latest?.phase==='playing',finished:!!grant&&latest?.phase==='finished',authorized:!!grant});
  const notify=()=>{if(!closed)onChange(state())};
  function observe(v){
   if(closed||!valid(v))return false;
@@ -20,7 +21,7 @@ export function openScopedLobby({host,adapter,connect,admission,identity,onChang
  function choiceView(v){if(closed||!online||!fresh||!valid(v)||v.phase!=='waiting'||grant)reject();observe(v);return v}
  try{
   scene=makeScene(host,{adapter,identity,sendChoice:async q=>{
-   if(closed||!online||!fresh||grant||latest?.phase!=='waiting'||q.round!==latest.round)reject();
+   if(!requiresChoice||closed||!online||!fresh||grant||latest?.phase!=='waiting'||q.round!==latest.round)reject();
    return choiceView(await transport.choose(q))
   },sendInput:async q=>{
    if(closed||!online||!fresh||!grant||!playing||latest?.phase!=='playing'||q.round!==latest.round)return false;
