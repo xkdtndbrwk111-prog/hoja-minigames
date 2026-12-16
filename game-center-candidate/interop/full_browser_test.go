@@ -292,6 +292,8 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int,fault bool){
      for{err:=m.discover("s1",student);if err==nil{break};if time.Now().After(limit){t.Log("replacement discovery",err);return};time.Sleep(100*time.Millisecond)}
      sess:=m.sessions["s1"]
      if sess.Boot==old.ServerBoot||m.eligibleLocked("s1"){t.Log("unsafe discovery");return}
+     // Discovery may update the quarantine reason but not the original outcome.
+     refreshed,ok:=m.studentStartSnapshot(firstRoom);if !ok||!studentAborted(refreshed)||!reflect.DeepEqual(refreshed.StudentGate,old.StudentGate)||refreshed.ServerBoot!=old.ServerBoot||refreshed.ServerEpoch!=old.ServerEpoch{t.Log("old outcome changed during discovery");return};old=refreshed
      // Signed empty-host status, plus test-owned process lifecycle and a
      // fresh result store. The production Android supervisor is not involved.
      idle:=func()bool{
