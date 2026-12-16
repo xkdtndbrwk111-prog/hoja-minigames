@@ -75,7 +75,8 @@ func TestSchoolNativeLedgerBubble(t *testing.T){
   proofPath:=filepath.Join(dir,"proof.json")
   ledgerStep:=func(op string,proof map[string]any){t.Helper();raw,e:=json.Marshal(proof);if e!=nil{t.Fatal(e)};if e=os.WriteFile(proofPath,raw,0600);e!=nil{t.Fatal(e)};out,e:=exec.Command("node",script,op,fixture,proofPath).CombinedOutput();if e!=nil{t.Fatalf("ledger %s: %v %s",op,e,out)};t.Log(string(out))}
   ledgerStep("charge",binding)
-  var prepared struct{SessionID string;Started bool};if json.Unmarshal(must("prepare",map[string]any{"sessionId":session.SessionID,"delayMs":0}),&prepared)!=nil||prepared.SessionID!=session.SessionID||!prepared.Started{t.Fatal("signed start proof")}
+  var prepared struct{Round int;Phase string;StartAt *float64};if json.Unmarshal(must("prepare",map[string]any{"sessionId":session.SessionID,"delayMs":0}),&prepared)!=nil||prepared.Round!=1||prepared.Phase!="playing"||prepared.StartAt!=nil{t.Fatal("signed prepare proof",prepared)}
+  var live struct{SessionID,Phase string;Round int};if json.Unmarshal(must("status",map[string]any{}),&live)!=nil||live.SessionID!=session.SessionID||live.Phase!="playing"||live.Round!=1{t.Fatal("exact signed live status",live)}
   binding["matchId"]="match-native";binding["state"]="started";ledgerStep("started",binding)
   // Advance the actual engine deterministically, not a manufactured result.
   for i:=1;i<=tc.ms/1000+3;i++{h.mu.Lock();h.start=time.Now().Add(-time.Duration(i)*time.Second);v,e:=h.callLocked("tick","",nil);h.mu.Unlock();if e!=nil||!v.OK{t.Fatal("tick",e)}}
