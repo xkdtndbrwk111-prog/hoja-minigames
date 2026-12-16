@@ -12,8 +12,8 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
  function clear(){credential=null;choiceReady=false;picker?.destroy?.();picker=null;renderer?.destroy?.();renderer=null;mounted=false;started=false}
  function clean(){if(!['preparing','authorizing','starting','playing','recovering'].includes(state().phase))clear()}
  function failStart(){if(['authorizing','starting'].includes(state().phase))driver.engine(event('start-failed'));clean()}
- function validateMatch(){const s=state();if(s.phase==='starting'&&(!credential||s.active.grant.matchId!==credential.matchId)){failStart();throw Error('ADMISSION_GRANT_MISMATCH')}}
- async function exclusive(fn){check(!busy,'ADMISSION_BUSY');busy=true;try{return await fn()}finally{busy=false;clean()}}
+ function validateMatch(){const s=state();if(s.phase==='starting'&&!mounted&&(!credential||s.active.grant.matchId!==credential.matchId)){failStart();throw Error('ADMISSION_GRANT_MISMATCH')}}
+ async function exclusive(fn){check(!busy,'ADMISSION_BUSY');busy=true;try{await fn()}finally{busy=false;clean()}return snapshot()}
  function snapshot(){const s=state();return {phase:s.phase,attemptId:s.active?.attemptId??null,gameId:s.active?.gameId??null,admitted:!!credential,choiceReady,mounted,busy}}
  function prepare(selection,authorization){return exclusive(async()=>{
   check(state().phase==='center','BAD_PHASE');check(id(authorization?.admissionId)&&authorization.attemptId===selection.attemptId,'ADMISSION_AUTH_REQUIRED');
