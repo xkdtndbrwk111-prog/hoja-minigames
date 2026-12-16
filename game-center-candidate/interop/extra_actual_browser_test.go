@@ -66,7 +66,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  game,mode,duration,delay:=boundGame,"serve",10000,0
  hockeyFlag:=""
  switch os.Getenv("HOJA_EXTRA_GAME"){case "stairs":game,duration=stairsGame,40000;case "shop":game,duration=fishGame,120000;case "dance":game,duration=danceGame,63000;default:t.Fatal("unknown extra game")}
- if hockey||fault||!teacher||seats==4&&game!=fishGame||seats==22&&game!=stairsGame{t.Fatal("scaled teacher qualification game/capacity")}
+ if hockey||fault||teacher||seats==4&&game!=fishGame||seats==22&&game!=stairsGame{t.Fatal("scaled paid/zero qualification game/capacity")}
  cmd:=exec.Command(bin,mode)
  cmd.Env=append(os.Environ(),"HOJA_STUDENT_BIND="+student,"HOJA_POOL_CONFIG="+poolPath,"HOJA_CONTROL_CONFIG="+controlPath,"HOJA_RESULT_DIR="+resultDir,fmt.Sprintf("HOJA_HOST_SEATS=%d",seats),"HOJA_HOST_GAME="+game,"HOJA_HOCKEY_CLASS_POOL_CANDIDATE="+hockeyFlag,"HOJA_HOCKEY_EMBEDDED_STUDENT_CANDIDATE="+hockeyFlag,"HOJA_EXTRA_POOL_CANDIDATE=1","HOJA_EXTRA_SCOPED_CANDIDATE=1",fmt.Sprintf("HOJA_HOST_DURATION_MS=%d",duration),"HOJA_REUSABLE_HOST_CANDIDATE=0")
  if scoped{cmd.Env=append(cmd.Env,"HOJA_SCOPED_ADMISSION_CANDIDATE=1")}
@@ -83,9 +83,9 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  if !teacher{if e=m.reserveStudent(Room{ID:room,Server:"s1",Game:game,Seats:seats},"match1",true);e!=nil{t.Fatal(e)}}
  setup:=json.RawMessage(fmt.Sprintf(`{"mode":"individual","classes":[{"label":"가상","capacity":2}],"durationMs":%d,"expected":2}`,duration))
  nowMs:=m.now().UnixMilli()
- plan:=studentStartPlan{Fee:fee,DelayMS:delay,WarningAt:nowMs+180000,StopAt:nowMs+210000,StartBy:nowMs+60000}
+ plan:=studentStartPlan{Fee:fee,DelayMS:delay,WarningAt:nowMs+180000,StopAt:nowMs+210000,StartBy:nowMs+100000}
  numbers:=make([]int,seats);ids:=make([]string,seats);rosterStudents:=make([]auth.Student,seats)
- for i:=0;i<seats;i++{numbers[i]=3+2*i;ids[i]=fmt.Sprintf("s%02d",i+1);rosterStudents[i]=auth.Student{ID:ids[i],Number:numbers[i],Name:"가상"}}
+ for i:=0;i<seats;i++{numbers[i]=3+2*i;ids[i]=fmt.Sprintf("s%d",i+1);rosterStudents[i]=auth.Student{ID:ids[i],Number:numbers[i],Name:"가상"}}
  s,e:=auth.Open(filepath.Join(dir,"registered.json"),true,time.Now);if e!=nil{t.Fatal(e)}
  teacherIdentity:=auth.Teacher{Scope:auth.Scope{School:"school1",Class:"class1"},Verified:true}
  if e=s.SetRoster(teacherIdentity,strings.Repeat("a",64),rosterStudents);e!=nil{t.Fatal(e)}
@@ -150,7 +150,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  dispatches,reads,ends:=0,0,0
  board:=func(v ledgerProof)studentBoardCharge{return studentBoardCharge{State:v.State,MatchID:v.MatchID,TxID:v.TxID,ReceiptID:v.ReceiptID,RosterDigest:v.RosterDigest,PolicyRevision:v.PolicyRevision,Participants:v.Participants,Fee:v.Fee}}
  starter:=&studentMatchStarter{m:m,fresh:gate.fresh,charge:func(_ Room,c studentChargeIntent,dispatch bool)(studentBoardCharge,error){
-  if dispatch{dispatches++;l.call(t,"init",map[string]any{"n":2,"fee":fee,"matchId":"match1","gameId":game,"txId":c.TxID,"policyRevision":policyRevision},&init);l.proof(t,"charge",nil);return studentBoardCharge{},errStudentStartPending}
+  if dispatch{dispatches++;l.call(t,"init",map[string]any{"n":seats,"fee":fee,"matchId":"match1","gameId":game,"txId":c.TxID,"policyRevision":policyRevision},&init);l.proof(t,"charge",nil);return studentBoardCharge{},errStudentStartPending}
   reads++;return board(l.proof(t,"charge",map[string]any{"readOnly":true})),nil
  }}
  settler:=&studentMatchSettler{m:m,closeLobby:bridge.close,settle:func(_ Room,i studentSettlementIntent)(studentBoardCharge,error){
@@ -204,7 +204,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
    }
    if fault{
     if restarts!=1||chargeRestarts!=1||terminalRestarts!=0||faultRestarts!=1||dispatches!=1||reads!=1||ends!=2{t.Fatal("fault counters",restarts,chargeRestarts,terminalRestarts,faultRestarts,dispatches,reads,ends)}
-    debits:=2;if fee==0{debits=0}
+    debits:=seats;if fee==0{debits=0}
     r:=m.data.Rooms[firstRoom];if !studentAborted(r)||r.StudentGate.Abort.Status!="refunded"||!r.Quarantined||r.StudentGate.Settlement!=nil{t.Fatal("fault terminal invalid")}
     next:=m.data.Rooms[secondRoom]
     if !rearmed||secondCharges!=1||secondEnds!=1||!m.eligibleLocked("s1")||!next.Complete||next.Active||next.Quarantined||next.StudentGate.Settlement==nil||next.StudentGate.Payment==nil||next.StudentGate.Payment.TxID==r.StudentGate.Payment.TxID||next.ServerBoot==r.ServerBoot||next.StudentGate.Settlement.ReceiptID==r.StudentGate.Abort.ReceiptID{t.Fatal("second match terminal invalid",rearmed,secondCharges,secondEnds)}
@@ -216,16 +216,24 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
    }
    if restarts!=1||chargeRestarts!=1||terminalRestarts!=1{t.Fatal("missing restart",restarts,chargeRestarts,terminalRestarts)}
    if dispatches!=1||reads!=1||ends!=2{t.Fatal("transaction counts",dispatches,reads,ends)}
-   debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
+   debits:=seats;if fee==0{debits=0};l.balance(t,seats,40-fee,40-fee,debits,0)
    raw,err:=os.ReadFile(filepath.Join(l.dir,"intent.json"));var ledgerIntent struct{Q struct{GameID string}}
    if err!=nil||json.Unmarshal(raw,&ledgerIntent)!=nil||ledgerIntent.Q.GameID!=game{t.Fatal("wrong synthetic ledger game identity",err)}
    r:=m.data.Rooms[room];if r.StudentGate.Payment==nil||r.StudentGate.Payment.Fee!=fee||r.StudentGate.Payment.PolicyRevision!=policyRevision||r.StudentGate.Settlement==nil{t.Fatal("missing exact fee payment or settlement")}
+   if len(r.StudentGate.Preparation.Seats)!=seats||r.StudentGate.Payment.Participants!=seats||!r.Complete||r.Active||r.Quarantined{t.Fatal("scale payment or final roster")}
+   x,ok:=m.data.Results[r.ResultID];var env struct{RecordJSON string};var rec struct{Result json.RawMessage};var outcome struct{Rows []json.RawMessage}
+   if !ok||!x.Acked||!studentACKAllowed(m.data,r,x.ID,x.GameDigest)||json.Unmarshal(x.Payload,&env)!=nil||json.Unmarshal([]byte(env.RecordJSON),&rec)!=nil||json.Unmarshal(rec.Result,&outcome)!=nil||!exactExtraScopedResultRows(r,outcome.Rows)||len(outcome.Rows)!=seats{t.Fatal("scaled paid durable outcome")}
+   t.Log("REAL_BROWSER_PAID_SCALE_PASS",game,seats,"fee",fee,"debits",debits,"all exact signed rows, settlement and ACK")
    t.Logf("SCOPED_BROWSER_FEE_PASS: game=%s fee=%d debit entries=%d terminal receipt recorded",game,fee,debits)
    if !m.eligibleLocked("s1"){t.Fatal("host not released")}
    return
   case st:=<-stages:
    state:="error"
    switch st.op{
+   case "paid-heartbeat":
+    if teacher{break};if e=renew();e!=nil{t.Log("scale leisure renew",e);break}
+    m.mu.RLock();seen:=m.sessions["s1"].Seen;m.mu.RUnlock();if m.now().UnixMilli()-seen>=5000{if e=m.discover("s1",student);e!=nil{t.Log("scale discover",e);break}}
+    state="renewed"
    case "teacher-heartbeat":
     if !teacher{break}
     n:=m.now().UnixMilli();teacherOffer.Sequence++;teacherOffer.IssuedAt=n;teacherOffer.ValidUntil=n+25000
@@ -355,15 +363,15 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
     }()
    case "freeze":
     if e=renew();e!=nil{t.Log("policy renew",e);break}
-    if e=gate.assign(room,st.id,4);e!=nil{t.Log("assign",e);break}
+    if e=gate.assign(room,st.id,2*seats);e!=nil{t.Log("assign",e);break}
     // The host roster is generated from the frozen authenticated allocation,
     // not from browser data or a test-supplied attempt ID.
     a:=m.data.Rooms[room].StudentGate.Admission
     if _,e=m.controlSetup(room,setup);e==nil{t.Fatal("unlinked setup accepted")}
     roster:=[]map[string]any{};for _,x:=range a.Members{roster=append(roster,map[string]any{"number":x.Number,"name":x.Name})}
-    raw,_:=json.Marshal(map[string]any{"mode":"individual","classes":[]any{map[string]any{"label":"가상","capacity":2,"roster":roster}},"durationMs":duration,"expected":2})
+    raw,_:=json.Marshal(map[string]any{"mode":"individual","classes":[]any{map[string]any{"label":"가상","capacity":seats,"roster":roster}},"durationMs":duration,"expected":seats})
     if _,e=m.controlSetup(room,raw);e!=nil{t.Log("setup",e);break}
-    if e=m.prepareStudentAdmission(room,4,policyRevision,nowMs+110000,true);e!=nil{t.Log("prepare",e);break}
+    if e=m.prepareStudentAdmission(room,2*seats,policyRevision,nowMs+110000,true);e!=nil{t.Log("prepare",e);break}
     state="frozen"
    case "restart":
     // No request served while reconstructing the P5 and phone API objects.
@@ -394,7 +402,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
     func(){
      defer endpointMu.Unlock()
      before,ok:=m.studentStartSnapshot(room);if !ok||before.StudentGate.ChargeIntent==nil||before.StudentGate.Payment!=nil||before.Active||dispatches!=1||reads!=0||ends!=0||chargeRestarts!=0{t.Log("unexpected charge restart state");return}
-     debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
+     debits:=seats;if fee==0{debits=0};l.balance(t,seats,40-fee,40-fee,debits,0)
      next,err:=openMain(filepath.Join(dir,"p5.json"),cfg);if err!=nil{t.Log("charge reopen",err);return}
      if err=next.discover("s1",student);err!=nil{t.Log("charge rediscover",err);return}
      m=next
@@ -514,7 +522,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
     func(){
      defer endpointMu.Unlock()
      before,ok:=m.studentStartSnapshot(room);if !ok||!before.Complete||before.StudentGate.SettlementIntent==nil||before.StudentGate.Settlement!=nil||ends!=1||dispatches!=1||reads!=1||terminalRestarts!=0{t.Log("unexpected terminal restart state");return}
-     debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
+     debits:=seats;if fee==0{debits=0};l.balance(t,seats,40-fee,40-fee,debits,0)
      next,err:=openMain(filepath.Join(dir,"p5.json"),cfg);if err!=nil{t.Log("terminal reopen",err);return}
      if err=next.discover("s1",student);err!=nil{t.Log("terminal rediscover",err);return}
      m=next

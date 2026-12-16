@@ -35,7 +35,7 @@ async function stage(op,id=''){const r=await fetch(phoneBase+'/__fixture/stage',
 const contexts=[],pages=[],errors=[],requests=Array(seats).fill(0),started=Array(seats).fill(0),tokens=[],attempts=[];
 async function openPages(roomId,suffix){
  for(let i=0;i<seats;i++){
-  if(i%3===0)assert.equal(await stage('teacher-heartbeat'),'renewed');
+  if(i%3===0)assert.equal(await stage('paid-heartbeat'),'renewed');
   const selection={requestId:'consent'+suffix+i,gameId:game,mode:'friends',roomId};
   const c={game,number:numbers[i],name:'가상',selection,teacher};
   const ctx=await browser.newContext({viewport:{width:1024,height:768}});contexts.push(ctx);const p=await ctx.newPage();pages.push(p);
@@ -72,29 +72,38 @@ async function assertControls(){
  await poll(()=>pages[server].locator('.probe-field button').count().then(n=>n>0),'service order controls',30000,100);
 }
 try{
- assert.ok(teacher&&!fault);await openPages('unused','scale');
- assert.equal(new Set(attempts).size,seats);assert.equal(new Set(tokens).size,seats);
- for(let i=0;i<seats;i++){const p=pages[i],s=await p.evaluate(()=>test.snapshot());assert.equal(s.phase,'preparing');assert.equal(s.choiceReady,true);assert.ok(!(await p.evaluate(()=>test.journal())).includes(tokens[i]));}
- assert.deepEqual(requests,Array(seats).fill(0));
- assert.equal(await stage('teacher-start'),'started');
- await Promise.all(pages.map(async p=>{
-  await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='starting'},'scale grant');
-  await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='playing'},'scale playing');
-  await p.locator('.probe-game').waitFor();
+ assert.ok(!teacher&&!fault);
+ for(const c of clients){const v=await c.getContext();assert.equal(v.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);assert.equal(v.coinBalance,40)}
+ const room=(await clients[0].createRoom({requestId:'create',gameId:game,capacity:seats})).room,roomId=room.roomId;let rev=1;
+ for(let i=1;i<seats;i++){if(i%3===0)assert.equal(await stage('paid-heartbeat'),'renewed');await clients[i].joinRoom({requestId:'join'+i,roomId,expectedRevision:rev++})}
+ for(let i=0;i<seats;i++){if(i%3===0)assert.equal(await stage('paid-heartbeat'),'renewed');await clients[i].ready({requestId:'r'+i,roomId,expectedRevision:rev++,ready:true})}
+ assert.equal(rev,2*seats);
+ assert.equal(await stage('freeze',roomId),'frozen');
+ const before=await Promise.all(clients.map(c=>c.getRoomPreparation({roomId})));assert.ok(before.every(v=>v.state==='ready'));
+ const beforeViews=await Promise.all(clients.map(c=>c.listRooms({gameId:game,scope:'class'})));
+ assert.equal(beforeViews[0].rooms[0].owner,true);assert.deepEqual(beforeViews[0].rooms[0].members.map(x=>x.number),numbers);
+ assert.equal(await stage('restart'),'restored');
+ assert.deepEqual(await Promise.all(clients.map(c=>c.getRoomPreparation({roomId}))),before);
+ assert.deepEqual(await Promise.all(clients.map(c=>c.listRooms({gameId:game,scope:'class'}))),beforeViews);
+ await openPages(roomId,'scale');assert.equal(new Set(attempts).size,seats);assert.equal(new Set(tokens).size,seats);assert.deepEqual(attempts,before.map(v=>v.attemptId));
+ for(let i=0;i<seats;i++){await pages[i].evaluate(()=>test.ready());if(i===0)assert.equal(await stage('start'),'pending');}
+ assert.equal(await stage('start'),'pending');
+ assert.equal(await stage('charge-restart'),'restored');
+ for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'authorizing');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
+ assert.equal(await stage('start'),'started');
+ await new Promise(r=>setTimeout(r,800));
+ await Promise.all(pages.map(async(p,i)=>{
+  assert.equal(await p.locator('.hoja-game-viewport').count(),0);await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'starting');await p.evaluate(()=>test.launch());await poll(()=>p.evaluate(()=>test.snapshot().lobby.playing),'live view');await p.evaluate(()=>test.playing());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');await p.locator('.probe-game').waitFor();assert.ok(!(await p.evaluate(()=>test.journal())).includes(tokens[i]));
  }));
- assert.deepEqual(started,Array(seats).fill(1));await assertControls();
- console.log('ALL_BROWSER_INPUT_READY',game,seats);
- await poll(async()=>{const x=await stage('teacher-finish');assert.ok(['pending','free'].includes(x),x);return x==='free'},'scaled actual result',155000,500);
+ assert.deepEqual(requests,Array(seats).fill(1));assert.deepEqual(started,Array(seats).fill(1));await assertControls();
+ console.log('ALL_PAID_BROWSER_INPUT_READY',game,seats,fee);
+ await poll(async()=>{const x=await stage('finish');if(x==='result-ready')return true;assert.equal(x,'pending');return false},'actual scale paid result',155000,500);
+ for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling')}
+ assert.equal(await stage('finish-terminal-restart'),'settled');
  const receipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]})));
- assert.ok(receipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='free'&&v.receipt.attemptId===attempts[i]&&v.receipt.matchId==='teacher-match1'));
+ assert.ok(receipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='settled'&&v.receipt.attemptId===attempts[i]&&v.receipt.matchId==='match1'));
  assert.equal(new Set(receipts.map(v=>v.receipt.receiptId)).size,1);
- assert.equal(await stage('teacher-terminal-restart'),'restored');
- assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]}))),receipts);
- await Promise.all(pages.map(async p=>{
-  await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
-  await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');
-  await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');
- }));
- assert.deepEqual(requests,Array(seats).fill(0));assert.deepEqual(errors,[]);
- console.log('ALL_BROWSER_TERMINAL_RETURN_PASS',game,seats);
+ await Promise.all(pages.map(async p=>{await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center')}));
+ assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms.length,0);assert.equal((await clients[0].createRoom({requestId:'next',gameId:game,capacity:seats})).room.state,'open');assert.deepEqual(errors,[]);
+ console.log('ALL_PAID_BROWSER_TERMINAL_RETURN_PASS',game,seats,fee);
 }finally{for(const c of contexts)await c.close();await browser.close()}
