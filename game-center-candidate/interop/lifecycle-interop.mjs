@@ -41,12 +41,10 @@ for(const r of rigs){
  const grantId=r.driver.snapshot().active.grant.grantId;
  await r.review.playing({attemptId:r.attemptId,grantId});assert.equal(r.input,1);assert.equal(r.review.snapshot().phase,'playing');
  assert.ok(!JSON.stringify(r.saved).includes(r.ad.playerToken));
- // Test-only trusted host-end event; actual host-end delivery is still open.
- r.driver.authority({type:'host-end',attemptId:r.attemptId,matchId:'match1',reason:'normal'});
- await r.review.reconcile();assert.equal(r.review.snapshot().phase,'settling')
+ await r.review.pollHostEnd();assert.equal(r.review.snapshot().phase,'playing')
 }
 assert.equal(await stage('finish'),'pending');
-for(const r of rigs){await r.review.reconcile();assert.equal(r.review.snapshot().phase,'settling')}
+for(const r of rigs){await r.review.pollHostEnd();assert.equal(r.review.snapshot().phase,'settling');await r.review.reconcile();assert.equal(r.review.snapshot().phase,'settling')}
 assert.equal(await stage('finish'),'settled');
 for(const r of rigs){await r.review.reconcile();assert.equal(r.review.snapshot().phase,'result');assert.equal(r.driver.snapshot().active.receipt.status,'settled');assert.equal(r.destroyed,1);r.driver.ui({type:'return',attemptId:r.attemptId});assert.equal(r.review.snapshot().phase,'center')}
 assert.equal(calls.filter(x=>x.op==='requestStart').length,2);assert.equal(calls.filter(x=>x.op==='started').length,2);
