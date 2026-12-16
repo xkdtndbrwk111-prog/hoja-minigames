@@ -30,6 +30,11 @@ func TestExtraScopedTwentyTwoSeatCandidate(t *testing.T){
   tlsSrv:=httptest.NewTLSServer(c.handler());defer tlsSrv.Close();c.cfg.Bind=tlsSrv.Listener.Addr().String()
   res:=hostToken()
   call:=func(op,command string,payload any)poolcontrol.Response{
+   // Host limit is 32 signed requests/s; the test deliberately issues
+   // three requests per seat (issue/replay/duplicate), not one. Pace the
+   // artificial burst without altering the production limiter or retrying
+   // any ambiguous mutation. 22 sockets remain connected concurrently.
+   time.Sleep(40*time.Millisecond)
    raw:=signedControl(key,h.boot,command,hostToken(),op,res,payload)
    resp,e:=tlsSrv.Client().Post(tlsSrv.URL+poolcontrol.Path,"application/json",bytes.NewReader(raw));if e!=nil{t.Fatal(e)};defer resp.Body.Close()
    var out poolcontrol.Response;var sent poolcontrol.Request
