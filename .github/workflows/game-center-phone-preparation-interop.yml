@@ -1,0 +1,36 @@
+name: Game center Go preparation interoperability
+on:
+  push:
+    branches: [candidate/game-center-phone-client-20261216]
+permissions:
+  contents: read
+jobs:
+  preparation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: frontend
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: b6126095e80e556c5e25c4d4fb3d824d15aaa279
+          persist-credentials: false
+          path: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: |
+          test "$(git -C backend rev-parse HEAD)" = "b6126095e80e556c5e25c4d4fb3d824d15aaa279"
+          cp frontend/game-center-candidate/interop/preparation_test.go backend/tools/serverpool-p5/frontend_preparation_test.go
+      - working-directory: backend/tools/serverpool-p5
+        env:
+          HOJA_PREPARATION_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/preparation-interop.mjs
+        run: go test -race -tags hockeyclass -count=1 -v -run '^TestFrontendPreparationInterop$' ./...
+      - run: git -C backend diff --exit-code
