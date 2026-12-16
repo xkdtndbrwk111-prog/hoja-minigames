@@ -38,3 +38,4 @@ jobs:
       - run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-phone/node_modules/playwright/index.mjs"
           node game-center-candidate/phone-lobby-browser.mjs
+          node game-center-candidate/phone-admission-browser.test.mjs
