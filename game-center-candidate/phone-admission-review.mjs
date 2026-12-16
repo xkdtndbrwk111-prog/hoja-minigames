@@ -7,11 +7,11 @@ const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,96}$/.test(x);
 const check=(v,m)=>{if(!v)throw Error(m)};
 export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyHostBarrier,mountRenderer,now}){
  check([preparePicker,verifyHostBarrier,mountRenderer].every(f=>typeof f==='function'),'MISSING_REVIEW_PORT');
- let preparation=null,credential=null,picker=null,renderer=null,busy=false,mounted=false,choiceReady=false,started=false;
+ let retrySelection=null,preparation=null,credential=null,picker=null,renderer=null,busy=false,mounted=false,choiceReady=false,started=false;
  const state=()=>driver.snapshot(),active=()=>state().active;
  const event=(type,extra={})=>({type,attemptId:active()?.attemptId,...extra});
  const same=(key,phase)=>active()?.attemptId===key&&state().phase===phase;
- function clear(){preparation=null;credential=null;choiceReady=false;picker?.destroy?.();picker=null;renderer?.destroy?.();renderer=null;mounted=false;started=false}
+ function clear(){retrySelection=null;preparation=null;credential=null;choiceReady=false;picker?.destroy?.();picker=null;renderer?.destroy?.();renderer=null;mounted=false;started=false}
  function clean(){if(!['preparing','authorizing','starting','playing','recovering'].includes(state().phase))clear()}
  function failStart(){if(['authorizing','starting'].includes(state().phase))driver.engine(event('start-failed'));clean()}
  function validateMatch(){const s=state();if(s.phase==='starting'&&!mounted&&(!credential||s.active.grant.matchId!==credential.matchId)){failStart();throw Error('ADMISSION_GRANT_MISMATCH')}}
@@ -20,10 +20,13 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
  function prepare(selection,authorization){return exclusive(async()=>{
   check(state().phase==='center','BAD_PHASE');if(authorization!==undefined)check(id(authorization?.admissionId)&&authorization.attemptId===selection.attemptId,'ADMISSION_AUTH_REQUIRED');
   else check(typeof now==='function'&&Object.hasOwn(HOST_GAME,selection.gameId),'ADMISSION_AUTH_REQUIRED');
-  clear();await bridge.select(selection);const key=selection.attemptId;
+  clear();await bridge.select(selection);await resolvePreparation(selection,authorization);
+ })}
+ async function resolvePreparation(selection,authorization){
+  const key=selection.attemptId;let reading=false;
   try{
    if(authorization===undefined){
-    const p=await phone.getAdmissionPreparation({attemptId:key});
+    reading=true;const p=await phone.getAdmissionPreparation({attemptId:key});reading=false;retrySelection=null;
     check(same(key,'preparing'),'STALE_ATTEMPT');
     if(p.state==='denied'){driver.ui(event('cancel'));return snapshot()}
     check(p.gameId===HOST_GAME[selection.gameId]&&p.expiresAt>now(),'ADMISSION_PREPARATION_INVALID');
@@ -37,7 +40,14 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
    // Only the original character picker / mock lobby is allowed here. No playerToken or live game.
    picker=preparePicker({gameId:selection.gameId,onReady:value=>{if(same(key,'preparing')&&credential)choiceReady=value===true}});
    return snapshot();
-  }catch(e){if(same(key,'preparing'))driver.ui(event('cancel'));clear();throw Error(e.message==='PHONE_UNKNOWN'?'ADMISSION_UNKNOWN':'ADMISSION_PREPARE_FAILED')}
+  }catch(e){
+   if(reading&&e.message==='PHONE_UNKNOWN'&&same(key,'preparing')){retrySelection={...selection};throw Error('ADMISSION_UNKNOWN')}
+   if(same(key,'preparing'))driver.ui(event('cancel'));clear();throw Error(e.message==='PHONE_UNKNOWN'?'ADMISSION_UNKNOWN':'ADMISSION_PREPARE_FAILED')
+  }
+ }
+ function retryPreparation(){return exclusive(async()=>{
+  check(retrySelection&&same(retrySelection.attemptId,'preparing')&&!credential,'ADMISSION_RETRY_UNAVAILABLE');
+  await resolvePreparation(retrySelection,undefined);
  })}
  function ready(){return exclusive(async()=>{
   check(state().phase==='preparing'&&credential&&choiceReady,'ADMISSION_NOT_READY');
@@ -70,5 +80,5 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
  function cancel(){check(!busy,'ADMISSION_BUSY');if(['preparing','authorizing'].includes(state().phase))driver.ui(event('cancel'));else if(state().phase==='starting')failStart();clean();return snapshot()}
  function tick(){driver.tick();clean();return snapshot()}
  function dispose(){check(!busy,'ADMISSION_BUSY');clear()}
- return Object.freeze({prepare,ready,reconcile,launch,playing,cancel,tick,dispose,snapshot});
+ return Object.freeze({prepare,retryPreparation,ready,reconcile,launch,playing,cancel,tick,dispose,snapshot});
 }
