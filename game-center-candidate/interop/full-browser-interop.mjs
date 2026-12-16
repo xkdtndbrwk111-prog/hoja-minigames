@@ -20,14 +20,14 @@ const driver=createLaunchDriver({journal:{load:()=>saved,save:x=>{saved=structur
 const phone=createPhoneClient({transport:async(op,q)=>{const r=await fetch('/__gc/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)});if(!r.ok)throw Error('fixture');return r.json()}});
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
 const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'ws://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
-window.test={prepare:()=>review.prepare(c.selection),snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:c.selection.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:c.selection.attemptId}),dispose:()=>review.dispose(),journal:()=>JSON.stringify(saved)};
+window.test={prepare:()=>review.prepareRoom(c.selection),snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>review.dispose(),journal:()=>JSON.stringify(saved)};
 `;
 
 const {createPhoneClient}=await import('../phone-client.mjs');
 const headers=i=>({'Content-Type':'application/json','X-Fixture-Browser':i?'b':'a'});
 const clients=[0,1].map(i=>createPhoneClient({transport:async(op,q)=>{const r=await fetch(phoneBase+'/candidate/v1/'+op,{method:'POST',headers:headers(i),body:JSON.stringify(q)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}}));
 async function stage(op,id=''){const r=await fetch(phoneBase+'/__fixture/stage',{method:'POST',headers:{'Content-Type':'application/json','X-Fixture-Driver':'test-only'},body:JSON.stringify({op,id})});assert.ok(r.ok);return (await r.json()).state}
-const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],tokens=[];
+const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],tokens=[],attempts=[];
 try{
  for(const client of clients){const v=await client.getContext();assert.equal(v.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);assert.equal(v.coinBalance,40)}
  const room=(await clients[0].createRoom({requestId:'create',gameId:game,capacity:2})).room,roomId=room.roomId;
@@ -36,7 +36,7 @@ try{
  await clients[1].ready({requestId:'r2',roomId,expectedRevision:3,ready:true});
  assert.equal(await stage('freeze',roomId),'frozen');
  for(let i=0;i<2;i++){
-  const selection={requestId:'consent'+i,attemptId:'a'+(i+1),gameId:game,mode:'friends',roomId};
+  const selection={requestId:'consent'+i,gameId:game,mode:'friends',roomId};
   const c={game,number:Number(i?n2:n1),name:'가상',selection};
   const ctx=await browser.newContext({viewport:{width:1024,height:768}});contexts.push(ctx);const p=await ctx.newPage();pages.push(p);
   p.on('pageerror',e=>{errors.push(e.message);console.error('browser page error',e.message)});p.on('response',r=>{if(r.status()>=400)console.error('browser HTTP',r.status(),new URL(r.url()).pathname)});
@@ -47,7 +47,8 @@ try{
    if(k==='config')return route.fulfill({json:c});
    const r=await fetch(phoneBase+'/candidate/v1/'+k,{method:'POST',headers:headers(i),body:route.request().postData()});
    const v=await r.json();if(k==='requestStart')requests[i]++;if(k==='started')started[i]++;
-   if(k==='admission'&&v.state==='ready')tokens[i]=v.playerToken;
+   if(k==='getRoomPreparation'&&v.state==='ready'){assert.ok(/^[a-f0-9]{48}$/.test(v.attemptId));attempts[i]=v.attemptId}
+   if(k==='admission'&&v.state==='ready'){assert.equal(v.attemptId,attempts[i]);tokens[i]=v.playerToken}
    return route.fulfill({status:r.status,json:v});
   });
   await p.goto(base+'/__gc/index.html');await p.waitForFunction(()=>!!window.test);await p.evaluate(()=>test.prepare());
@@ -55,6 +56,7 @@ try{
   await poll(()=>p.locator('.picker-status').textContent().then(s=>s.includes('현재 선택:')&&!s.includes('랜덤')),'choice ack');
   assert.equal(await p.locator('.hoja-game-viewport').count(),0);
  }
+ assert.equal(attempts.length,2);assert.notEqual(attempts[0],attempts[1]);
  await pages[0].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
  await pages[1].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
  for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'authorizing');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
@@ -72,5 +74,5 @@ try{
  for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center')}
  assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms.length,0);
  assert.equal((await clients[0].createRoom({requestId:'new',gameId:game,capacity:2})).room.state,'open');
- assert.deepEqual(errors,[]);console.log('PHONE_P5_ACTUAL_SCOPED_BROWSER_PASS '+game+' fee='+fee+' real registered admission, two Chromium seats, actual signed grant/barrier, original renderer, actual timer result, lost charge/settlement response, return/new room');
+ assert.deepEqual(errors,[]);console.log('PHONE_P5_ACTUAL_SCOPED_BROWSER_PASS '+game+' fee='+fee+' server-assigned attempt, real registered admission, two Chromium seats, actual signed grant/barrier, original renderer, actual timer result, lost charge/settlement response, return/new room');
 }finally{for(const c of contexts)await c.close();await browser.close()}

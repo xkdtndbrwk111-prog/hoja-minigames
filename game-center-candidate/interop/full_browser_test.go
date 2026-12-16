@@ -72,18 +72,8 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
  room:=strings.Repeat("3",48)
  if e=m.reserveStudent(Room{ID:room,Server:"s1",Game:game,Seats:seats},"match1",true);e!=nil{t.Fatal(e)}
  setup:=json.RawMessage(fmt.Sprintf(`{"mode":"individual","classes":[{"label":"가상","capacity":2}],"durationMs":%d,"expected":2}`,duration))
- if scoped{
-  a:=scopedAdmission{School:"school1",Class:"class1",Members:[]scopedStudent{{StudentID:"s1",AttemptID:"a1",Number:3,Name:"가상",RequestID:strings.Repeat("a",48)},{StudentID:"s2",AttemptID:"a2",Number:25,Name:"가상",RequestID:strings.Repeat("b",48)}}}
-  if hockey{a.Members[0].Number=1;a.Members[1].Number=2}
-  a.RosterDigest=scopedDigest(a.Members)
-  if e=m.configureScopedAdmission(room,a,true);e!=nil{t.Fatal(e)}
-  if _,e=m.controlSetup(room,setup);e==nil{t.Fatal("unlinked setup accepted")}
-  setup=json.RawMessage(fmt.Sprintf(`{"mode":"individual","classes":[{"label":"가상","capacity":2,"roster":[{"number":%d,"name":"가상"},{"number":%d,"name":"가상"}]}],"durationMs":%d,"expected":2}`,a.Members[0].Number,a.Members[1].Number,duration))
- }
- if _,e=m.controlSetup(room,setup);e!=nil{t.Fatal("setup",e)}
  nowMs:=m.now().UnixMilli()
  plan:=studentStartPlan{Fee:fee,DelayMS:delay,WarningAt:nowMs+180000,StopAt:nowMs+210000,StartBy:nowMs+60000}
- if e:=m.prepareStudentAdmission(room,4,"policy1",nowMs+110000,true);e!=nil{t.Fatal(e)}
  n1,n2:=3,25;if hockey{n1,n2=1,2}
  s,_,tokens:=registeredAdmissionFixture(t,m,room,game,n1,n2)
  registered:=func(p auth.Principal,r Room)bool{
@@ -148,7 +138,20 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
   case st:=<-stages:
    state:="error"
    switch st.op{
-   case "freeze":if bridge.bind(room,st.id)==nil{state="frozen"}
+   case "freeze":
+    verify:=func(p auth.Principal,n int,name string)bool{
+     for _,token:=range tokens{who,self,e:=s.Authenticate(token);if e==nil&&who==p&&self.Number==n&&self.Name==name{return true}};return false
+    }
+    if e=bridge.assign(room,st.id,4,verify);e!=nil{t.Log("assign",e);break}
+    // The host roster is generated from the frozen authenticated allocation,
+    // not from browser data or a test-supplied attempt ID.
+    a:=m.data.Rooms[room].StudentGate.Admission
+    if _,e=m.controlSetup(room,setup);e==nil{t.Fatal("unlinked setup accepted")}
+    roster:=[]map[string]any{};for _,x:=range a.Members{roster=append(roster,map[string]any{"number":x.Number,"name":x.Name})}
+    raw,_:=json.Marshal(map[string]any{"mode":"individual","classes":[]any{map[string]any{"label":"가상","capacity":2,"roster":roster}},"durationMs":duration,"expected":2})
+    if _,e=m.controlSetup(room,raw);e!=nil{t.Log("setup",e);break}
+    if e=m.prepareStudentAdmission(room,4,"policy1",nowMs+110000,true);e!=nil{t.Log("prepare",e);break}
+    state="frozen"
    case "start":if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}else{t.Logf("start discovery failed: %v",e)}
    case "finish":
     // Do not rediscover on each result poll (the host limits discovery
