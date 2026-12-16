@@ -1,0 +1,268 @@
+name: Game center pinned full regression qualification
+on:
+  push:
+    branches: [candidate/game-center-regression-20261216]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  solo-ui:
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [stairs, shop, bubble, hockey, dance]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5d6265bb87847d8bc0dee3a34f1eca3ed45313bc
+          path: frontend
+          persist-credentials: false
+      - run: test "$(git -C frontend rev-parse HEAD)" = "5d6265bb87847d8bc0dee3a34f1eca3ed45313bc"
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: 8ff74459b9e7966cc566905f678239d41099149a
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: |
+          test "$(git -C backend rev-parse HEAD)" = "8ff74459b9e7966cc566905f678239d41099149a"
+          game="${{ matrix.game }}"
+          builder="$game"
+          if [ "$game" = stairs ]; then builder=original; fi
+          python3 "frontend/game-center-candidate/build-solo-$builder-lab.py" "$RUNNER_TEMP/solo-original.html"
+          cp frontend/game-center-candidate/interop/unified_dom_https_test.go backend/tools/game-center-student-auth-candidate/coordinator/frontend_solo_https_test.go
+          npm install --prefix "$RUNNER_TEMP/hoja-solo" --no-save --ignore-scripts playwright@1.51.1
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.list ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.list /tmp/hoja-microsoft-prod.list; fi
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.sources ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.sources /tmp/hoja-microsoft-prod.sources; fi
+          "$RUNNER_TEMP/hoja-solo/node_modules/.bin/playwright" install chromium --with-deps
+      - working-directory: backend/tools/game-center-student-auth-candidate
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-solo/node_modules/playwright/index.mjs"
+          export HOJA_SOLO_FRONT="$GITHUB_WORKSPACE/frontend/game-center-candidate"
+          export HOJA_SOLO_GAME="${{ matrix.game }}"
+          export HOJA_SOLO_HTML="$RUNNER_TEMP/solo-original.html"
+          go test -race -count=1 -v ./coordinator -run '^TestUnifiedDOMHTTPS$'
+      - run: |
+          git -C backend diff --exit-code
+          git -C frontend diff --exit-code -- src index.html
+  same-class:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [ScopedBrowser, TeacherLobby]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 03aa251a355a5dd0f723c00a5781e2880f5d1968
+          persist-credentials: false
+          path: frontend
+      - run: test "$(git -C frontend rev-parse HEAD)" = "03aa251a355a5dd0f723c00a5781e2880f5d1968"
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: 7db4af5dd4763491a575314a3d20b650ef8b9252
+          persist-credentials: false
+          path: backend
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/hoja-minigames
+          ref: 7957ee85a9af77b50c6e5031c46223a82344cc00
+          persist-credentials: false
+          path: game-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Build local host and pack candidate browser files
+        working-directory: game-source
+        run: |
+          node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          node multiplayer/go-engine-probe/pack-web.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/platform/match-scene.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/advanced/bubble-adapter.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/hockey-student/hockey-adapter.mjs
+          cd multiplayer/go-engine-probe
+          go mod tidy && go mod verify
+          go build -trimpath -o engine-linux-amd64 .
+      - name: Install pinned browser runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hoja-full" --no-save --ignore-scripts playwright@1.51.1
+          # Microsoft packages are not used by this test; avoid unrelated apt feed outages.
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.list ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.list /tmp/hoja-microsoft-prod.list; fi
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.sources ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.sources /tmp/hoja-microsoft-prod.sources; fi
+          "$RUNNER_TEMP/hoja-full/node_modules/.bin/playwright" install chromium --with-deps
+      - run: |
+          test "$(git -C backend rev-parse HEAD)" = "7db4af5dd4763491a575314a3d20b650ef8b9252"
+          test "$(git -C game-source rev-parse HEAD)" = "7957ee85a9af77b50c6e5031c46223a82344cc00"
+          cp frontend/game-center-candidate/interop/full_browser_test.go backend/tools/serverpool-p5/frontend_full_browser_test.go
+      - name: Actual two-browser games and P5 lifecycle
+        working-directory: backend/tools/serverpool-p5
+        env:
+          HOJA_FULL_BROWSER_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/full-browser-interop.mjs
+          HOJA_REAL_GAME: ${{ github.workspace }}/game-source/multiplayer/go-engine-probe/engine-linux-amd64
+          HOJA_TEST_SCOPED: '1'
+          HOJA_TEST_SUITE: ${{ matrix.suite }}
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-full/node_modules/playwright/index.mjs"
+          # Each suite retains all original game/fee subtests and real match durations.
+          # Separate package deadlines prevent cumulative 90-second hockey games exhausting Go's default timeout.
+          go test -race -tags 'hockeyclass extrascoped' -count=1 -timeout=8m -v -run "^TestFrontendActual${HOJA_TEST_SUITE}$" ./...
+      - run: git -C backend diff --exit-code
+  school-bubble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4c5003005a5886c9c8e9ddbee4bc6dab84051237
+          path: frontend
+          persist-credentials: false
+      - run: test "$(git -C frontend rev-parse HEAD)" = "4c5003005a5886c9c8e9ddbee4bc6dab84051237"
+      - uses: actions/checkout@v4
+        with:
+          ref: 7957ee85a9af77b50c6e5031c46223a82344cc00
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: b3f0d162ee86107eb439c882a31b900fdffe1c86
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: |
+          test "$(git -C host rev-parse HEAD)" = "7957ee85a9af77b50c6e5031c46223a82344cc00"
+          cp frontend/game-center-candidate/interop/school_native_ledger_test.go host/multiplayer/go-engine-probe/frontend_school_native_test.go
+      - working-directory: host
+        run: |
+          node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          node multiplayer/go-engine-probe/pack-web.mjs
+      - working-directory: host/multiplayer/go-engine-probe
+        run: |
+          cp go.mod "$RUNNER_TEMP/school-host.mod"
+          go mod tidy -modfile="$RUNNER_TEMP/school-host.mod"
+          go mod verify -modfile="$RUNNER_TEMP/school-host.mod"
+      - working-directory: host/multiplayer/go-engine-probe
+        run: go test -modfile="$RUNNER_TEMP/school-host.mod" -race -count=1 -v -run '^TestSchoolNativeLedgerBubble$' .
+        env:
+          HOJA_SCHOOL_PROJECTION: ${{ github.workspace }}/frontend/game-center-candidate/school-native-ledger.mjs
+          HOJA_LEDGER_ROOT: ${{ github.workspace }}/backend
+      - run: |
+          git -C host diff --exit-code
+          git -C backend diff --exit-code
+  school-hockey:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f0b0d15a04af0b254ec33e87be53cdfa24ce48f9
+          path: frontend
+          persist-credentials: false
+      - run: test "$(git -C frontend rev-parse HEAD)" = "f0b0d15a04af0b254ec33e87be53cdfa24ce48f9"
+      - uses: actions/checkout@v4
+        with:
+          ref: 7957ee85a9af77b50c6e5031c46223a82344cc00
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: b3f0d162ee86107eb439c882a31b900fdffe1c86
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: |
+          test "$(git -C host rev-parse HEAD)" = "7957ee85a9af77b50c6e5031c46223a82344cc00"
+          cp frontend/game-center-candidate/interop/school_native_hockey_ledger_test.go host/multiplayer/go-engine-probe/frontend_school_native_test.go
+      - working-directory: host
+        run: |
+          node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          node multiplayer/go-engine-probe/pack-web.mjs
+      - working-directory: host/multiplayer/go-engine-probe
+        run: |
+          cp go.mod "$RUNNER_TEMP/school-host.mod"
+          go mod tidy -modfile="$RUNNER_TEMP/school-host.mod"
+          go mod verify -modfile="$RUNNER_TEMP/school-host.mod"
+      - working-directory: host/multiplayer/go-engine-probe
+        run: go test -modfile="$RUNNER_TEMP/school-host.mod" -race -count=1 -v -run '^TestSchoolNativeLedgerHockey$' .
+        env:
+          HOJA_SCHOOL_PROJECTION: ${{ github.workspace }}/frontend/game-center-candidate/school-native-hockey-ledger.mjs
+          HOJA_LEDGER_ROOT: ${{ github.workspace }}/backend
+      - run: |
+          git -C host diff --exit-code
+          git -C backend diff --exit-code
+  school-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 03a7eb0a8bdeab6a8a5229fbe1db4eee6ce47f14
+          path: frontend
+          persist-credentials: false
+      - run: test "$(git -C frontend rev-parse HEAD)" = "03a7eb0a8bdeab6a8a5229fbe1db4eee6ce47f14"
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: b3f0d162ee86107eb439c882a31b900fdffe1c86
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node frontend/game-center-candidate/school-match-plan.test.mjs
+      - run: node frontend/game-center-candidate/school-seat-projection.test.mjs
+      - run: node frontend/game-center-candidate/school-dispatch-journal.test.mjs
+      - run: node frontend/game-center-candidate/school-ledger-interop.test.mjs
+        env:
+          HOJA_LEDGER_ROOT: ${{ github.workspace }}/backend
+      - run: node frontend/game-center-candidate/school-journal-ledger-composed.test.mjs
+        env:
+          HOJA_LEDGER_ROOT: ${{ github.workspace }}/backend
+      - run: git -C backend diff --exit-code
+  qualification-gate:
+    if: ${{ always() }}
+    needs: [solo-ui, same-class, school-bubble, school-hockey, school-contract]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All isolated qualification jobs must pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          node -e 'const x=JSON.parse(process.env.RESULTS); for(const [k,v] of Object.entries(x)) console.log(k,v.result); if(Object.keys(x).length!==5||Object.values(x).some(v=>v.result!=="success"))process.exit(1)'
+          echo "PINNED_COMPONENT_REGRESSION_PASS (not a unified executable or production release)"

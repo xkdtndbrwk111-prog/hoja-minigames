@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "release": false,
+  "kind": "isolated-pinned-regression",
+  "suites": [
+    {
+      "id": "solo-ui",
+      "frontend": "5d6265bb87847d8bc0dee3a34f1eca3ed45313bc",
+      "workflow": ".github/workflows/game-center-unified-five-https.yml",
+      "previousRun": 49821480576,
+      "previousQualification": "new-matrix-not-yet-qualified"
+    },
+    {
+      "id": "same-class",
+      "frontend": "03aa251a355a5dd0f723c00a5781e2880f5d1968",
+      "workflow": ".github/workflows/game-center-ui-five.yml",
+      "previousRun": 49789351536,
+      "previousQualification": "previous-pass"
+    },
+    {
+      "id": "school-bubble",
+      "frontend": "4c5003005a5886c9c8e9ddbee4bc6dab84051237",
+      "workflow": ".github/workflows/game-center-school-native-ledger.yml",
+      "previousRun": 49820288895,
+      "previousQualification": "previous-pass"
+    },
+    {
+      "id": "school-hockey",
+      "frontend": "f0b0d15a04af0b254ec33e87be53cdfa24ce48f9",
+      "workflow": ".github/workflows/game-center-school-native-hockey-ledger.yml",
+      "previousRun": 49820439354,
+      "previousQualification": "previous-pass"
+    },
+    {
+      "id": "school-contract",
+      "frontend": "03a7eb0a8bdeab6a8a5229fbe1db4eee6ce47f14",
+      "workflow": ".github/workflows/game-center-school-settlement.yml",
+      "previousRun": 49813125871,
+      "previousQualification": "previous-pass"
+    }
+  ],
+  "dependencies": {
+    "soloCoordinator": "8ff74459b9e7966cc566905f678239d41099149a",
+    "sameClassP5": "7db4af5dd4763491a575314a3d20b650ef8b9252",
+    "nativeHost": "7957ee85a9af77b50c6e5031c46223a82344cc00",
+    "canonicalLedger": "b3f0d162ee86107eb439c882a31b900fdffe1c86"
+  },
+  "remaining": [
+    "single release composition",
+    "authenticated multi-mode recovery namespace",
+    "production P5 school allocation and operating ledger",
+    "physical device and classroom qualification",
+    "signing rollback and explicit release approval"
+  ]
+}

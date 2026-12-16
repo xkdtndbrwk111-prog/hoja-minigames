@@ -1,0 +1,3 @@
+# Pinned game center regression (NOT RELEASE)
+
+Runs five independently qualified/qualifying component suites against exact frontend, backend and native host commits. The new solo UI matrix covers five games x paid/zero/lost-charge. The same-class suite covers actual browser friends and teacher preparation; school native jobs compose signed native Bubble/Hockey and separate synthetic canonical ledgers; school contracts cover lost-response compensation and settlement. Gate fails on any failed, cancelled or skipped suite. This is a collection of independently checked-out tests, NOT proof that one combined executable or current production board works. No production routes or real data changed. See regression-pins.json for exact pins and remaining gates.
