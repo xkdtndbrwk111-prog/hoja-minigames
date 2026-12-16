@@ -14,6 +14,10 @@ jobs:
   full-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [ScopedBrowser, HostFault, TeacherLobby, TeacherFault]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,7 +73,10 @@ jobs:
           HOJA_FULL_BROWSER_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/full-browser-interop.mjs
           HOJA_REAL_GAME: ${{ github.workspace }}/game-source/multiplayer/go-engine-probe/engine-linux-amd64
           HOJA_TEST_SCOPED: '1'
+          HOJA_TEST_SUITE: ${{ matrix.suite }}
         run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-full/node_modules/playwright/index.mjs"
-          go test -race -tags hockeyclass -count=1 -v -run '^TestFrontendActual(ScopedBrowser|HostFault|TeacherLobby|TeacherFault)$' ./...
+          # Each suite retains all original game/fee subtests and real match durations.
+          # Separate package deadlines prevent cumulative 90-second hockey games exhausting Go's default timeout.
+          go test -race -tags hockeyclass -count=1 -timeout=8m -v -run "^TestFrontendActual${HOJA_TEST_SUITE}$" ./...
       - run: git -C backend diff --exit-code
