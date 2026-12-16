@@ -1,0 +1,84 @@
+name: Game Center isolated RC package
+on:
+  push:
+    branches: [candidate/game-center-rc-20261216]
+    paths:
+      - '.github/workflows/game-center-extra-rc.yml'
+      - 'game-center-candidate/RC-20261216.md'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: rc
+      - uses: actions/checkout@v4
+        with:
+          ref: 52647b1f9e1e95475406dd0a5e6403a9c6625ec1
+          persist-credentials: false
+          path: frontend
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: 7db4af5dd4763491a575314a3d20b650ef8b9252
+          persist-credentials: false
+          path: backend
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/hoja-minigames
+          ref: d9f39e547eada802c6d507d36523900c750f7390
+          persist-credentials: false
+          path: game-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Verify source pins
+        run: |
+          test "$(git -C frontend rev-parse HEAD)" = "52647b1f9e1e95475406dd0a5e6403a9c6625ec1"
+          test "$(git -C backend rev-parse HEAD)" = "7db4af5dd4763491a575314a3d20b650ef8b9252"
+          test "$(git -C game-source rev-parse HEAD)" = "d9f39e547eada802c6d507d36523900c750f7390"
+      - name: Build local host and pack candidate browser files
+        working-directory: game-source
+        run: |
+          node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          node multiplayer/go-engine-probe/pack-web.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/classroom-probe/adapters.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/platform/match-scene.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/advanced/bubble-adapter.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/hockey-student/hockey-adapter.mjs
+          cd multiplayer/go-engine-probe
+          go mod tidy && go mod verify
+          go build -trimpath -o engine-linux-amd64 .
+      - name: Build isolated P5 Linux candidate
+        working-directory: backend/tools/serverpool-p5
+        run: |
+          go mod verify
+          go build -trimpath -tags 'hockeyclass extrascoped' -o "$GITHUB_WORKSPACE/p5-linux-amd64" .
+      - name: Package immutable pins and hashes
+        run: |
+          mkdir rc-package
+          cp game-source/multiplayer/go-engine-probe/engine-linux-amd64 rc-package/
+          cp p5-linux-amd64 rc-package/
+          cp rc/game-center-candidate/RC-20261216.md rc-package/README.md
+          git -C frontend archive --format=tar.gz --output="$GITHUB_WORKSPACE/rc-package/frontend-candidate.tar.gz" HEAD game-center-candidate
+          printf '%s\n' 'frontend=52647b1f9e1e95475406dd0a5e6403a9c6625ec1' 'backend=7db4af5dd4763491a575314a3d20b650ef8b9252' 'host=d9f39e547eada802c6d507d36523900c750f7390' 'normal_ci=49766768702' 'production=false' > rc-package/PINS.txt
+          cd rc-package
+          sha256sum README.md PINS.txt frontend-candidate.tar.gz p5-linux-amd64 engine-linux-amd64 > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hoja-game-center-isolated-rc-20261216-linux-amd64
+          path: rc-package/
+          if-no-files-found: error
+          retention-days: 14
