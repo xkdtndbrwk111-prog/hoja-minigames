@@ -1,0 +1,3 @@
+# Solo browser recovery journal (candidate)
+
+One secure-origin writer via Web Locks, bounded non-secret recovery data in localStorage, no executable outbox replay, fail closed on storage failure/foreign scope/unsupported browser. Reload restores exact attempt and moves to reconciliation, not engine restart. Namespace must be supplied by authenticated registration contract (not yet available); local storage is not trustworthy payment authority and clearing browser data cannot prove cancellation. No operating enablement. Physical Safari/iPad/Chromebook and session reassignment recovery remain gates. CI uses a synthetic namespace and receipt, not a real ledger.
