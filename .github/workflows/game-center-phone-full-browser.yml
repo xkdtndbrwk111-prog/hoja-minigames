@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: xkdtndbrwk111-prog/teacher-tools
-          ref: a625a5be683b5ee76dba9e9934535ab9ae97370f
+          ref: f8913285aad7ba6c17b62a99132bb8d164afb214
           persist-credentials: false
           path: backend
       - uses: actions/checkout@v4
@@ -64,7 +64,7 @@ jobs:
           if [ -f /etc/apt/sources.list.d/microsoft-prod.sources ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.sources /tmp/hoja-microsoft-prod.sources; fi
           "$RUNNER_TEMP/hoja-full/node_modules/.bin/playwright" install chromium --with-deps
       - run: |
-          test "$(git -C backend rev-parse HEAD)" = "a625a5be683b5ee76dba9e9934535ab9ae97370f"
+          test "$(git -C backend rev-parse HEAD)" = "f8913285aad7ba6c17b62a99132bb8d164afb214"
           test "$(git -C game-source rev-parse HEAD)" = "d654ee51e9a8a2a93e2eb50d8f9272af6c757e71"
           cp frontend/game-center-candidate/interop/full_browser_test.go backend/tools/serverpool-p5/frontend_full_browser_test.go
       - name: Actual two-browser games and P5 lifecycle
