@@ -22,7 +22,7 @@ const phone=createPhoneClient({transport:async(op,q)=>{const r=await fetch('/__g
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
 const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'ws://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
 const monitor=createTeacherOfferMonitor({phone,bridge,clock,monotonic:()=>performance.now(),readPreparation:true});
-window.test={prepare:async()=>{if(!c.teacher)return review.prepareRoom(c.selection);await monitor.poll();const s=monitor.snapshot();if(s.phase!=='teacher-preparation-ready')throw Error('teacher preparation not ready '+s.phase);return review.prepareTeacher(s.offer,s.preparation)},snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),teacherPoll:()=>review.pollTeacherStart(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>review.dispose(),journal:()=>JSON.stringify(saved)};
+window.test={prepare:async()=>{if(!c.teacher)return review.prepareRoom(c.selection);await monitor.poll();const s=monitor.snapshot();if(s.phase!=='teacher-preparation-ready')throw Error('teacher preparation not ready '+s.phase);return review.prepareTeacher(s.offer,s.preparation)},snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),teacherPoll:()=>review.pollTeacherStart(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>review.dispose(),teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(saved)};
 `;
 
 const {createPhoneClient}=await import('../phone-client.mjs');
@@ -74,6 +74,22 @@ try{
   }
   assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[1,1]);assert.deepEqual(errors,[]);
   console.log('TEACHER_ACTUAL_TWO_BROWSER_FREE_START_PASS '+game+' locked leisure, exact board approval, signed barrier, original renderer, no student start request');
+  for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
+  await poll(async()=>{const x=await stage('teacher-finish');assert.ok(['pending','free'].includes(x),x);return x==='free'},'teacher signed timer result',125000,500);
+  const receipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]})));
+  assert.ok(receipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='free'&&v.receipt.attemptId===attempts[i]&&v.receipt.matchId==='teacher-match1'));
+  assert.equal(receipts[0].receipt.receiptId,receipts[1].receipt.receiptId);
+  assert.equal(await stage('teacher-terminal-restart'),'restored');
+  assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]}))),receipts);
+  for(const p of pages){
+   await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
+   await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+   await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');
+   assert.equal((await p.evaluate(()=>test.teacherMonitor())).phase,'waiting');
+  }
+  for(const c of clients){assert.equal((await c.getContext()).available,false);assert.equal((await c.getTeacherOffer()).state,'none')}
+  assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[1,1]);assert.deepEqual(errors,[]);
+  console.log('TEACHER_ACTUAL_TWO_BROWSER_FREE_TERMINAL_PASS '+game+' original free receipt survives P5/API reopen, return to center, no coin operation');
  }else{
  for(const client of clients){const v=await client.getContext();assert.equal(v.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);assert.equal(v.coinBalance,40)}
  const room=(await clients[0].createRoom({requestId:'create',gameId:game,capacity:2})).room,roomId=room.roomId;

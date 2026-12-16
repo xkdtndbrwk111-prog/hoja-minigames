@@ -81,6 +81,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  for{e=m.discover("s1",student);if e==nil{break};if time.Now().After(deadline){t.Fatal("host discovery",e)};time.Sleep(100*time.Millisecond)}
  room:=strings.Repeat("3",48);firstRoom:=room;secondRoom:=strings.Repeat("7",48)
  rearmed:=false;secondCharges,secondEnds:=0,0
+ teacherTerminalRestores:=0
  if !teacher{if e=m.reserveStudent(Room{ID:room,Server:"s1",Game:game,Seats:seats},"match1",true);e!=nil{t.Fatal(e)}}
  setup:=json.RawMessage(fmt.Sprintf(`{"mode":"individual","classes":[{"label":"가상","capacity":2}],"durationMs":%d,"expected":2}`,duration))
  nowMs:=m.now().UnixMilli()
@@ -172,13 +173,13 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
    if teacher{
     r:=m.data.Rooms[room];g:=r.StudentGate
-    if !validTeacherAllocation(r)||g.Preparation==nil||!r.Active||r.Complete||g.TeacherStart==nil||!studentStartAllowedSnapshot(m,r)||g.ChargeIntent!=nil||g.Payment!=nil||dispatches!=0||reads!=0||ends!=0{t.Fatal("teacher start state invalid")}
+    if !validTeacherAllocation(r)||g.Preparation==nil||r.Active||!r.Complete||r.Quarantined||g.TeacherStart==nil||g.TeacherResult==nil||!studentStartAllowedSnapshot(m,r)||g.ChargeIntent!=nil||g.Payment!=nil||g.SettlementIntent!=nil||g.Settlement!=nil||dispatches!=0||reads!=0||ends!=0||teacherTerminalRestores!=1{t.Fatal("teacher terminal state invalid")}
     for _,x:=range g.Preparation.Seats{if x.SessionID==""{t.Fatal("missing signed admission mapping")}}
-    raw,e:=m.controlStatus(room);if e!=nil{t.Fatal(e)}
-    var status struct{Phase string;Joined,Connected int;StartAt *float64}
-    if json.Unmarshal(raw,&status)!=nil||status.Phase!="playing"||status.Joined!=2{t.Fatal("teacher host not playing",string(raw))}
-    count:=0;for _,x:=range m.data.ControlReceipts{if x.Room==room&&x.Action=="prepare"&&x.Status=="ok"{count++}};if count!=1{t.Fatal("teacher prepare count",count)}
-    t.Log("TEACHER_ACTUAL_FREE_START_PASS: exact signed approval and scoped seats, one prepare, no ledger calls")
+    x,ok:=m.data.Results[r.ResultID]
+    if !ok||!x.Acked||!validTeacherFreeReceipt(m.data,r,x,*g.TeacherResult)||!m.eligibleLocked("s1"){t.Fatal("teacher host not released")}
+    prepares,acks:=0,0;for _,x:=range m.data.ControlReceipts{if x.Room==room&&x.Status=="ok"{switch x.Action{case "prepare":prepares++;case "resultAck":acks++}}};if prepares!=1||acks!=1{t.Fatal("teacher mutation count",prepares,acks)}
+    entries,e:=os.ReadDir(l.dir);if e!=nil||len(entries)!=0{t.Fatal("teacher touched synthetic ledger",e,len(entries))}
+    t.Log("TEACHER_ACTUAL_FREE_TERMINAL_PASS: signed result, exact free receipt, one prepare/ACK, restored terminal, empty ledger, released host")
     return
    }
    if fault{
@@ -215,6 +216,36 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
     if approval.DispatchUntil>teacherOffer.StartBy{approval.DispatchUntil=teacherOffer.StartBy}
     // Trusted test-only board command; production board transport remains separate.
     state,e=teacherAuth.startTeacherOffer(room,approval,func(v Room,p teacherStartApproval)bool{return v.ID==room&&p==approval});if e!=nil{t.Log("teacher start",e)}
+   case "teacher-finish":
+    if !teacher{break}
+    m.mu.RLock();seen:=m.sessions["s1"].Seen;m.mu.RUnlock()
+    if m.now().UnixMilli()-seen>=5000{if e=m.discover("s1",student);e!=nil{t.Log("teacher finish discovery",e);break}}
+    m.recoverServerResults("s1")
+    r,ok:=m.studentStartSnapshot(room);if !ok{break}
+    state="pending"
+    if r.Complete&&!r.Active&&!r.Quarantined&&r.StudentGate.TeacherResult!=nil{
+     m.mu.RLock();x:=m.data.Results[r.ResultID];allowed:=studentACKAllowed(m.data,r,x.ID,x.GameDigest);m.mu.RUnlock()
+     if x.Acked&&allowed{state="free"}
+    }
+   case "teacher-terminal-restart":
+    if !teacher||teacherTerminalRestores!=0{break}
+    endpointMu.Lock()
+    func(){
+     defer endpointMu.Unlock()
+     before,ok:=m.studentStartSnapshot(room);if !ok||!before.Complete||before.Active||before.Quarantined||before.StudentGate.TeacherResult==nil{return}
+     next,err:=openMain(filepath.Join(dir,"p5.json"),cfg);if err!=nil{t.Log("teacher terminal reopen",err);return}
+     if err=next.discover("s1",student);err!=nil{t.Log("teacher terminal rediscover",err);return}
+     m=next
+     nextHandler,nextLobby,err:=makeEndpoint();if err!=nil{t.Log("teacher terminal endpoint",err);return}
+     bridge=frozenStudentLobby{m,nextLobby};gate.bridge=bridge
+     m.recoverServerResults("s1")
+     after,ok:=m.studentStartSnapshot(room);if !ok||!reflect.DeepEqual(before,after)||!m.eligibleLocked("s1"){t.Log("teacher terminal changed");return}
+     // Test-owned board closes the original offer, without unlocking leisure.
+     n:=m.now().UnixMilli();teacherOffer.Sequence++;teacherOffer.IssuedAt=n;teacherOffer.ValidUntil=n+10000;teacherOffer.Closed=true
+     if err=ps.PublishTeacherOffer(teacherOffer,true);err!=nil{t.Log("teacher close",err);return}
+     if err=renew();err!=nil{t.Log("teacher leisure renewal",err);return}
+     h=nextHandler;teacherTerminalRestores++;state="restored"
+    }()
    case "freeze":
     if e=renew();e!=nil{t.Log("policy renew",e);break}
     if e=gate.assign(room,st.id,4);e!=nil{t.Log("assign",e);break}
