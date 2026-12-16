@@ -6,7 +6,7 @@ export function createSoloRuntime({driver,bridge,engine,visible=()=>true}){
  const snapshot=()=>driver.snapshot();
  const active=()=>snapshot().active;
  const stop=()=>{const x=instance;instance=null;x?.stop()};
- const enforce=()=>{driver.tick();if(!['starting','playing'].includes(snapshot().phase))stop()};
+ const enforce=()=>{try{driver.tick()}catch(e){stop();disposed=true;throw e}if(!['starting','playing'].includes(snapshot().phase))stop()};
  async function run(fn){if(disposed||busy)throw Error('SOLO_BUSY');busy=true;try{await fn();return snapshot()}finally{busy=false}}
  return Object.freeze({
   snapshot,
@@ -21,7 +21,7 @@ export function createSoloRuntime({driver,bridge,engine,visible=()=>true}){
    const g=s.active.grant;if(!g||g.payment!=='committed')throw Error('SOLO_GRANT_REQUIRED');
    try{
     // Engine port is synchronous; no await may cross grant/visibility checks.
-    instance=engine.mount({gameId:s.active.gameId,attemptId:s.active.attemptId,stopAt:g.stopAt});
+    instance=engine.mount({gameId:s.active.gameId,attemptId:s.active.attemptId,stopAt:g.stopAt,allowRestart:()=>false,beforeInput:()=>{enforce();return !disposed&&snapshot().phase==='playing'&&!!instance}});
     if(!instance||typeof instance.stop!=='function')throw Error('SOLO_ENGINE_PORT');
     enforce();if(snapshot().phase!=='starting'){stop();return}
     driver.engine({type:'engine-started',attemptId:s.active.attemptId,grantId:g.grantId});
@@ -33,4 +33,23 @@ export function createSoloRuntime({driver,bridge,engine,visible=()=>true}){
   end(reason='normal'){enforce();const s=snapshot();if(s.active?.mode==='solo'&&s.phase==='playing')driver.engine({type:'engine-end',attemptId:s.active.attemptId,reason});stop();return snapshot()},
   dispose(){disposed=true;stop()}
  });
+}
+
+// The phone clock is synced to an authenticated server sample online. Some
+// browsers suspend performance.now() during device sleep; an independent
+// wall elapsed check can only advance the estimate, never extend the grant.
+// A backward wall-clock discontinuity is fail-closed, not a way to play longer.
+// This is local deadline enforcement, not a trusted server clock.
+export function createSoloDeadlineClock({phoneNow,wallNow=()=>Date.now()}){
+ let anchor=null,lastWall=null,last=0,broken=false;
+ function sample(){
+  if(broken)throw Error('SOLO_CLOCK_UNAVAILABLE');
+  const w=wallNow(),p=phoneNow();
+  if(!Number.isSafeInteger(w)||!Number.isSafeInteger(p)||w<0||p<0||lastWall!==null&&w<lastWall){broken=true;throw Error('SOLO_CLOCK_REGRESSION')}
+  if(anchor===null)anchor={wall:w,server:p};
+  lastWall=w;last=Math.max(last,p,anchor.server+(w-anchor.wall));
+  if(!Number.isSafeInteger(last)){broken=true;throw Error('SOLO_CLOCK_UNAVAILABLE')}
+  return last;
+ }
+ return Object.freeze({now:sample});
 }
