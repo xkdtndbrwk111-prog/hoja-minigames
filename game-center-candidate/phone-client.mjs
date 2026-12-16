@@ -41,6 +41,10 @@ function room(x,{publicList=false}={}){
  check(mine<=1&&(!x.members.length||x.members.length===x.memberCount));if(publicList)check(x.state==='open'&&(mine===1||x.members.length===0)&&(!x.owner||mine===1));
  return x;
 }
+function admissionResponse(x,q){
+ check(obj(x));if(x.state==='denied'){version(fields(x,['version','state','reason']));check(x.reason==='ADMISSION_UNAVAILABLE');return x}
+ version(fields(x,['version','state','attemptId','admissionId','matchId','sessionId','playerToken']));check(x.state==='ready');ids(x,['attemptId','admissionId','matchId','sessionId']);check(x.attemptId===q.attemptId&&x.admissionId===q.admissionId,'PHONE_ADMISSION_MISMATCH');check(typeof x.playerToken==='string'&&x.playerToken.length>0&&x.playerToken.length<=2048&&!/[\s\u0000-\u001f\u007f]/.test(x.playerToken));return x
+}
 function roomList(x,gameId){version(fields(x,['version','rooms']));check(Array.isArray(x.rooms)&&x.rooms.length<=64);const keys=new Set();let memberships=0;for(const r of x.rooms){room(r,{publicList:true});check(r.gameId===gameId&&!keys.has(r.roomId));keys.add(r.roomId);if(r.members.some(m=>m.self))memberships++}check(memberships<=1);return x}
 export function validatePhoneEvent(e){
  check(obj(e));if(e.type==='teacher-offer'){fields(e,['type','offerId','gameId']);ids(e,['offerId','gameId'])}
@@ -71,6 +75,7 @@ export function createPhoneClient({transport,schemas={}}){
   registrationConfirm:x=>{fields(x,['requestId','selectionId','rosterRevision','confirmed']);ids(x,['requestId','selectionId','rosterRevision']);check(x.confirmed===true);return call('registrationConfirm',x,r=>enrollment(r,false))},
   getContext:()=>call('getContext',{},context),
   listRooms:x=>{fields(x,['gameId','scope']);ids(x,['gameId']);check(x.scope==='class','PHONE_SCOPE_UNSUPPORTED');return call('listRooms',x,r=>roomList(r,x.gameId))},createRoom:x=>mutateRoom('createRoom',x),joinRoom:x=>mutateRoom('joinRoom',x),ready:x=>mutateRoom('ready',x),leaveRoom:x=>mutateRoom('leaveRoom',x),
+  admission:x=>{fields(x,['attemptId','admissionId']);ids(x,['attemptId','admissionId']);return call('admission',x,r=>admissionResponse(r,x))},
   requestStart:start,getAttempt:x=>attempt('getAttempt',x,['pending','denied','granted','terminal']),
   started:x=>{fields(x,['attemptId','grantId']);ids(x,['attemptId','grantId']);return call('started',x,r=>{fields(r,['ok']);check(r.ok===true);return r})},
   reportEnd:end,getSettlement:x=>attempt('getSettlement',x,['pending','terminal']),
