@@ -75,9 +75,34 @@ try{
   assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[1,1]);assert.deepEqual(errors,[]);
   console.log('TEACHER_ACTUAL_TWO_BROWSER_FREE_START_PASS '+game+' locked leisure, exact board approval, signed barrier, original renderer, no student start request');
   for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
+  let oldReceipts=null,oldAttempts=null,oldTokens=null;
+  if(fault){
+   oldAttempts=[...attempts];oldTokens=[...tokens];
+   assert.equal(await stage('teacher-kill'),'not-charged');
+   oldReceipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]})));
+   assert.ok(oldReceipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='not-charged'&&v.receipt.attemptId===oldAttempts[i]));
+   for(const p of pages){
+    await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
+    await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');
+    await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');
+    assert.equal((await p.evaluate(()=>test.teacherMonitor())).phase,'waiting');
+   }
+   for(const ctx of contexts)await ctx.close();contexts.length=0;pages.length=0;
+   assert.equal(await stage('teacher-rearm'),'rearmed');
+   await openPages('unused','teacher-second');
+   assert.ok(attempts.every((v,i)=>v!==oldAttempts[i]));assert.ok(tokens.every((v,i)=>v!==oldTokens[i]));
+   for(const p of pages){await p.evaluate(()=>test.teacherPoll());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'preparing')}
+   assert.equal(await stage('teacher-start'),'started');
+   for(const p of pages){
+    await poll(async()=>{await p.evaluate(()=>test.teacherPoll());return (await p.evaluate(()=>test.snapshot())).phase==='starting'},'second teacher grant');
+    await p.evaluate(()=>test.launch());await poll(()=>p.evaluate(()=>test.snapshot().lobby.playing),'second teacher live view');
+    await p.evaluate(()=>test.playing());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');
+   }
+   assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]}))),oldReceipts);
+  }
   await poll(async()=>{const x=await stage('teacher-finish');assert.ok(['pending','free'].includes(x),x);return x==='free'},'teacher signed timer result',125000,500);
   const receipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]})));
-  assert.ok(receipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='free'&&v.receipt.attemptId===attempts[i]&&v.receipt.matchId==='teacher-match1'));
+  assert.ok(receipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='free'&&v.receipt.attemptId===attempts[i]&&v.receipt.matchId===(fault?'teacher-match2':'teacher-match1')));
   assert.equal(receipts[0].receipt.receiptId,receipts[1].receipt.receiptId);
   assert.equal(await stage('teacher-terminal-restart'),'restored');
   assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]}))),receipts);
@@ -88,7 +113,8 @@ try{
    assert.equal((await p.evaluate(()=>test.teacherMonitor())).phase,'waiting');
   }
   for(const c of clients){assert.equal((await c.getContext()).available,false);assert.equal((await c.getTeacherOffer()).state,'none')}
-  assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[1,1]);assert.deepEqual(errors,[]);
+  if(fault){assert.notEqual(receipts[0].receipt.receiptId,oldReceipts[0].receipt.receiptId);assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]}))),oldReceipts)}
+  assert.deepEqual(requests,[0,0]);assert.deepEqual(started,fault?[2,2]:[1,1]);assert.deepEqual(errors,[]);
   console.log('TEACHER_ACTUAL_TWO_BROWSER_FREE_TERMINAL_PASS '+game+' original free receipt survives P5/API reopen, return to center, no coin operation');
  }else{
  for(const client of clients){const v=await client.getContext();assert.equal(v.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);assert.equal(v.coinBalance,40)}
