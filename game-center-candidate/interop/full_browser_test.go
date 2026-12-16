@@ -31,9 +31,9 @@ import (
 
 // Isolated full actual-host browser test: no synthetic host result or grant.
 func TestFrontendActualScopedBrowser(t *testing.T){
- for _,hockey:=range []bool{false,true}{name:="bubble";if hockey{name="hockey"};t.Run(name,func(t *testing.T){fullScopedBrowser(t,hockey)})}
+ for _,hockey:=range []bool{false,true}{name:="bubble";if hockey{name="hockey"};t.Run(name,func(t *testing.T){for _,fee:=range []int{3,0}{t.Run(fmt.Sprintf("fee-%d",fee),func(t *testing.T){fullScopedBrowser(t,hockey,fee)})}})}
 }
-func fullScopedBrowser(t *testing.T,hockey bool){
+func fullScopedBrowser(t *testing.T,hockey bool,fee int){
  const scoped=true
  bin:=os.Getenv("HOJA_REAL_GAME");if bin==""{t.Skip("explicit real host binary required")}
  addresses,e:=net.InterfaceAddrs();if e!=nil{t.Fatal(e)}
@@ -82,7 +82,7 @@ func fullScopedBrowser(t *testing.T,hockey bool){
  }
  if _,e=m.controlSetup(room,setup);e!=nil{t.Fatal("setup",e)}
  nowMs:=m.now().UnixMilli()
- plan:=studentStartPlan{Fee:3,DelayMS:delay,WarningAt:nowMs+180000,StopAt:nowMs+210000,StartBy:nowMs+60000}
+ plan:=studentStartPlan{Fee:fee,DelayMS:delay,WarningAt:nowMs+180000,StopAt:nowMs+210000,StartBy:nowMs+60000}
  if e:=m.prepareStudentAdmission(room,4,"policy1",nowMs+110000,true);e!=nil{t.Fatal(e)}
  n1,n2:=3,25;if hockey{n1,n2=1,2}
  s,_,tokens:=registeredAdmissionFixture(t,m,room,game,n1,n2)
@@ -97,7 +97,7 @@ func fullScopedBrowser(t *testing.T,hockey bool){
   for _,member:=range lobbyMembers(r){if !registered(member.Principal,r){return false}};return true
  }
  authority:=studentProjectionAuthority{m:m,context:func(auth.Principal)(api.Context,error){
-  bal:=40;return api.Context{CoinBalance:&bal,Available:true,PolicyRevision:"policy1",WarningAt:&plan.WarningAt,StopAt:&plan.StopAt,Quotes:[]api.Quote{{GameID:frozenGameID(game),Mode:"friends",Coins:3}}},nil
+  bal:=40;return api.Context{CoinBalance:&bal,Available:true,PolicyRevision:"policy1",WarningAt:&plan.WarningAt,StopAt:&plan.StopAt,Quotes:[]api.Quote{{GameID:frozenGameID(game),Mode:"friends",Coins:fee}}},nil
  },consent:func(p auth.Principal,q api.Start)error{return bridge.consent(room,p,q,registered)}}
  h,lobby,e:=newStudentPhoneEndpointParts(s,authority,preparationAuthority{m,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)}},m,admissionOrigin,time.Now)
  if e!=nil{t.Fatal(e)}
@@ -106,7 +106,7 @@ func fullScopedBrowser(t *testing.T,hockey bool){
  dispatches,reads,ends:=0,0,0
  board:=func(v ledgerProof)studentBoardCharge{return studentBoardCharge{State:v.State,MatchID:v.MatchID,TxID:v.TxID,ReceiptID:v.ReceiptID,RosterDigest:v.RosterDigest,PolicyRevision:v.PolicyRevision,Participants:v.Participants,Fee:v.Fee}}
  starter:=&studentMatchStarter{m:m,fresh:func(r Room,_ studentStartPlan)bool{return fresh(r)},charge:func(_ Room,c studentChargeIntent,dispatch bool)(studentBoardCharge,error){
-  if dispatch{dispatches++;l.call(t,"init",map[string]any{"n":2,"fee":3,"matchId":"match1","gameId":game,"txId":c.TxID},&init);l.proof(t,"charge",nil);return studentBoardCharge{},errStudentStartPending}
+  if dispatch{dispatches++;l.call(t,"init",map[string]any{"n":2,"fee":fee,"matchId":"match1","gameId":game,"txId":c.TxID},&init);l.proof(t,"charge",nil);return studentBoardCharge{},errStudentStartPending}
   reads++;return board(l.proof(t,"charge",map[string]any{"readOnly":true})),nil
  }}
  settler:=&studentMatchSettler{m:m,closeLobby:bridge.close,settle:func(_ Room,i studentSettlementIntent)(studentBoardCharge,error){
@@ -132,7 +132,7 @@ func fullScopedBrowser(t *testing.T,hockey bool){
   q:=httptest.NewRequest("POST",admissionOrigin+r.URL.Path,r.Body);q.Header.Set("Origin",admissionOrigin);q.Header.Set("Content-Type","application/json");q.AddCookie(&http.Cookie{Name:"__Host-hoja-student",Value:token})
   h.ServeHTTP(w,q)
  }));defer func(){cancel();srv.Close()}()
- browserCmd:=exec.CommandContext(ctx,"node",os.Getenv("HOJA_FULL_BROWSER_INTEROP"),srv.URL,"http://"+student,frozenGameID(game),fmt.Sprint(n1),fmt.Sprint(n2))
+ browserCmd:=exec.CommandContext(ctx,"node",os.Getenv("HOJA_FULL_BROWSER_INTEROP"),srv.URL,"http://"+student,frozenGameID(game),fmt.Sprint(n1),fmt.Sprint(n2),fmt.Sprint(fee))
  type result struct{out []byte;err error};done:=make(chan result,1)
  go func(){out,e:=browserCmd.CombinedOutput();done<-result{out,e}}()
  for{
@@ -140,7 +140,9 @@ func fullScopedBrowser(t *testing.T,hockey bool){
   case v:=<-done:
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
    if dispatches!=1||reads!=1||ends!=2{t.Fatal("transaction counts",dispatches,reads,ends)}
-   l.balance(t,2,37,37,2,0)
+   debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
+   r:=m.data.Rooms[room];if r.StudentGate.Payment==nil||r.StudentGate.Payment.Fee!=fee||r.StudentGate.Settlement==nil{t.Fatal("missing exact fee payment or settlement")}
+   t.Logf("SCOPED_BROWSER_FEE_PASS: game=%s fee=%d debit entries=%d terminal receipt recorded",game,fee,debits)
    if !m.eligibleLocked("s1"){t.Fatal("host not released")}
    return
   case st:=<-stages:
