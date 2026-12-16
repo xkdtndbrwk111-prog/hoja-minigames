@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {planSchoolMatch,schoolChargeBarrier} from './school-match-plan.mjs';
+import {planSchoolMatch,schoolChargeBarrier,planSchoolRecovery} from './school-match-plan.mjs';
 const members=['a','b'].map(classId=>({school:'school1',classId,studentId:'s1',registrationRevision:'rev'+classId}));
 const permits=members.map((m,i)=>({...m,matchId:'m1',gameId:'bubble',mode:'friends',available:true,boardId:'board'+i,policyRevision:'p'+i,epoch:1,validUntil:1500,warningAt:2000+i*500,stopAt:32000+i*500,fee:i*3,students:[{studentId:'s1',consented:true,balance:10}]}));
 const input={school:'school1',matchId:'m1',gameId:'bubble',capacity:2,now:1000,members,permits};
@@ -8,3 +8,13 @@ const receipts=p.allocations.map((a,i)=>({...a,matchId:'m1',txId:'tx'+i,state:'c
 assert.equal(schoolChargeBarrier(p,receipts,1000),'all-committed');assert.equal(schoolChargeBarrier(p,receipts.slice(0,1),1000),'partial-reconcile');assert.equal(schoolChargeBarrier(p,[{...receipts[0],epoch:2},receipts[1]],1000),'partial-reconcile');assert.equal(schoolChargeBarrier(p,receipts,2000),'blocked');
 for(const change of [{members:[members[0],{...members[1],school:'other'}]},{permits:[permits[0]]},{permits:[permits[0],{...permits[1],available:false}]},{permits:[permits[0],{...permits[1],students:[{studentId:'s1',consented:true,balance:0}]}]}])assert.throws(()=>planSchoolMatch({...input,...change}),/SCHOOL_PLAN_DENIED/);
 console.log('SCHOOL_PLAN_PASS: scoped same-school principals, separate fees, earliest deadlines, all-class receipt barrier, partial reconciliation');
+
+assert.equal(schoolChargeBarrier(p,receipts,1500),'blocked');
+const intents=receipts.map(({state,...r})=>({...r,compensationDispatched:false}));
+const obs=receipts.map((r,i)=>({...r,receiptId:'receipt'+i}));
+assert.equal(planSchoolRecovery(p,intents,obs,{now:1000}).state,'all-committed');
+assert.deepEqual(planSchoolRecovery(p,intents,[obs[0]],{now:1000,aborted:true}).actions.map(a=>a.kind),['request-compensation','read-only']);
+assert.deepEqual(planSchoolRecovery(p,[{...intents[0],compensationDispatched:true},intents[1]],[obs[0]],{now:1000,aborted:true}).actions.map(a=>a.kind),['read-only','read-only']);
+assert.equal(planSchoolRecovery(p,intents,[{...obs[0],state:'refunded'},{...obs[1],state:'not-charged'}],{now:1500}).state,'cancelled');
+assert.throws(()=>planSchoolRecovery(p,intents,[{...obs[0],fee:99}],{now:1000}),/SCHOOL_PLAN_DENIED/);
+console.log('SCHOOL_RECOVERY_PASS: exact per-class transaction, lease expiry, unknown read-only, partial compensation, terminal fence');
