@@ -172,13 +172,13 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
    if teacher{
     r:=m.data.Rooms[room];g:=r.StudentGate
-    if !validTeacherAllocation(r)||g.Preparation==nil||r.Active||r.Complete||g.ChargeIntent!=nil||g.Payment!=nil||dispatches!=0||reads!=0||ends!=0{t.Fatal("teacher prestart mutated paid state")}
+    if !validTeacherAllocation(r)||g.Preparation==nil||!r.Active||r.Complete||g.TeacherStart==nil||!studentStartAllowedSnapshot(m,r)||g.ChargeIntent!=nil||g.Payment!=nil||dispatches!=0||reads!=0||ends!=0{t.Fatal("teacher start state invalid")}
     for _,x:=range g.Preparation.Seats{if x.SessionID==""{t.Fatal("missing signed admission mapping")}}
     raw,e:=m.controlStatus(room);if e!=nil{t.Fatal(e)}
     var status struct{Phase string;Joined,Connected int;StartAt *float64}
-    if json.Unmarshal(raw,&status)!=nil||status.Phase!="waiting"||status.Joined!=2||status.StartAt!=nil{t.Fatal("teacher host start unexpectedly",string(raw))}
-    for _,x:=range m.data.ControlReceipts{if x.Room==room&&x.Action=="prepare"{t.Fatal("unexpected prepare receipt")}}
-    t.Log("TEACHER_ACTUAL_LOBBY_PASS: signed scoped seats, no prepare, no ledger calls")
+    if json.Unmarshal(raw,&status)!=nil||status.Phase!="playing"||status.Joined!=2{t.Fatal("teacher host not playing",string(raw))}
+    count:=0;for _,x:=range m.data.ControlReceipts{if x.Room==room&&x.Action=="prepare"&&x.Status=="ok"{count++}};if count!=1{t.Fatal("teacher prepare count",count)}
+    t.Log("TEACHER_ACTUAL_FREE_START_PASS: exact signed approval and scoped seats, one prepare, no ledger calls")
     return
    }
    if fault{
@@ -203,6 +203,18 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
   case st:=<-stages:
    state:="error"
    switch st.op{
+   case "teacher-start":
+    if !teacher{break}
+    r,ok:=m.studentStartSnapshot(room);if !ok||r.StudentGate.Teacher==nil||r.Active{break}
+    n:=m.now().UnixMilli()
+    teacherOffer.Sequence++;teacherOffer.IssuedAt=n;teacherOffer.ValidUntil=n+10000
+    if teacherOffer.ValidUntil>teacherOffer.StartBy{teacherOffer.ValidUntil=teacherOffer.StartBy}
+    if e=ps.PublishTeacherOffer(teacherOffer,true);e!=nil{t.Log("teacher lease",e);break}
+    if e=m.discover("s1",student);e!=nil{t.Log("teacher rediscover",e);break}
+    approval:=teacherStartApproval{CommandID:strings.Repeat("9",48),EvidenceDigest:controlDigest([]byte("fixture-teacher-start:"+r.StudentGate.Teacher.OfferDigest)),OfferDigest:r.StudentGate.Teacher.OfferDigest,HostBoot:r.ServerBoot,HostEpoch:r.ServerEpoch,SessionID:r.Binding.GameSessionID,SetupDigest:r.Binding.SetupDigest,DelayMS:delay,IssuedAt:n,DispatchUntil:n+10000}
+    if approval.DispatchUntil>teacherOffer.StartBy{approval.DispatchUntil=teacherOffer.StartBy}
+    // Trusted test-only board command; production board transport remains separate.
+    state,e=teacherAuth.startTeacherOffer(room,approval,func(v Room,p teacherStartApproval)bool{return v.ID==room&&p==approval});if e!=nil{t.Log("teacher start",e)}
    case "freeze":
     if e=renew();e!=nil{t.Log("policy renew",e);break}
     if e=gate.assign(room,st.id,4);e!=nil{t.Log("assign",e);break}

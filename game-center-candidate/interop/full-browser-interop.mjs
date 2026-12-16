@@ -22,7 +22,7 @@ const phone=createPhoneClient({transport:async(op,q)=>{const r=await fetch('/__g
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
 const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'ws://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
 const monitor=createTeacherOfferMonitor({phone,bridge,clock,monotonic:()=>performance.now(),readPreparation:true});
-window.test={prepare:async()=>{if(!c.teacher)return review.prepareRoom(c.selection);await monitor.poll();const s=monitor.snapshot();if(s.phase!=='teacher-preparation-ready')throw Error('teacher preparation not ready '+s.phase);return review.prepareTeacher(s.offer,s.preparation)},snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>review.dispose(),journal:()=>JSON.stringify(saved)};
+window.test={prepare:async()=>{if(!c.teacher)return review.prepareRoom(c.selection);await monitor.poll();const s=monitor.snapshot();if(s.phase!=='teacher-preparation-ready')throw Error('teacher preparation not ready '+s.phase);return review.prepareTeacher(s.offer,s.preparation)},snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),teacherPoll:()=>review.pollTeacherStart(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>review.dispose(),journal:()=>JSON.stringify(saved)};
 `;
 
 const {createPhoneClient}=await import('../phone-client.mjs');
@@ -63,8 +63,17 @@ try{
    const p=pages[i],s=await p.evaluate(()=>test.snapshot());assert.equal(s.phase,'preparing');assert.equal(s.admitted,true);assert.equal(s.choiceReady,true);assert.equal(await p.locator('.hoja-game-viewport').count(),0);assert.ok(!(await p.evaluate(()=>test.journal())).includes(tokens[i]));
    await assert.rejects(()=>p.evaluate(()=>test.ready()),/BAD_PHASE/);
   }
-  assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[0,0]);assert.deepEqual(errors,[]);
-  console.log('TEACHER_ACTUAL_TWO_BROWSER_LOBBY_PASS '+game+' locked leisure, server assignments, real character picker, no launch');
+  assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[0,0]);
+  for(const p of pages){await p.evaluate(()=>test.teacherPoll());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'preparing');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
+  assert.equal(await stage('teacher-start'),'started');
+  for(const p of pages){
+   await poll(async()=>{await p.evaluate(()=>test.teacherPoll());return (await p.evaluate(()=>test.snapshot())).phase==='starting'},'teacher grant');
+   assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+   await p.evaluate(()=>test.launch());await poll(()=>p.evaluate(()=>test.snapshot().lobby.playing),'teacher live view');
+   await p.evaluate(()=>test.playing());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');await p.locator(hockey?'canvas[aria-label="에어하키 경기장"]':'.bubble-match-canvas').waitFor();
+  }
+  assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[1,1]);assert.deepEqual(errors,[]);
+  console.log('TEACHER_ACTUAL_TWO_BROWSER_FREE_START_PASS '+game+' locked leisure, exact board approval, signed barrier, original renderer, no student start request');
  }else{
  for(const client of clients){const v=await client.getContext();assert.equal(v.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);assert.equal(v.coinBalance,40)}
  const room=(await clients[0].createRoom({requestId:'create',gameId:game,capacity:2})).room,roomId=room.roomId;

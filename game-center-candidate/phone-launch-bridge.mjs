@@ -4,7 +4,7 @@ import {validatePhoneEvent} from './phone-client.mjs';
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,96}$/.test(x);
 const assert=(x,m)=>{if(!x)throw Error(m)};
 export function createPhoneLaunchBridge({phone,driver,clock,monotonic}){
- let context=null,selection=null,sentStart=null,reported=null,observed=null,busy=false;
+ let context=null,selection=null,teacherSelection=null,sentStart=null,reported=null,observed=null,busy=false;
  const snapshot=()=>driver.snapshot();
  const active=()=>snapshot().active;
  const isCurrent=id=>active()?.attemptId===id;
@@ -24,7 +24,7 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic}){
   assert(input.mode==='friends'?id(input.roomId)&&!input.offerId:input.mode==='teacher'?id(input.offerId)&&!input.roomId:!input.roomId&&!input.offerId,'BAD_SCOPE');
   await refreshContext();assert(canStart(input.gameId,input.mode),'PHONE_START_LOCKED');
   driver.ui({type:'select',attemptId:input.attemptId,gameId:input.gameId,mode:input.mode,...(input.offerId?{offerId:input.offerId}:{})});
-  selection={requestId:input.requestId,attemptId:input.attemptId,gameId:input.gameId,mode:input.mode,...(input.roomId?{roomId:input.roomId}:{}),...(input.offerId?{offerId:input.offerId}:{})};sentStart=null;reported=null;observed=null;
+  teacherSelection=null;selection={requestId:input.requestId,attemptId:input.attemptId,gameId:input.gameId,mode:input.mode,...(input.roomId?{roomId:input.roomId}:{}),...(input.offerId?{offerId:input.offerId}:{})};sentStart=null;reported=null;observed=null;
   return snapshot();
  })}
  // Teacher preparation is a server-assigned correlation, not a grant.
@@ -41,16 +41,17 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic}){
   const old=snapshot().teacherOffer;if(old&&old.offerId!==v.offerId)driver.authority({type:'teacher-clear',offerId:old.offerId});
   if(snapshot().teacherOffer?.offerId!==v.offerId)driver.authority({type:'teacher-offer',offerId:v.offerId,gameId:v.gameId});
   driver.ui({type:'select',attemptId:p.attemptId,gameId:v.gameId,mode:'teacher',offerId:v.offerId});
-  selection=null;sentStart=null;reported=null;observed=null;
+  teacherSelection={attemptId:p.attemptId,offerId:v.offerId,matchId:v.matchId,gameId:v.gameId,startBy:v.startBy,stopAt:v.stopAt};selection=null;sentStart=null;reported=null;observed=null;
   return snapshot();
  })}
  function validateGrant(g,x){
   assert(g.attemptId===x.attemptId&&g.gameId===x.gameId&&g.mode===x.mode,'PHONE_GRANT_MISMATCH');
+  if(x.mode==="teacher"&&teacherSelection){const t=teacherSelection;assert(g.attemptId===t.attemptId&&g.matchId===t.matchId&&g.startBy===t.startBy&&g.stopAt===t.stopAt&&g.warningAt===t.stopAt&&g.payment==="free","PHONE_TEACHER_GRANT_MISMATCH")}
   if(x.grant)assert(g.grantId===x.grant.grantId&&g.matchId===x.grant.matchId&&g.startBy===x.grant.startBy&&g.warningAt===x.grant.warningAt&&g.stopAt===x.grant.stopAt&&g.payment===x.grant.payment,'PHONE_GRANT_CONFLICT');
  }
  function applyReceipt(r){
   const x=active();assert(x&&r.attemptId===x.attemptId,'PHONE_ATTEMPT_MISMATCH');
-  const known=x.grant?.matchId??observed?.matchId;
+  const known=x.grant?.matchId??observed?.matchId??(x.mode==="teacher"?teacherSelection?.matchId:null);
   assert(!known||known===r.matchId,'PHONE_MATCH_MISMATCH');
   assert(x.mode==='teacher'?['free','not-charged'].includes(r.status):['settled','refunded','not-charged'].includes(r.status),'PHONE_RECEIPT_MODE');
   if(snapshot().phase==='result'){assert(x.receipt.id===r.receiptId&&x.receipt.status===r.status,'PHONE_RECEIPT_CONFLICT');return snapshot()}
@@ -75,7 +76,7 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic}){
   observed=g;
   if(snapshot().phase==='authorizing'){
    // Late grant is not permission to launch. Reconcile it without installing it.
-   if(clock.now()>=g.startBy||!context?.available||g.warningAt>context.warningAt||g.stopAt>context.stopAt){driver.engine(ev('start-failed'));return snapshot()}
+   if(clock.now()>=g.startBy||(!(x.mode==="teacher"&&teacherSelection)&&(!context?.available||g.warningAt>context.warningAt||g.stopAt>context.stopAt))){driver.engine(ev('start-failed'));return snapshot()}
    driver.authority(ev('grant',{grant:g}));
   }
   return snapshot();
@@ -89,6 +90,22 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic}){
   // Even if the first reply is lost, never issue another start mutation.
   try{const r=await phone.requestStart(selection);if(isCurrent(key))return applyAttempt(r)}catch(e){if(e.message!=='PHONE_UNKNOWN')throw e}
   return snapshot();
+ })}
+ // Teacher clients never dispatch requestStart. The board alone starts the
+ // host; polling only reads the exact assigned attempt. A pending reply does
+ // not create a launch effect. A late grant remains a reconciliation case.
+ async function pollTeacherStart(){return exclusive(async()=>{
+  const x=active(),t=teacherSelection;
+  assert(snapshot().phase==='preparing'&&x?.mode==='teacher'&&t&&t.attemptId===x.attemptId,'BAD_PHASE');
+  const r=await phone.getAttempt({attemptId:t.attemptId});
+  assert(isCurrent(t.attemptId)&&snapshot().phase==='preparing','STALE_ATTEMPT');
+  if(r.state==='granted')validateGrant(r.grant,x);
+  else if(r.state==='terminal')assert(r.receipt.matchId===t.matchId&&['free','not-charged'].includes(r.receipt.status),'PHONE_TEACHER_RECEIPT_MISMATCH');
+  else if(r.state==='denied'){driver.ui(ev('cancel'));return snapshot()}
+  if(r.state==='pending'&&clock.now()<t.startBy)return snapshot();
+  driver.engine(ev('teacher-ready'));
+  if(r.state==='pending'){driver.engine(ev('start-failed'));return snapshot()}
+  return applyAttempt(r);
  })}
  async function reconcile(){return exclusive(async()=>{
   const x=active(),phase=snapshot().phase;if(!x||!['authorizing','settling'].includes(phase))return snapshot();
@@ -112,6 +129,6 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic}){
   if(e.type==='teacher-clear'&&snapshot().teacherOffer?.offerId!==e.offerId)return {ignored:true};
   return driver.authority(e);
  }
- return Object.freeze({refreshContext,select,selectTeacherPreparation,ready,reconcile,started,phoneEvent,
+ return Object.freeze({refreshContext,select,selectTeacherPreparation,pollTeacherStart,ready,reconcile,started,phoneEvent,
   context:()=>context?JSON.parse(JSON.stringify(context)):null,snapshot});
 }

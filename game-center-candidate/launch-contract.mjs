@@ -34,6 +34,7 @@ export function launchTransition(previous,event){
    assert(s.phase==="center"&&!s.active,"BUSY");assert(id(e.attemptId)&&id(e.gameId)&&modes.includes(e.mode)&&!s.seen.includes(e.attemptId),"BAD_ATTEMPT");
    assert(!s.teacherOffer||e.mode==="teacher","TEACHER_PRIORITY");assert(e.mode!=="teacher"||e.offerId===s.teacherOffer?.offerId&&e.gameId===s.teacherOffer?.gameId,"BAD_OFFER");
    s.seen.push(e.attemptId);s.active={attemptId:e.attemptId,gameId:e.gameId,mode:e.mode,offerId:e.offerId??null,grant:null,warned:false,connected:true,ended:null};s.phase="preparing";effect("prepare-engine",{gameId:e.gameId,mode:e.mode});break}
+ case "teacher-ready":{const x=a();assert(s.phase==="preparing"&&x.mode==="teacher","BAD_PHASE");clearEffects("prepare-engine");s.phase="authorizing";break}
  case "engine-ready":a();assert(s.phase==="preparing","BAD_PHASE");clearEffects("prepare-engine");s.phase="authorizing";effect("request-start",{gameId:s.active.gameId,mode:s.active.mode,offerId:s.active.offerId});break;
  case "cancel":a();if(s.phase==="preparing"){cancel();break}if(s.phase==="authorizing"){finish("start-failure","controller");break}assert(false,"BAD_PHASE");break;
  case "start-denied":a();assert(s.phase==="authorizing","BAD_PHASE");cancel();break;

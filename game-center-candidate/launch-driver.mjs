@@ -3,7 +3,7 @@
 import {createLaunchState,launchTransition} from './launch-contract.mjs';
 const CHANNELS=Object.freeze({
  ui:['select','cancel','return'],
- engine:['engine-ready','engine-started','engine-end','start-failed'],
+ engine:['engine-ready','teacher-ready','engine-started','engine-end','start-failed'],
  authority:['grant','start-denied','host-end','reconnect','tighten','settlement','teacher-offer','teacher-clear'],
  link:['disconnect'],
  system:['tick','restart','effect-ack']

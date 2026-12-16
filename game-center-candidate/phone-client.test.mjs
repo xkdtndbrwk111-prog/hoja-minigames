@@ -61,4 +61,16 @@ await test('teacher invitation is a strict read-only offer, never a launch grant
  }
 });
 
+await test('teacher server assignment waits read-only for exact free grant despite leisure lock',async()=>{
+ const n=F.getContext.ready.serverNowMs,g={...F.teacherGrant,attemptId:'a'.repeat(48),grantId:'c'.repeat(64)};
+ const offer={version:1,state:'offered',serverNowMs:n,offerId:'offer1',matchId:g.matchId,gameId:g.gameId,startBy:g.startBy,stopAt:g.stopAt};
+ g.warningAt=g.stopAt;
+ const p={version:1,state:'ready',offerId:offer.offerId,attemptId:g.attemptId,admissionId:'b'.repeat(48),matchId:g.matchId,gameId:'puzzle-bubble',expiresAt:g.startBy};
+ const r=rig({getTeacherOffer:[offer],getTeacherPreparation:[p],getAttempt:[{state:'pending',attemptId:g.attemptId},{state:'granted',grant:{...g,matchId:'foreign'}},{state:'granted',grant:g}]});
+ await r.bridge().selectTeacherPreparation({mode:'teacher',requestId:g.attemptId,attemptId:g.attemptId,offerId:offer.offerId,gameId:g.gameId,matchId:g.matchId,admissionId:p.admissionId,expiresAt:p.expiresAt});
+ eq(phase(r),'preparing');await r.bridge().pollTeacherStart();eq(phase(r),'preparing');
+ await rejects(()=>r.bridge().pollTeacherStart(),'PHONE_TEACHER_GRANT_MISMATCH');eq(phase(r),'preparing');
+ await r.bridge().pollTeacherStart();eq(phase(r),'starting');eq(r.driver().snapshot().active.grant.payment,'free');
+ ok(!r.calls.some(([op])=>op==='requestStart'||op==='getContext'));ok(!r.driver().effects().some(e=>e.kind==='request-start'));
+});
 console.log('PHONE_V01_INTEGRATION_PASS '+count+' cases');

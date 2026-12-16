@@ -73,6 +73,10 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
   if(preparation&&now()>=preparation.expiresAt){driver.ui(event('cancel'));clear();throw Error('ADMISSION_PREPARATION_EXPIRED')}
   await bridge.ready();validateMatch();return snapshot()
  })}
+ function pollTeacherStart(){return exclusive(async()=>{
+  check(state().phase==="preparing"&&active()?.mode==="teacher"&&credential&&preparation&&(lobby?lobby.snapshot().connected:choiceReady),"TEACHER_NOT_ADMITTED");
+  await bridge.pollTeacherStart();validateMatch();
+ })}
  function reconcile(){return exclusive(async()=>{await bridge.reconcile();validateMatch();return snapshot()})}
  function launch(){return exclusive(async()=>{
   driver.tick();clean();validateMatch();const s=state();check(s.phase==='starting'&&credential&&!mounted,'START_NOT_AUTHORIZED');
@@ -110,5 +114,5 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
  function cancel(){check(!busy,'ADMISSION_BUSY');if(['preparing','authorizing'].includes(state().phase))driver.ui(event('cancel'));else if(state().phase==='starting')failStart();clean();return snapshot()}
  function tick(){driver.tick();clean();return snapshot()}
  function dispose(){check(!busy,'ADMISSION_BUSY');clear()}
- return Object.freeze({prepare,prepareRoom,prepareTeacher,retryPreparation,ready,reconcile,launch,playing,pollHostEnd,cancel,tick,dispose,snapshot});
+ return Object.freeze({prepare,prepareRoom,prepareTeacher,retryPreparation,ready,pollTeacherStart,reconcile,launch,playing,pollHostEnd,cancel,tick,dispose,snapshot});
 }
