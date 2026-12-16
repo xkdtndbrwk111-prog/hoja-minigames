@@ -25,5 +25,7 @@ jobs:
           npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
           npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
           node multiplayer/go-engine-probe/pack-web.mjs
-      - run: go mod tidy && go mod verify && go test -race -count=1 -run '^TestExtraScopedAdmissionCandidate
+      - run: |
+          go mod tidy && go mod verify
+          go test -race -count=1 -run '^TestExtraScopedAdmissionCandidate$' -v .
         working-directory: multiplayer/go-engine-probe
