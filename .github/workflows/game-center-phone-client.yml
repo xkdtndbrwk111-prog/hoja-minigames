@@ -19,6 +19,7 @@ jobs:
           node game-center-candidate/phone-client.test.mjs
           node game-center-candidate/teacher-offer-monitor.test.mjs
           node game-center-candidate/teacher-foreground.test.mjs
+          node game-center-candidate/center-teacher-runtime.test.mjs
           node game-center-candidate/phone-lobby.test.mjs
           node game-center-candidate/phone-admission-review.test.mjs
           node game-center-candidate/scoped-lobby-gate.test.mjs
