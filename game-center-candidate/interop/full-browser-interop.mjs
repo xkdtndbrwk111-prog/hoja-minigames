@@ -35,6 +35,15 @@ try{
  await clients[0].ready({requestId:'r1',roomId,expectedRevision:2,ready:true});
  await clients[1].ready({requestId:'r2',roomId,expectedRevision:3,ready:true});
  assert.equal(await stage('freeze',roomId),'frozen');
+ const before=await Promise.all(clients.map(c=>c.getRoomPreparation({roomId})));
+ assert.ok(before.every(v=>v.state==='ready'));
+ const beforeViews=await Promise.all(clients.map(c=>c.listRooms({gameId:game,scope:'class'})));
+ assert.equal(beforeViews[0].rooms[0].owner,true);
+ assert.equal(beforeViews[0].rooms[0].members[0].number,Number(n1));
+ assert.equal(await stage('restart'),'restored');
+ const after=await Promise.all(clients.map(c=>c.getRoomPreparation({roomId})));
+ assert.deepEqual(after,before,'server-assigned attempt and admission IDs must survive restart');
+ assert.deepEqual(await Promise.all(clients.map(c=>c.listRooms({gameId:game,scope:'class'}))),beforeViews,'owner and original join order must survive restart');
  for(let i=0;i<2;i++){
   const selection={requestId:'consent'+i,gameId:game,mode:'friends',roomId};
   const c={game,number:Number(i?n2:n1),name:'가상',selection};
@@ -56,7 +65,7 @@ try{
   await poll(()=>p.locator('.picker-status').textContent().then(s=>s.includes('현재 선택:')&&!s.includes('랜덤')),'choice ack');
   assert.equal(await p.locator('.hoja-game-viewport').count(),0);
  }
- assert.equal(attempts.length,2);assert.notEqual(attempts[0],attempts[1]);
+ assert.equal(attempts.length,2);assert.notEqual(attempts[0],attempts[1]);assert.deepEqual(attempts,before.map(v=>v.attemptId));
  await pages[0].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
  await pages[1].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
  for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'authorizing');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}

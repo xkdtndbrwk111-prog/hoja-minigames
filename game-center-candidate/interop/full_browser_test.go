@@ -23,6 +23,8 @@ import (
  "os/exec"
  "path/filepath"
  "strings"
+ "sync"
+ "reflect"
  "testing"
  "time"
  auth "hoja.local/game-center-student-auth-candidate"
@@ -75,7 +77,7 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
  setup:=json.RawMessage(fmt.Sprintf(`{"mode":"individual","classes":[{"label":"가상","capacity":2}],"durationMs":%d,"expected":2}`,duration))
  nowMs:=m.now().UnixMilli()
  plan:=studentStartPlan{Fee:fee,DelayMS:delay,WarningAt:nowMs+180000,StopAt:nowMs+210000,StartBy:nowMs+60000}
- n1,n2:=3,25;if hockey{n1,n2=1,2}
+ n1,n2:=25,3;if hockey{n1,n2=2,1}
  s,_,tokens:=registeredAdmissionFixture(t,m,room,game,n1,n2)
  registered:=func(p auth.Principal,r Room)bool{
   for _,token:=range tokens{who,self,e:=s.Authenticate(token);if e!=nil||who!=p{continue}
@@ -96,13 +98,17 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
  policyRevision:=ps.Context(auth.Principal{Scope:fence.Scope,StudentID:"s1"},rosterRevision,&balance).PolicyRevision
  gate:=&studentFreshAuthority{registration:s,policy:ps}
  fresh:=func(r Room)bool{_,ok:=gate.permits(r);return ok}
- authority:=studentProjectionAuthority{m:m,context:func(p auth.Principal)(api.Context,error){
-  bal:=40;return ps.Context(p,rosterRevision,&bal),nil
- },consent:func(p auth.Principal,q api.Start)error{return bridge.consent(room,p,q,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)})}}
- h,lobby,e:=newStudentPhoneEndpointParts(s,authority,preparationAuthority{m,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)}},m,admissionOrigin,time.Now)
- if e!=nil{t.Fatal(e)}
- bridge=frozenStudentLobby{m,lobby}
- gate.bridge=bridge
+ // Reconstruct the composition, not just the database, for the restart case.
+ makeEndpoint:=func() (http.Handler,*api.Server,error){
+  authority:=studentProjectionAuthority{m:m,context:func(p auth.Principal)(api.Context,error){
+   bal:=40;return ps.Context(p,rosterRevision,&bal),nil
+  },consent:func(p auth.Principal,q api.Start)error{return bridge.consent(room,p,q,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)})}}
+  return newStudentPhoneEndpointParts(s,authority,preparationAuthority{m,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)}},m,admissionOrigin,time.Now)
+ }
+ h,lobby,e:=makeEndpoint();if e!=nil{t.Fatal(e)}
+ bridge=frozenStudentLobby{m,lobby};gate.bridge=bridge
+ var endpointMu sync.RWMutex
+ restarts:=0
  l:=ledgerFixture{t.TempDir()};var init map[string]any
  dispatches,reads,ends:=0,0,0
  board:=func(v ledgerProof)studentBoardCharge{return studentBoardCharge{State:v.State,MatchID:v.MatchID,TxID:v.TxID,ReceiptID:v.ReceiptID,RosterDigest:v.RosterDigest,PolicyRevision:v.PolicyRevision,Participants:v.Participants,Fee:v.Fee}}
@@ -131,7 +137,7 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
   switch r.Header.Get("X-Fixture-Browser"){case "a":token=tokens[0];case "b":token=tokens[1];default:w.WriteHeader(403);return}
   if !strings.HasPrefix(r.URL.Path,"/candidate/v1/"){w.WriteHeader(404);return}
   q:=httptest.NewRequest("POST",admissionOrigin+r.URL.Path,r.Body);q.Header.Set("Origin",admissionOrigin);q.Header.Set("Content-Type","application/json");q.AddCookie(&http.Cookie{Name:"__Host-hoja-student",Value:token})
-  h.ServeHTTP(w,q)
+  endpointMu.RLock();defer endpointMu.RUnlock();h.ServeHTTP(w,q)
  }));defer func(){cancel();srv.Close()}()
  browserCmd:=exec.CommandContext(ctx,"node",os.Getenv("HOJA_FULL_BROWSER_INTEROP"),srv.URL,"http://"+student,frozenGameID(game),fmt.Sprint(n1),fmt.Sprint(n2),fmt.Sprint(fee))
  type result struct{out []byte;err error};done:=make(chan result,1)
@@ -140,6 +146,7 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
   select{
   case v:=<-done:
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
+   if restarts!=1{t.Fatal("missing pre-charge restart",restarts)}
    if dispatches!=1||reads!=1||ends!=2{t.Fatal("transaction counts",dispatches,reads,ends)}
    debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
    r:=m.data.Rooms[room];if r.StudentGate.Payment==nil||r.StudentGate.Payment.Fee!=fee||r.StudentGate.Payment.PolicyRevision!=policyRevision||r.StudentGate.Settlement==nil{t.Fatal("missing exact fee payment or settlement")}
@@ -161,6 +168,28 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
     if _,e=m.controlSetup(room,raw);e!=nil{t.Log("setup",e);break}
     if e=m.prepareStudentAdmission(room,4,policyRevision,nowMs+110000,true);e!=nil{t.Log("prepare",e);break}
     state="frozen"
+   case "restart":
+    // No request served while reconstructing the P5 and phone API objects.
+    // Real signed game host remains alive; registration and policy publisher
+    // remain test-owned. No claim of a physical phone reboot.
+    endpointMu.Lock()
+    func(){
+     defer endpointMu.Unlock()
+     before,ok:=m.studentStartSnapshot(room);if !ok||before.StudentGate.ChargeIntent!=nil||dispatches!=0||reads!=0||ends!=0||restarts!=0{t.Log("unexpected restart state");return}
+     next,err:=openMain(filepath.Join(dir,"p5.json"),cfg);if err!=nil{t.Log("reopen",err);return}
+     if err=next.discover("s1",student);err!=nil{t.Log("rediscover",err);return}
+     m=next
+     nextHandler,nextLobby,err:=makeEndpoint();if err!=nil{t.Log("rebuild endpoint",err);return}
+     bridge=frozenStudentLobby{m,nextLobby};gate.bridge=bridge
+     if _,ok:=gate.permits(before);ok{t.Log("missing lobby authorized");return}
+     if err=renew();err!=nil{t.Log("renew",err);return}
+     if err=gate.restoreFrozen(room);err!=nil{t.Log("restore",err);return}
+     if err=gate.restoreFrozen(room);err!=nil{t.Log("restore replay",err);return}
+     after,ok:=m.studentStartSnapshot(room);if !ok||!reflect.DeepEqual(before,after){t.Log("durable match changed");return}
+     h=nextHandler;starter.m=m;settler.m=m;settler.closeLobby=bridge.close
+     restarts++;state="restored"
+     t.Log("FROZEN_BROWSER_RESTORE_PASS: P5 and phone API recreated, original durable room unchanged, no debit")
+    }()
    case "start":if e=renew();e!=nil{t.Log("policy renew",e);break};if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}else{t.Logf("start discovery failed: %v",e)}
    case "finish":
     // The synthetic board remains connected during this normal-match test.
