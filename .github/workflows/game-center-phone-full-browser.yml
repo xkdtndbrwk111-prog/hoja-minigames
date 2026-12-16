@@ -46,7 +46,9 @@ jobs:
           npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
           npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
           node multiplayer/go-engine-probe/pack-web.mjs
-          test -s multiplayer/go-engine-probe/web/multiplayer/advanced/bubble-keyboard.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/platform/match-scene.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/advanced/bubble-adapter.mjs
+          test -s multiplayer/go-engine-probe/web/multiplayer/hockey-student/hockey-adapter.mjs
           cd multiplayer/go-engine-probe
           go mod tidy && go mod verify
           go build -trimpath -o engine-linux-amd64 .
