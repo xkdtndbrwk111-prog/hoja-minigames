@@ -238,11 +238,15 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int,fault bool){
      // death detector. Require observed process exit and no result files.
      if err:=cmd.Process.Kill();err!=nil{t.Log("kill",err);return}
      if err:=cmd.Wait();err==nil||cmd.ProcessState==nil||cmd.ProcessState.Success(){t.Log("exit not confirmed",err);return}
-     entries,err:=os.ReadDir(resultDir);if err!=nil&&!os.IsNotExist(err)||len(entries)!=0{t.Log("result evidence uncertain",err,len(entries));return}
+     // Hockey persists immutable membership before starting a duel.
+     // Only the exact original class manifest is allowed; any result,
+     // partial write, unknown file, corrupt manifest or directory blocks refund.
+     evidence,err:=isolatedNoResultEvidence(resultDir,before,hockey);if err!=nil{t.Log("result evidence uncertain",err);return}
+     t.Log("NO_RESULT_EVIDENCE",evidence)
      m.mu.RLock();hasResult:=false;for _,x:=range m.data.Results{if x.Room==room{hasResult=true}};m.mu.RUnlock()
      if hasResult{return}
      g:=before.StudentGate
-     proof:=studentAbortProof{EvidenceID:"isolated-process-exit",EvidenceDigest:controlDigest([]byte(fmt.Sprintf("%s:%s:%d",before.ServerBoot,g.ChargeIntent.TxID,cmd.ProcessState.Pid()))),MatchID:g.MatchID,TxID:g.ChargeIntent.TxID,HostBoot:before.ServerBoot,HostEpoch:before.ServerEpoch,GameSessionID:before.Binding.GameSessionID,SetupDigest:before.Binding.SetupDigest,Outcome:"confirmed-fault"}
+     proof:=studentAbortProof{EvidenceID:"isolated-process-exit",EvidenceDigest:controlDigest([]byte(fmt.Sprintf("%s:%s:%d",before.ServerBoot,g.ChargeIntent.TxID,cmd.ProcessState.Pid())+":"+evidence)),MatchID:g.MatchID,TxID:g.ChargeIntent.TxID,HostBoot:before.ServerBoot,HostEpoch:before.ServerEpoch,GameSessionID:before.Binding.GameSessionID,SetupDigest:before.Binding.SetupDigest,Outcome:"confirmed-fault"}
      abort:=&studentAbortCoordinator{m:m,verify:func(r Room,p studentAbortProof)bool{return reflect.DeepEqual(r,before)&&p==proof},settle:func(_ Room,p studentAbortProof)(studentBoardCharge,error){ends++;return board(l.proof(t,"settle",map[string]any{"outcome":p.Outcome})),nil}}
      out,err:=abort.advance(room,proof);if err!=nil||out!="refunded"{t.Log("abort",out,err);return}
      if out,err=abort.advance(room,proof);err!=nil||out!="refunded"||ends!=1{t.Log("abort replay",out,err);return}
@@ -287,4 +291,34 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int,fault bool){
   case <-ctx.Done():t.Fatal("interop timeout")
   }
  }
+}
+
+ // Test-only offline inspection after the exact isolated process has exited.
+ // Do not interpret a filename suffix alone as proof of no result.
+func isolatedNoResultEvidence(dir string,r Room,hockey bool)(string,error){
+ entries,e:=os.ReadDir(dir)
+ if e!=nil{if os.IsNotExist(e)&&!hockey{return "empty",nil};return "",e}
+ if !hockey{if len(entries)==0{return "empty",nil};return "",fmt.Errorf("unexpected result store entries: %d",len(entries))}
+ if r.Binding==nil||r.StudentGate==nil||r.StudentGate.Admission==nil||len(entries)!=1{return "",fmt.Errorf("unexpected hockey store entries: %d",len(entries))}
+ id:=r.Binding.GameSessionID
+ name:=id+".class-binding.json"
+ entry:=entries[0];if entry.Name()!=name||!entry.Type().IsRegular(){return "",fmt.Errorf("unexpected hockey entry: %s",entry.Name())}
+ raw,e:=os.ReadFile(filepath.Join(dir,name));if e!=nil{return "",e}
+ if len(raw)>16384||uniqueControlJSON(raw)!=nil{return "",fmt.Errorf("invalid manifest")}
+ var v struct{
+  Schema int `json:"schema"`
+  ClassSessionID string `json:"classSessionId"`
+  Duels []struct{SessionID string `json:"sessionId"`;Numbers [2]int `json:"numbers"`;PlayerIDs [2]string `json:"playerIds"`} `json:"duels"`
+ }
+ d:=json.NewDecoder(strings.NewReader(string(raw)));d.DisallowUnknownFields()
+ if e=d.Decode(&v);e!=nil||v.Schema!=1||v.ClassSessionID!=id||len(v.Duels)*2!=r.Seats{return "",fmt.Errorf("manifest mismatch")}
+ if d.Decode(new(any))!=io.EOF{return "",fmt.Errorf("manifest trailing data")}
+ members:=r.StudentGate.Admission.Members
+ sessions,players:=map[string]bool{id:true},map[string]bool{}
+ for i,x:=range v.Duels{
+  if !hex48(x.SessionID)||sessions[x.SessionID]||x.Numbers[0]!=members[2*i].Number||x.Numbers[1]!=members[2*i+1].Number{return "",fmt.Errorf("duel binding mismatch")}
+  sessions[x.SessionID]=true
+  for _,p:=range x.PlayerIDs{if !hex48(p)||players[p]{return "",fmt.Errorf("invalid duel player")};players[p]=true}
+ }
+ return "class-binding-only:"+controlDigest(raw),nil
 }
