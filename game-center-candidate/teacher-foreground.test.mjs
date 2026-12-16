@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {createTeacherForeground} from './teacher-foreground.mjs';
+let state={phase:'center',active:null},visible=true,mounted=false;const calls=[],errors=[];
+const teacher={mode:'teacher',attemptId:'attempt',grant:{grantId:'grant'}};
+const driver={snapshot:()=>structuredClone(state)};
+const monitor={poll:async()=>{calls.push('offer');return {phase:'teacher-preparation-ready',offer:{id:'offer'},preparation:{id:'prep'}}},dispose:()=>calls.push('dispose')};
+const review={snapshot:()=>({admitted:true,mounted}),tick:()=>{},prepareTeacher:async()=>{calls.push('prepare');state={phase:'preparing',active:teacher}},pollTeacherStart:async()=>{calls.push('poll');state={phase:'starting',active:teacher}},launch:async()=>{calls.push('launch');mounted=true},playing:async()=>{calls.push('playing');state={phase:'playing',active:teacher}},pollHostEnd:async()=>{calls.push('end');state={phase:'settling',active:teacher}},reconcile:async()=>{calls.push('receipt');state={phase:'result',active:teacher}}};
+const c=createTeacherForeground({monitor,review,driver,visible:()=>visible,onError:e=>errors.push(e)});
+visible=false;await c.pulse();assert.deepEqual(calls,[]);
+visible=true;await Promise.all([c.pulse(),c.pulse()]);assert.deepEqual(calls,['offer','prepare']);
+await c.pulse();await c.pulse();await c.pulse();await c.pulse();assert.equal(state.phase,'result');
+assert.deepEqual(calls,['offer','prepare','poll','launch','playing','end','receipt']);
+state={phase:'playing',active:{mode:'friends'}};await c.pulse();assert.equal(calls.length,7);
+c.dispose();state={phase:'center',active:null};await c.pulse();assert.equal(calls.at(-1),'dispose');assert.deepEqual(errors,[]);
+console.log('TEACHER_FOREGROUND_PASS: serialized visible lifecycle, no paid preemption, no background launch');
