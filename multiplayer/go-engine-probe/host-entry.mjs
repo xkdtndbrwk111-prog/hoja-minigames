@@ -8,10 +8,10 @@ import {createRosterEncoder,createFieldEncoder} from '../platform/match-wire.mjs
 import {B_SKILLS} from '../../src/shared/bubble-rules.mjs';
 import {CLASS_COLORS} from '../platform/admission.mjs';
 globalThis.hojaCreateRoom=raw=>{
- const config=JSON.parse(raw),gameId=config.gameId??'puzzle-bubble',hockey=gameId==='air-hockey',extra=gameId!=='puzzle-bubble',makeRoom=(classes,options)=>new MatchRoom({classes,capacity:config.capacity,game:hockey?hockeyGame({stage:'basic',seed:options.seed,bufferMs:25}):extra?extraGame(gameId,classes.reduce((n,c)=>n+c.numbers.length,0)):bubbleGame(options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
+ const config=JSON.parse(raw),gameId=config.gameId??'puzzle-bubble',hockey=gameId==='air-hockey',extra=gameId!=='puzzle-bubble',makeRoom=(classes,options,scoped=false)=>new MatchRoom({classes,capacity:config.capacity,scoped,game:hockey?hockeyGame({stage:'basic',seed:options.seed,bufferMs:25}):extra?extraGame(gameId,classes.reduce((n,c)=>n+c.numbers.length,0)):bubbleGame(options),nicknameCheck:s=>globalThis.hojaNicknameCheck(s)}),peers=new Map(),bySeat=new Map();
  let room=makeRoom(config.classes,config.options),settings={classes:config.classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length})),mode:config.options.mode,durationMs:config.options.durationMs,expected:null};
  const coop=extra&&!hockey&&EXTRA_GAMES[gameId].mode==='coop';
- let reportedRound=0,reservation=null;
+ let reportedRound=0,reservation=null,scoped=false;const scopedClaims=new Map();
  const result=(body,frames=[],close=[])=>({ok:true,body,frames,close});
  const error=message=>({ok:false,error:message,frames:[],close:[]});
  function disconnect(key){const p=peers.get(key);if(!p)return;if(bySeat.get(p.id)===key){bySeat.delete(p.id);if(hockey)room.presence(p.id,false);}peers.delete(key);}
@@ -34,6 +34,7 @@ globalThis.hojaCreateRoom=raw=>{
   switch(c.op){
    case 'setup':{
     if(hockey)return error('hockey loopback candidate uses fixed two-seat lobby');
+    if(m.scoped!==undefined&&(typeof m.scoped!=='boolean'||m.scoped&&(extra||!m.reservationId||m.mode!=='individual'||m.classes?.length!==1||!Array.isArray(m.classes[0].roster))))return error('invalid scoped setup');
     if(extra&&(m.gameId!==gameId||m.reservationId===undefined||m.mode!=='individual'||m.durationMs!==EXTRA_GAMES[gameId].durationMs))return error('unsupported extra game setup');
     if(!extra&&m.gameId!==undefined&&m.gameId!==gameId)return error('wrong game');
     const bound=m.reservationId!==undefined;if(bound&&(!/^[a-f0-9]{48}$/.test(m.reservationId)||m.reservationId===m.sessionId||!/^[a-f0-9]{64}$/.test(c.setupDigest??'')))return error('invalid reservation');
@@ -42,14 +43,14 @@ globalThis.hojaCreateRoom=raw=>{
     if(!['individual','class'].includes(m.mode)||!Array.isArray(m.classes)||m.classes.length!==(m.mode==='class'?2:1)||!Number.isInteger(m.durationMs)||m.durationMs<10000||m.durationMs>300000)return error('invalid settings');
     let total=0;const classes=[];for(const [i,c] of m.classes.entries()){if(!c||typeof c.label!=='string'||!Number.isInteger(c.capacity)||c.capacity<1||c.capacity>150)return error('invalid class');const linked=c.roster!==undefined;if(linked&&(!Array.isArray(c.roster)||c.roster.length!==c.capacity||c.roster.some(r=>!r||typeof r!=='object')))return error('invalid linked roster');total+=c.capacity;classes.push({id:String.fromCharCode(65+i),label:c.label,color:CLASS_COLORS[i],numbers:linked?c.roster.map(r=>r.number):Array.from({length:c.capacity},(_,j)=>j+1),...(linked?{roster:c.roster.map(r=>({number:r.number,name:r.name}))}:{})});}
     if(total<2||total>config.capacity||coop&&m.expected!==null&&m.expected!==total||!(m.expected===null||Number.isInteger(m.expected)&&m.expected>=2&&m.expected<=total))return error('invalid capacity or expected count');
-    try{room=makeRoom(classes,{...config.options,mode:m.mode,durationMs:m.durationMs});}catch(e){return error(String(e.message));}
+    try{room=makeRoom(classes,{...config.options,mode:m.mode,durationMs:m.durationMs},m.scoped===true);scoped=m.scoped===true;scopedClaims.clear();}catch(e){return error(String(e.message));}
     settings={classes:classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length,...(c.roster?{roster:c.roster}: {})})),mode:m.mode,durationMs:m.durationMs,expected:m.expected};reportedRound=0;if(bound){reservation={reservationId:m.reservationId,priorSessionId:m.sessionId,setupDigest:c.setupDigest};return result({...reservation,sessionId:room.sessionId,hostBoot:config.hostBoot});}return result({sessionId:room.sessionId});
    }
    case 'rearm':{
     // Native control invokes only after checking the original durable result ACK.
     if(extra||!reservation||m.reservationId!==reservation.reservationId||m.sessionId!==room.sessionId||room.phase!=='finished'||reportedRound!==room.round)return error('rearm locked');
     const oldKeys=[...peers.keys()];let next;try{next=makeRoom(config.classes,config.options);}catch(e){return error(String(e.message));}
-    peers.clear();bySeat.clear();room=next;settings={classes:config.classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length})),mode:config.options.mode,durationMs:config.options.durationMs,expected:null};reportedRound=0;reservation=null;
+    peers.clear();bySeat.clear();room=next;settings={classes:config.classes.map(c=>({id:c.id,label:c.label,capacity:c.numbers.length})),mode:config.options.mode,durationMs:config.options.durationMs,expected:null};reportedRound=0;reservation=null;scoped=false;scopedClaims.clear();
     return result({sessionId:room.sessionId},[],oldKeys);
    }
    case 'poolDisplay':{
@@ -68,14 +69,22 @@ globalThis.hojaCreateRoom=raw=>{
     return result({schema:1,reservationId:reservation.reservationId,sessionId:room.sessionId,hostBoot:config.hostBoot,phase:room.phase,round:room.round,remainingMs:board?.remainingMs==null?null:Math.max(0,Math.ceil(board.remainingMs)),classes});
    }
    case 'teacherStatus':return result({hostBoot:config.hostBoot,reservation:reservation?{...reservation}:null,sessionId:room.sessionId,phase:room.phase,round:room.round,startAt:room.startAt,admissionOpen:room.admissionOpen,capacity:config.capacity,settings,roster:room.teacherRoster().map(p=>({...p,connected:bySeat.has(p.id)})),connected:bySeat.size,lagMs:room.lag,scoreboard:room.scoreboard()});
-   case 'invitations':return result({sessionId:room.sessionId,classes:room.invitations()});
+   case 'invitations':if(scoped)return error('shared invitation disabled');return result({sessionId:room.sessionId,classes:room.invitations()});
+   case 'scopedSeat':{
+    if(!scoped||!reservation||m.sessionId!==room.sessionId||m.classId!=='A'||!Number.isSafeInteger(m.number)||m.number<1||m.number>150||!/^[a-f0-9]{48}$/.test(m.requestId))return error('scoped seat unavailable');
+    const now=Math.floor(c.now),old=scopedClaims.get(m.requestId);
+    try{if(old){if(old.number!==m.number||now>=old.expiresAt)return error('scoped seat expired or conflicting');room.authenticate(old.reply.playerToken);return result(old.reply);}
+     if(!room.admissionOpen||scopedClaims.size>=150)return error('scoped seat unavailable');
+     const ticket=room.issueSeat({classId:m.classId,number:m.number,now,expiresAt:now+60000});const reply=room.redeemSeat({sessionId:ticket.sessionId,seatTicket:ticket.seatTicket,now});scopedClaims.set(m.requestId,{number:m.number,expiresAt:ticket.expiresAt,reply});return result(reply);
+    }catch{return error('scoped seat unavailable');}
+   }
    case 'status':return result({phase:room.phase,round:room.round,connected:peers.size,roster:room.roster(),lagMs:room.lag,fault:null});
    case 'invitation':try{return result(room.available(m.entryToken));}catch(e){return error(String(e.message));}
    case 'join':try{return result(room.claim(m));}catch(e){return error(String(e.message));}
    case 'self':try{return result(room.self(m));}catch(e){return error(String(e.message));}
    case 'correct':try{return result(room.correct(m));}catch(e){return error(String(e.message));}
    case 'release':{let body;try{body=room.release(m);}catch(e){return error(String(e.message));}const old=bySeat.get(m.id);if(old)disconnect(old);return {...result(body),revoked:old?[old]:[]};}
-   case 'prepare':{if(hockey&&(room.roster().length!==2||bySeat.size!==2))return error('both duel seats must be connected');if(coop&&reservation&&(room.roster().length!==settings.classes[0].capacity||bySeat.size!==settings.classes[0].capacity))return error('all cooperative seats must be connected');if(reservation&&(m.sessionId!==room.sessionId||room.phase!=='waiting'||room.startAt!==null))return error('bound round already started or stale');if(m.sessionId!==undefined&&m.sessionId!==room.sessionId)return error('stale session');let body;try{body=room.prepare(c.now,m.delayMs);}catch(e){return error(String(e.message));}return result(body,broadcast());}
+   case 'prepare':{if(scoped&&(room.roster().length!==settings.classes[0].capacity||bySeat.size!==settings.classes[0].capacity))return error('all scoped seats must be connected');if(hockey&&(room.roster().length!==2||bySeat.size!==2))return error('both duel seats must be connected');if(coop&&reservation&&(room.roster().length!==settings.classes[0].capacity||bySeat.size!==settings.classes[0].capacity))return error('all cooperative seats must be connected');if(reservation&&(m.sessionId!==room.sessionId||room.phase!=='waiting'||room.startAt!==null))return error('bound round already started or stale');if(m.sessionId!==undefined&&m.sessionId!==room.sessionId)return error('stale session');let body;try{body=room.prepare(c.now,m.delayMs);}catch(e){return error(String(e.message));}return result(body,broadcast());}
    case 'tick':room.advance(c.now);return result(null);
    case 'broadcast':room.advance(c.now);return result(null,broadcast());
    case 'disconnect':disconnect(c.key);return result(null);
