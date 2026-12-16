@@ -132,9 +132,9 @@ func fullScopedBrowser(t *testing.T,hockey bool){
   q:=httptest.NewRequest("POST",admissionOrigin+r.URL.Path,r.Body);q.Header.Set("Origin",admissionOrigin);q.Header.Set("Content-Type","application/json");q.AddCookie(&http.Cookie{Name:"__Host-hoja-student",Value:token})
   h.ServeHTTP(w,q)
  }));defer func(){cancel();srv.Close()}()
- cmd:=exec.CommandContext(ctx,"node",os.Getenv("HOJA_FULL_BROWSER_INTEROP"),srv.URL,"http://"+student,frozenGameID(game),fmt.Sprint(n1),fmt.Sprint(n2))
+ browserCmd:=exec.CommandContext(ctx,"node",os.Getenv("HOJA_FULL_BROWSER_INTEROP"),srv.URL,"http://"+student,frozenGameID(game),fmt.Sprint(n1),fmt.Sprint(n2))
  type result struct{out []byte;err error};done:=make(chan result,1)
- go func(){out,e:=cmd.CombinedOutput();done<-result{out,e}}()
+ go func(){out,e:=browserCmd.CombinedOutput();done<-result{out,e}}()
  for{
   select{
   case v:=<-done:
