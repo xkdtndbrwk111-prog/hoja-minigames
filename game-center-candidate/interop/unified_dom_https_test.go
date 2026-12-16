@@ -13,6 +13,7 @@ import (
  "strings"
  "sync"
  "testing"
+ "time"
  api "hoja.local/game-center-student-auth-candidate/phoneapi"
 )
 func TestMultiSoloSession(t *testing.T){
@@ -22,8 +23,9 @@ func TestMultiSoloSession(t *testing.T){
  for _,scenario:=range []struct{name string;fee int;lost bool}{{"paid",3,false},{"zero",0,false},{"lost-charge",3,true}}{
  t.Run(scenario.name,func(t *testing.T){
   f:=setup(t,scenario.fee);f.w.lostCharge=scenario.lost
-  f.v.Sequence++;f.v.Quotes=nil;for _,game:=range games{f.v.Quotes=append(f.v.Quotes,api.Quote{GameID:game,Mode:"solo",Coins:scenario.fee})}
+  f.v.Sequence++;f.v.ValidUntil=120000;f.v.WarningAt=150000;f.v.StopAt=180000;f.v.Quotes=nil;for _,game:=range games{f.v.Quotes=append(f.v.Quotes,api.Quote{GameID:game,Mode:"solo",Coins:scenario.fee})}
   if e:=f.pol.Publish(f.v,true);e!=nil{t.Fatal(e)}
+  origin:=time.Now()
   var mu sync.Mutex
   var starts,ends int
   allowed:=map[string]bool{"solo-runtime.mjs":true,"launch-driver.mjs":true,"launch-contract.mjs":true,"phone-client.mjs":true,"phone-launch-bridge.mjs":true,"phone-https-transport.mjs":true,"scoped-game-map.mjs":true,"solo-browser-journal.mjs":true,"unified-dom-https-lab.mjs":true,"center-owner.mjs":true,"center-dom.mjs":true,"game-registry.mjs":true,"phone-lobby.mjs":true,"phone-lobby-review.css":true,"engine-link/center-v05.css":true}
@@ -41,6 +43,7 @@ func TestMultiSoloSession(t *testing.T){
    if e!=nil||r.Header.Get("Origin")!="https://"+r.Host{http.Error(w,"unauthorized",403);return}
    r.Header.Set("X-Fixture-Session",cookie.Value)
    mu.Lock();defer mu.Unlock()
+   f.now=1000+time.Since(origin).Milliseconds()
    if r.URL.Path=="/candidate/v1/requestStart"{starts++}
    if r.URL.Path=="/candidate/v1/reportEnd"{ends++}
    // The pinned solo API predates bootstrap. Adapt only this test route
