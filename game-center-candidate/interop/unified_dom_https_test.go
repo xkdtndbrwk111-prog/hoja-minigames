@@ -23,7 +23,7 @@ func TestMultiSoloSession(t *testing.T){
  for _,scenario:=range []struct{name string;fee int;lost bool}{{"paid",3,false},{"zero",0,false},{"lost-charge",3,true}}{
  t.Run(scenario.name,func(t *testing.T){
   f:=setup(t,scenario.fee);f.w.lostCharge=scenario.lost
-  f.v.Sequence++;f.v.ValidUntil=120000;f.v.WarningAt=150000;f.v.StopAt=180000;f.v.Quotes=nil;for _,game:=range games{f.v.Quotes=append(f.v.Quotes,api.Quote{GameID:game,Mode:"solo",Coins:scenario.fee})}
+  f.v.Sequence++;f.v.ValidUntil=31000;f.v.WarningAt=150000;f.v.StopAt=180000;f.v.Quotes=nil;for _,game:=range games{f.v.Quotes=append(f.v.Quotes,api.Quote{GameID:game,Mode:"solo",Coins:scenario.fee})}
   if e:=f.pol.Publish(f.v,true);e!=nil{t.Fatal(e)}
   origin:=time.Now()
   var mu sync.Mutex
@@ -44,6 +44,8 @@ func TestMultiSoloSession(t *testing.T){
    r.Header.Set("X-Fixture-Session",cookie.Value)
    mu.Lock();defer mu.Unlock()
    f.now=1000+time.Since(origin).Milliseconds()
+   // Renew the same semantic policy under its existing 30-second lease limit.
+   if f.now>=f.v.ValidUntil-10000{f.v.Sequence++;f.v.IssuedAt=f.now;f.v.ValidUntil=f.now+30000;if e:=f.pol.Publish(f.v,true);e!=nil{t.Error(e);http.Error(w,"fixture renewal failed",503);return}}
    if r.URL.Path=="/candidate/v1/requestStart"{starts++}
    if r.URL.Path=="/candidate/v1/reportEnd"{ends++}
    // The pinned solo API predates bootstrap. Adapt only this test route
