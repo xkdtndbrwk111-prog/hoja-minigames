@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createPhoneClient,createPhoneClock} from './phone-client.mjs';
+import {createPhoneLaunchBridge} from './phone-launch-bridge.mjs';
+import {createLaunchDriver} from './launch-driver.mjs';
+import {createAdmissionReview} from './phone-admission-review.mjs';
+const F=JSON.parse(readFileSync(new URL('./phone-api-v01-fixtures.json',import.meta.url),'utf8'));
+const clone=x=>JSON.parse(JSON.stringify(x));const eq=assert.deepEqual;let count=0;
+const test=async(n,fn)=>{await fn();count++;console.log('ADMISSION_CASE_PASS '+n)};
+function rig({game='bubble',teacher=false,admission={},grant={},pending=false,barrier=null,lose=false}={}){
+ const g={...(teacher?F.teacherGrant:game==='hockey'?F.zeroFeeGrant:F.requestStart.granted.grant),...grant};
+ const req={requestId:'review-request',attemptId:g.attemptId,gameId:game,mode:teacher?'teacher':'friends',...(teacher?{offerId:F.teacherOffer.offerId}:{roomId:'fixture-room-1'})};
+ const ad={version:1,state:'ready',attemptId:req.attemptId,admissionId:'admission-fixture',matchId:g.matchId,sessionId:game==='hockey'?'duel-fixture':g.matchId,playerToken:'fixture-sensitive-token',...admission};
+ let mono=0,saved=null,mounts=0,destroys=0,pickerDestroyed=0,choice,params=null;const calls=[];
+ const phone=createPhoneClient({transport:async(op,q)=>{calls.push({op,q:clone(q)});if(op==='getContext')return clone(F.getContext.ready);if(op==='admission'){if(lose)throw Error('lost');return clone(ad)}if(op==='requestStart')return pending?{state:'pending',attemptId:g.attemptId}:{state:'granted',grant:clone(g)};if(op==='getAttempt')return {state:'granted',grant:clone(g)};if(op==='started')return {ok:true};if(op==='reportEnd'||op==='getSettlement')return {state:'terminal',receipt:{receiptId:'fixture-receipt',attemptId:g.attemptId,matchId:g.matchId,status:teacher?'free':'refunded'}};throw Error('unexpected')}});
+ const clock=createPhoneClock(()=>mono),driver=createLaunchDriver({journal:{load:()=>saved,save:x=>{saved=clone(x)}},clock:clock.now}),bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>mono});
+ const review=createAdmissionReview({phone,bridge,driver,preparePicker:x=>{eq(Object.keys(x).sort(),['gameId','onReady']);choice=x.onReady;return {destroy(){pickerDestroyed++}}},verifyHostBarrier:barrier??(async x=>({...x,ready:true})),mountRenderer:x=>{mounts++;params=x;return {destroy(){destroys++}}}});
+ return {review,driver,bridge,phone,req,ad,g,calls,advance:ms=>{mono+=ms},choose:()=>choice(true),mounts:()=>mounts,destroys:()=>destroys,pickerDestroyed:()=>pickerDestroyed,params:()=>params,saved:()=>saved,prepare:async()=>{if(teacher){await bridge.refreshContext();bridge.phoneEvent(F.teacherOffer)}return review.prepare(req,{attemptId:req.attemptId,admissionId:ad.admissionId})}}
+}
+const phase=r=>r.review.snapshot().phase;
+const countOp=(r,op)=>r.calls.filter(x=>x.op===op).length;
+const rejects=(fn,rx)=>assert.rejects(fn,rx);
+await test('admission and picker do not charge or mount',async()=>{const r=rig();await r.prepare();eq(phase(r),'preparing');eq(countOp(r,'requestStart'),0);eq(r.mounts(),0);await rejects(()=>r.review.launch(),/START_NOT_AUTHORIZED/);await rejects(()=>r.review.ready(),/ADMISSION_NOT_READY/);eq(r.calls.find(x=>x.op==='admission').q,{version:1,attemptId:r.req.attemptId,admissionId:r.ad.admissionId})});
+await test('paid grant plus exact host barrier mounts once',async()=>{const r=rig();await r.prepare();r.choose();await r.review.ready();eq(phase(r),'starting');eq(r.mounts(),0);await r.review.launch();eq(r.mounts(),1);eq(r.params().playerToken,r.ad.playerToken);eq(r.pickerDestroyed(),1);await rejects(()=>r.review.launch(),/START_NOT_AUTHORIZED/);await r.review.playing({attemptId:r.req.attemptId,grantId:r.g.grantId});eq(phase(r),'playing');eq(countOp(r,'started'),1);assert.ok(!JSON.stringify(r.saved()).includes(r.ad.playerToken));assert.ok(!JSON.stringify(r.review.snapshot()).includes(r.ad.playerToken))});
+await test('hockey duel session not mistaken for match ID and zero fee still committed',async()=>{const r=rig({game:'hockey'});await r.prepare();r.choose();await r.review.ready();eq(r.driver.snapshot().active.grant.payment,'committed');await r.review.launch();eq(r.params().sessionId,'duel-fixture');eq(r.params().matchId,r.g.matchId);eq(countOp(r,'requestStart'),1)});
+await test('teacher free grant still requires host barrier',async()=>{const r=rig({teacher:true,barrier:async()=>null});await r.prepare();r.choose();await r.review.ready();eq(r.driver.snapshot().active.grant.payment,'free');await r.review.launch();eq(r.mounts(),0)});
+await test('pending grant never mounts and reconciles same attempt',async()=>{const r=rig({pending:true});await r.prepare();r.choose();await r.review.ready();eq(phase(r),'authorizing');await rejects(()=>r.review.launch(),/START_NOT_AUTHORIZED/);await r.review.reconcile();await r.review.launch();eq(r.mounts(),1);eq(countOp(r,'requestStart'),1)});
+await test('denied admission closes without start',async()=>{const r=rig({admission:{state:'denied'}});await rejects(()=>r.prepare(),/ADMISSION_PREPARE_FAILED/);eq(phase(r),'center');eq(countOp(r,'requestStart'),0)});
+await test('exact denial response accepted without mount',async()=>{const r=rig();const p=createPhoneClient({transport:async()=>({version:1,state:'denied',reason:'ADMISSION_UNAVAILABLE'})});eq((await p.admission({attemptId:'a',admissionId:'b'})).state,'denied');eq(r.mounts(),0)});
+await test('unknown admission does not automatically retry',async()=>{const r=rig({lose:true});await rejects(()=>r.prepare(),/ADMISSION_UNKNOWN/);eq(phase(r),'center');eq(countOp(r,'admission'),1);eq(countOp(r,'requestStart'),0)});
+await test('wrong attempt in admission rejected',async()=>{const r=rig({admission:{attemptId:'other'}});await rejects(()=>r.prepare(),/ADMISSION_PREPARE_FAILED/);eq(phase(r),'center')});
+await test('different admitted match and grant fails closed into settlement',async()=>{const r=rig({admission:{matchId:'other-match'}});await r.prepare();r.choose();await rejects(()=>r.review.ready(),/ADMISSION_GRANT_MISMATCH/);eq(phase(r),'settling');eq(r.mounts(),0);assert.ok(!r.driver.effects().some(e=>e.kind==='mount-engine'));await r.review.reconcile();eq(phase(r),'result')});
+await test('wrong duel barrier rejected',async()=>{const r=rig({game:'hockey',barrier:async x=>({...x,ready:true,sessionId:'other-duel'})});await r.prepare();r.choose();await r.review.ready();await rejects(()=>r.review.launch(),/HOST_BARRIER_MISMATCH/);eq(phase(r),'settling');eq(r.mounts(),0)});
+await test('deadline while awaiting host barrier wins',async()=>{let r;r=rig({barrier:async x=>{r.advance(10001);return {...x,ready:true}}});await r.prepare();r.choose();await r.review.ready();await rejects(()=>r.review.launch(),/START_NOT_AUTHORIZED/);eq(phase(r),'settling');eq(r.mounts(),0)});
+await test('cancel before approval clears picker and credential',async()=>{const r=rig();await r.prepare();r.review.cancel();eq(phase(r),'center');eq(r.pickerDestroyed(),1);eq(r.review.snapshot().admitted,false);eq(countOp(r,'requestStart'),0)});
+await test('no client roster address or bearer in request',async()=>{const r=rig();assert.throws(()=>r.phone.admission({attemptId:'a',admissionId:'b',number:7}),/PHONE_SCHEMA/);assert.throws(()=>r.phone.admission({attemptId:'a',admissionId:'b',host:'localhost'}),/PHONE_SCHEMA/);eq(r.calls.length,0)});
+await test('no authorization no admission request',async()=>{const r=rig();await rejects(()=>r.review.prepare(r.req,{attemptId:'other',admissionId:'x'}),/ADMISSION_AUTH_REQUIRED/);eq(r.calls.length,0)});
+console.log('PHONE_ADMISSION_REVIEW_PASS '+count+' cases');
