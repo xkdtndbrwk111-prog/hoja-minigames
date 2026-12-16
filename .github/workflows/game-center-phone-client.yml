@@ -19,6 +19,7 @@ jobs:
           node game-center-candidate/phone-client.test.mjs
           node game-center-candidate/phone-lobby.test.mjs
           node game-center-candidate/phone-admission-review.test.mjs
+          node game-center-candidate/scoped-lobby-gate.test.mjs
           node --check game-center-candidate/phone-lobby-review.mjs
           node --check game-center-candidate/launch-contract.mjs
           node --check game-center-candidate/launch-driver.mjs
