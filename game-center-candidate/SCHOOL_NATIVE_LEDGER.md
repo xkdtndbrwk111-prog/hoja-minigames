@@ -1,0 +1,3 @@
+# Native school Bubble + ledger candidate
+
+Uses pinned actual native host, signed setup/start/results and scoped WS seats, durable dispatch journal and separate canonical synthetic TTCoins adapters. Go test drives authenticated port and supplies actual verified bindings and result rows, not synthetic host proof. Node processes restart between steps; exact debit barrier before start, lost charge and settlement replies recovered by read-only lookup, result ACK after both classes settle. Test-only coordinator, synthetic registrations/policy/ledger, deterministic engine clock; production P5 integration not enabled. Frozen sources unchanged.
