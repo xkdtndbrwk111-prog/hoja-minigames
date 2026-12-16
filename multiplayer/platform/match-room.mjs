@@ -3,14 +3,16 @@ import {AdmissionRoster} from './admission.mjs';
 import {seriesSummary} from './battle-series.mjs';
 export class MatchRoom{
  #admission;#factory;#engine=null;#prefs=new Map();#startAt=null;#nextTick=0;#revision=0;#lastNow=0;#lag=0;#ids=new Set();
- constructor({classes,capacity=150,game,nicknameCheck}){
+ constructor({classes,capacity=150,game,nicknameCheck,scoped=false}){
   if(!game||typeof game.create!=='function'||!Number.isFinite(game.hz)||game.hz<=0||game.hz>240)throw Error('invalid game');
-  this.#admission=new AdmissionRoster({classes,capacity,nicknameCheck});this.#factory=game;
+  this.#admission=new AdmissionRoster({classes,capacity,nicknameCheck,scoped});this.#factory=game;
  }
  get sessionId(){return this.#admission.sessionId;}get phase(){return this.#engine?.waiting?'waiting':this.#engine?.phase??'waiting';}get round(){return (this.#engine?.round??0)+(this.phase==='waiting'?1:0);}get lag(){return this.#lag;}
  invitations(){return this.#admission.classInvitations();}
  available(token){return this.#admission.available(token);}
  claim({entryToken,number,name}){const p=this.#admission.claim(entryToken,number,name);this.#admission.ready(p.playerToken);this.#ids.add(p.id);return {...p,sessionId:this.sessionId};}
+ issueSeat(v){return this.#admission.issueSeat(v);}
+ redeemSeat(v){const p=this.#admission.redeemSeat(v);if(!this.#ids.has(p.id)){this.#admission.ready(p.playerToken);this.#ids.add(p.id);}return {...p,sessionId:this.sessionId};}
  authenticate(token){return this.#admission.self(token);}
  roster(){return this.#admission.publicRoster();}
  teacherRoster(){return this.#admission.teacherRoster();}
