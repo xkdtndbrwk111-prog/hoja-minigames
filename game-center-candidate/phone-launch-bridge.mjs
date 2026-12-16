@@ -27,6 +27,23 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic}){
   selection={requestId:input.requestId,attemptId:input.attemptId,gameId:input.gameId,mode:input.mode,...(input.roomId?{roomId:input.roomId}:{}),...(input.offerId?{offerId:input.offerId}:{})};sentStart=null;reported=null;observed=null;
   return snapshot();
  })}
+ // Teacher preparation is a server-assigned correlation, not a grant.
+ // Separate from leisure policy; no requestStart in this candidate phase.
+ async function selectTeacherPreparation(input){return exclusive(async()=>{
+  assert(snapshot().phase==='center'&&!active(),'BUSY');
+  assert(input?.mode==='teacher'&&id(input.attemptId)&&id(input.offerId)&&id(input.gameId)&&id(input.requestId),'BAD_OFFER');
+  const t=monotonic(),v=await phone.getTeacherOffer();clock.sync(v.serverNowMs,t);
+  assert(v.state==='offered'&&v.offerId===input.offerId&&v.gameId===input.gameId&&v.matchId===input.matchId&&v.startBy===input.expiresAt&&clock.now()<v.startBy,'PHONE_TEACHER_OFFER_STALE');
+  assert(snapshot().phase==='center'&&!active(),'BUSY');
+  const p=await phone.getTeacherPreparation({offerId:v.offerId});
+  assert(p.state==='ready'&&p.attemptId===input.attemptId&&p.admissionId===input.admissionId&&p.matchId===v.matchId&&p.expiresAt===v.startBy&&p.gameId===({bubble:'puzzle-bubble',hockey:'air-hockey'}[v.gameId])&&clock.now()<v.startBy,'PHONE_TEACHER_PREPARATION_STALE');
+  assert(snapshot().phase==='center'&&!active(),'BUSY');
+  const old=snapshot().teacherOffer;if(old&&old.offerId!==v.offerId)driver.authority({type:'teacher-clear',offerId:old.offerId});
+  if(snapshot().teacherOffer?.offerId!==v.offerId)driver.authority({type:'teacher-offer',offerId:v.offerId,gameId:v.gameId});
+  driver.ui({type:'select',attemptId:p.attemptId,gameId:v.gameId,mode:'teacher',offerId:v.offerId});
+  selection=null;sentStart=null;reported=null;observed=null;
+  return snapshot();
+ })}
  function validateGrant(g,x){
   assert(g.attemptId===x.attemptId&&g.gameId===x.gameId&&g.mode===x.mode,'PHONE_GRANT_MISMATCH');
   if(x.grant)assert(g.grantId===x.grant.grantId&&g.matchId===x.grant.matchId&&g.startBy===x.grant.startBy&&g.warningAt===x.grant.warningAt&&g.stopAt===x.grant.stopAt&&g.payment===x.grant.payment,'PHONE_GRANT_CONFLICT');
@@ -95,6 +112,6 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic}){
   if(e.type==='teacher-clear'&&snapshot().teacherOffer?.offerId!==e.offerId)return {ignored:true};
   return driver.authority(e);
  }
- return Object.freeze({refreshContext,select,ready,reconcile,started,phoneEvent,
+ return Object.freeze({refreshContext,select,selectTeacherPreparation,ready,reconcile,started,phoneEvent,
   context:()=>context?JSON.parse(JSON.stringify(context)):null,snapshot});
 }

@@ -33,6 +33,13 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
   preparation=p;
   await resolvePreparation(assigned,{attemptId:p.attemptId,admissionId:p.admissionId});
  })}
+ function prepareTeacher(offer,p){return exclusive(async()=>{
+  check(state().phase==='center'&&offer?.state==='offered'&&p?.state==='ready'&&p.offerId===offer.offerId&&p.matchId===offer.matchId&&p.gameId===HOST_GAME[offer.gameId]&&p.expiresAt===offer.startBy,'TEACHER_PREPARATION_REQUIRED');
+  clear();
+  const selection={mode:'teacher',gameId:offer.gameId,offerId:offer.offerId,matchId:offer.matchId,requestId:p.attemptId,attemptId:p.attemptId,admissionId:p.admissionId,expiresAt:p.expiresAt};
+  await bridge.selectTeacherPreparation(selection);
+  preparation=p;await resolvePreparation(selection,{attemptId:p.attemptId,admissionId:p.admissionId});
+ })}
  async function resolvePreparation(selection,authorization){
   const key=selection.attemptId;let reading=false;
   try{
@@ -103,5 +110,5 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
  function cancel(){check(!busy,'ADMISSION_BUSY');if(['preparing','authorizing'].includes(state().phase))driver.ui(event('cancel'));else if(state().phase==='starting')failStart();clean();return snapshot()}
  function tick(){driver.tick();clean();return snapshot()}
  function dispose(){check(!busy,'ADMISSION_BUSY');clear()}
- return Object.freeze({prepare,prepareRoom,retryPreparation,ready,reconcile,launch,playing,pollHostEnd,cancel,tick,dispose,snapshot});
+ return Object.freeze({prepare,prepareRoom,prepareTeacher,retryPreparation,ready,reconcile,launch,playing,pollHostEnd,cancel,tick,dispose,snapshot});
 }

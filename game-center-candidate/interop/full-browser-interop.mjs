@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
-const [phoneBase,base,game,n1,n2,feeArg,faultArg]=process.argv.slice(2);const fault=faultArg==='true';const fee=Number(feeArg);assert.ok(fee===0||fee===3);const hockey=game==='hockey';
+const [phoneBase,base,game,n1,n2,feeArg,faultArg,teacherArg]=process.argv.slice(2);const fault=faultArg==='true',teacher=teacherArg==='true';const fee=Number(feeArg);assert.ok(fee===0||fee===3);const hockey=game==='hockey';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox','--no-proxy-server']});
 async function poll(fn,label,ms=20000,interval=50){const end=Date.now()+ms;while(Date.now()<end){const x=await fn();if(x)return x;await new Promise(r=>setTimeout(r,interval))}throw Error('timeout '+label)}
-const names=['phone-client.mjs','phone-launch-bridge.mjs','phone-admission-review.mjs','launch-driver.mjs','launch-contract.mjs','scoped-lobby-gate.mjs'];
+const names=['phone-client.mjs','phone-launch-bridge.mjs','phone-admission-review.mjs','launch-driver.mjs','launch-contract.mjs','scoped-lobby-gate.mjs','teacher-offer-monitor.mjs'];
 const files=Object.fromEntries(await Promise.all(names.map(async n=>[n,await readFile(new URL('../'+n,import.meta.url),'utf8')])));
 const html='<meta charset="utf-8"><link rel="stylesheet" href="/multiplayer/platform/character-picker.css"><link rel="stylesheet" href="/multiplayer/platform/hud.css"><link rel="stylesheet" href="/multiplayer/advanced/bubble-match.css"><link rel="stylesheet" href="/multiplayer/realtime-probe/match.css"><main id="scene"></main><script type="module" src="/__gc/page.mjs"></script>';
 const pageSource=`
@@ -13,6 +13,7 @@ import {createPhoneLaunchBridge} from './phone-launch-bridge.mjs';
 import {createLaunchDriver} from './launch-driver.mjs';
 import {createAdmissionReview} from './phone-admission-review.mjs';
 import {openScopedLobby} from './scoped-lobby-gate.mjs';
+import {createTeacherOfferMonitor} from './teacher-offer-monitor.mjs';
 const c=await fetch('/__gc/config').then(r=>r.json());
 const adapter=c.game==='bubble'?(await import('/multiplayer/advanced/bubble-adapter.mjs')).bubbleAdapter:(await import('/multiplayer/hockey-student/hockey-adapter.mjs')).hockeyAdapter;
 const clock=createPhoneClock(()=>performance.now());let saved=null,lobby;
@@ -20,7 +21,8 @@ const driver=createLaunchDriver({journal:{load:()=>saved,save:x=>{saved=structur
 const phone=createPhoneClient({transport:async(op,q)=>{const r=await fetch('/__gc/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)});if(!r.ok)throw Error('fixture');return r.json()}});
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
 const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'ws://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
-window.test={prepare:()=>review.prepareRoom(c.selection),snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>review.dispose(),journal:()=>JSON.stringify(saved)};
+const monitor=createTeacherOfferMonitor({phone,bridge,clock,monotonic:()=>performance.now(),readPreparation:true});
+window.test={prepare:async()=>{if(!c.teacher)return review.prepareRoom(c.selection);await monitor.poll();const s=monitor.snapshot();if(s.phase!=='teacher-preparation-ready')throw Error('teacher preparation not ready '+s.phase);return review.prepareTeacher(s.offer,s.preparation)},snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>review.dispose(),journal:()=>JSON.stringify(saved)};
 `;
 
 const {createPhoneClient}=await import('../phone-client.mjs');
@@ -31,7 +33,7 @@ const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],tokens=[],atte
 async function openPages(roomId,suffix){
  for(let i=0;i<2;i++){
   const selection={requestId:'consent'+suffix+i,gameId:game,mode:'friends',roomId};
-  const c={game,number:Number(i?n2:n1),name:'가상',selection};
+  const c={game,number:Number(i?n2:n1),name:'가상',selection,teacher};
   const ctx=await browser.newContext({viewport:{width:1024,height:768}});contexts.push(ctx);const p=await ctx.newPage();pages.push(p);
   p.on('pageerror',e=>{errors.push(e.message);console.error('browser page error',e.message)});p.on('response',r=>{if(r.status()>=400)console.error('browser HTTP',r.status(),new URL(r.url()).pathname)});
   await p.route(base+'/__gc/**',async route=>{
@@ -41,7 +43,7 @@ async function openPages(roomId,suffix){
    if(k==='config')return route.fulfill({json:c});
    const r=await fetch(phoneBase+'/candidate/v1/'+k,{method:'POST',headers:headers(i),body:route.request().postData()});
    const v=await r.json();if(k==='requestStart')requests[i]++;if(k==='started')started[i]++;
-   if(k==='getRoomPreparation'&&v.state==='ready'){assert.ok(/^[a-f0-9]{48}$/.test(v.attemptId));attempts[i]=v.attemptId}
+   if((k==='getRoomPreparation'||k==='getTeacherPreparation')&&v.state==='ready'){assert.ok(/^[a-f0-9]{48}$/.test(v.attemptId));attempts[i]=v.attemptId}
    if(k==='admission'&&v.state==='ready'){assert.equal(v.attemptId,attempts[i]);tokens[i]=v.playerToken}
    return route.fulfill({status:r.status,json:v});
   });
@@ -53,6 +55,17 @@ async function openPages(roomId,suffix){
 }
 
 try{
+ if(teacher){
+  for(const c of clients){assert.equal((await c.getContext()).available,false);assert.equal((await c.getTeacherOffer()).state,'offered')}
+  await openPages('unused','teacher');
+  assert.equal(attempts.length,2);assert.notEqual(attempts[0],attempts[1]);assert.notEqual(tokens[0],tokens[1]);
+  for(let i=0;i<2;i++){
+   const p=pages[i],s=await p.evaluate(()=>test.snapshot());assert.equal(s.phase,'preparing');assert.equal(s.admitted,true);assert.equal(s.choiceReady,true);assert.equal(await p.locator('.hoja-game-viewport').count(),0);assert.ok(!(await p.evaluate(()=>test.journal())).includes(tokens[i]));
+   await assert.rejects(()=>p.evaluate(()=>test.ready()),/BAD_PHASE/);
+  }
+  assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[0,0]);assert.deepEqual(errors,[]);
+  console.log('TEACHER_ACTUAL_TWO_BROWSER_LOBBY_PASS '+game+' locked leisure, server assignments, real character picker, no launch');
+ }else{
  for(const client of clients){const v=await client.getContext();assert.equal(v.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);assert.equal(v.coinBalance,40)}
  const room=(await clients[0].createRoom({requestId:'create',gameId:game,capacity:2})).room,roomId=room.roomId;
  await clients[1].joinRoom({requestId:'join',roomId,expectedRevision:1});
@@ -122,4 +135,5 @@ try{
  assert.equal((await clients[0].createRoom({requestId:'new',gameId:game,capacity:2})).room.state,'open');
  assert.deepEqual(errors,[]);console.log('PHONE_P5_ACTUAL_SCOPED_BROWSER_PASS '+game+' fee='+fee+' server-assigned attempt, real registered admission, two Chromium seats, actual signed grant/barrier, original renderer, actual timer result, lost charge/settlement response, return/new room');
  }
+}
 }finally{for(const c of contexts)await c.close();await browser.close()}
