@@ -15,15 +15,17 @@ import (
 )
 func TestOriginalSoloHTTPS(t *testing.T){
  root:=os.Getenv("HOJA_SOLO_FRONT"); html:=os.Getenv("HOJA_SOLO_HTML")
+ game:=os.Getenv("HOJA_SOLO_GAME")
+ if !map[string]bool{"stairs":true,"shop":true,"bubble":true,"hockey":true,"dance":true}[game]{t.Fatal("invalid game")}
  if root==""||html==""{t.Fatal("missing frontend")}
  for _,scenario:=range []struct{name string;fee int;lost bool}{{"paid",3,false},{"zero",0,false},{"lost-charge",3,true}}{
  t.Run(scenario.name,func(t *testing.T){
   f:=setup(t,scenario.fee);f.w.lostCharge=scenario.lost
-  f.v.Sequence++;f.v.Quotes=[]api.Quote{{GameID:"stairs",Mode:"solo",Coins:scenario.fee}}
+  f.v.Sequence++;f.v.Quotes=[]api.Quote{{GameID:game,Mode:"solo",Coins:scenario.fee}}
   if e:=f.pol.Publish(f.v,true);e!=nil{t.Fatal(e)}
   var mu sync.Mutex
   var starts,ends int
-  allowed:=map[string]bool{"solo-runtime.mjs":true,"launch-driver.mjs":true,"launch-contract.mjs":true,"phone-client.mjs":true,"phone-launch-bridge.mjs":true,"phone-https-transport.mjs":true,"scoped-game-map.mjs":true}
+  allowed:=map[string]bool{"solo-runtime.mjs":true,"launch-driver.mjs":true,"launch-contract.mjs":true,"phone-client.mjs":true,"phone-launch-bridge.mjs":true,"phone-https-transport.mjs":true,"scoped-game-map.mjs":true,"solo-browser-journal.mjs":true}
   h:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
    w.Header().Set("Cache-Control","no-store")
    if r.Method=="GET"&&r.URL.Path=="/lab"{
@@ -44,18 +46,18 @@ func TestOriginalSoloHTTPS(t *testing.T){
    // Production must not promote a browser hint to authoritative evidence.
    if r.URL.Path=="/candidate/v1/reportEnd"&&len(f.s.data.Records)==1{
     rec:=f.s.data.Records[0]
-    if rec.Started&&rec.EndHint!=""{
+    if rec.Started&&((game=="stairs"&&rec.EndHint=="normal")||(game!="stairs"&&rec.EndHint=="time-limit")){
      v,e:=f.s.Finalize(p,rec.Intent.AttemptID,rec.Intent.MatchID,"normal",true)
      if e!=nil||v.Receipt==nil{t.Error("fixture finalization failed")}
     }
    }
   })
   server:=httptest.NewTLSServer(h);defer server.Close()
-  cmd:=exec.Command("node",filepath.Join(root,"solo-https-browser.test.mjs"),server.URL,scenario.name)
+  cmd:=exec.Command("node",filepath.Join(root,"solo-https-browser.test.mjs"),server.URL,scenario.name,game)
   out,e:=cmd.CombinedOutput();if e!=nil{t.Fatalf("browser: %v\n%s",e,out)};t.Log(string(out))
   server.Close();mu.Lock();defer mu.Unlock()
   if starts!=1||ends!=1||f.w.charges!=1||len(f.s.data.Records)!=1{t.Fatalf("unexpected lifecycle counts %d %d %d",starts,ends,f.w.charges)}
-  rec:=f.s.data.Records[0];if !rec.Started||rec.State!="terminal"||rec.Receipt==nil||rec.Receipt.Status!="settled"||rec.Intent.GameID!="stairs"{t.Fatal("missing exact terminal evidence")}
+  rec:=f.s.data.Records[0];if !rec.Started||rec.State!="terminal"||rec.Receipt==nil||rec.Receipt.Status!="settled"||rec.Intent.GameID!=game{t.Fatal("missing exact terminal evidence")}
   f.balance(t,40-scenario.fee)
   old:=rec.Receipt.ReceiptID;f.reopen(t);v,e:=f.s.Settlement(p,rec.Intent.AttemptID)
   if e!=nil||v.Receipt==nil||v.Receipt.ReceiptID!=old{t.Fatal("durable settlement lost")}
