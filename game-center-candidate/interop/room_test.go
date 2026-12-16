@@ -10,6 +10,7 @@ import (
  "path/filepath"
  "strings"
  "testing"
+ "sync"
  "time"
  auth "hoja.local/game-center-student-auth-candidate"
 )
@@ -17,7 +18,7 @@ func TestFrontendRoomInterop(t *testing.T){
  script:=os.Getenv("HOJA_FRONT_INTEROP");if script==""{t.Fatal("missing script")}
  now:=func()time.Time{return time.UnixMilli(1000)}
  a,e:=auth.Open(filepath.Join(t.TempDir(),"auth.json"),true,now);if e!=nil{t.Fatal(e)}
- qr:=map[string]string{};tokens:=map[string]string{}
+ qr:=map[string]string{};tokens:=map[string]string{};var mu sync.Mutex
  for _,school:=range []string{"school1","school2"}{
   teacher:=auth.Teacher{Scope:auth.Scope{School:school,Class:"class1"},Verified:true}
   if e=a.SetRoster(teacher,strings.Repeat("a",64),[]auth.Student{{ID:"s1",Name:"가상학생",Number:7},{ID:"s2",Name:"가상학생",Number:12}});e!=nil{t.Fatal(e)}
@@ -25,6 +26,7 @@ func TestFrontendRoomInterop(t *testing.T){
  }
  handler:=New(func(r *http.Request)(auth.Principal,Self,error){p,x,e:=a.Authenticate(tokens[r.Header.Get("X-Fixture-Browser")]);return p,Self{x.Number,x.Name},e},&fixtureAuthority{},now)
  h:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  mu.Lock();defer mu.Unlock()
   c:=r.Header.Get("X-Fixture-Browser");if c!="a"&&c!="b"&&c!="z"{w.WriteHeader(403);return}
   op:=strings.TrimPrefix(r.URL.Path,"/candidate/v1/")
   if op!="bootstrap"&&op!="registrationList"&&op!="registrationConfirm"{handler.ServeHTTP(w,r);return}
@@ -51,6 +53,7 @@ func TestFrontendRoomInterop(t *testing.T){
  server:=httptest.NewServer(h);defer server.Close()
  cmd:=exec.Command("node",script,"rooms",server.URL)
  cmd.Env=os.Environ();out,e:=cmd.CombinedOutput();if e!=nil{t.Fatalf("frontend test: %v\n%s",e,out)};t.Log(string(out))
+ server.Close();mu.Lock();defer mu.Unlock()
  // Ensure actual registration bindings, not just fixture JSON, existed.
  for _,c:=range []string{"a","b","z"}{if _,_,e:=a.Authenticate(tokens[c]);e!=nil{t.Fatal("binding not established",c)}}
  _=json.Valid // retain no extra dependency
