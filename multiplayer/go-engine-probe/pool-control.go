@@ -341,6 +341,7 @@ func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage
 			ReservationID string `json:"reservationId"`
 			Mode          string `json:"mode"`
             GameID string `json:"gameId,omitempty"`
+            Scoped bool `json:"scoped,omitempty"`
 			Classes       []struct {
 				Label    string `json:"label"`
 				Capacity int    `json:"capacity"`
@@ -356,6 +357,7 @@ func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage
 		if strictDecode(q.Payload, &v) != nil || v.ReservationID != q.ReservationID || !safeSessionID.MatchString(v.SessionID) || (c.h.gameID!="puzzle-bubble"&&v.GameID!=c.h.gameID) || (v.GameID!=""&&v.GameID!=c.h.gameID) {
 			return "rejected", object(map[string]any{})
 		}
+		if v.Scoped&&(os.Getenv("HOJA_SCOPED_ADMISSION_CANDIDATE")!="1"||c.h.gameID!="puzzle-bubble"||v.Mode!="individual"||len(v.Classes)!=1||len(v.Classes[0].Roster)!=v.Classes[0].Capacity){return "rejected",object(map[string]any{})}
 		return c.receipts.transact(q, func() (string, json.RawMessage) {
 			r, e := c.h.call("setup", "", q.Payload)
 			if e != nil {
@@ -371,6 +373,11 @@ func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage
 		return "rejected", object(map[string]any{})
 	}
 	switch q.Action {
+	case "scopedSeat":
+        // Secret response is never inserted in general durable control receipts.
+        var v struct{SessionID string `json:"sessionId"`; ClassID string `json:"classId"`; Number int `json:"number"`; RequestID string `json:"requestId"`}
+        if os.Getenv("HOJA_SCOPED_ADMISSION_CANDIDATE")!="1"||c.h.gameID!="puzzle-bubble"||strictDecode(q.Payload,&v)!=nil||v.SessionID!=s.SessionID||v.ClassID!="A"||v.Number<1||v.Number>150||!safeSessionID.MatchString(v.RequestID){break}
+        reply,err:=c.h.call("scopedSeat","",q.Payload);if err!=nil{return "unavailable",object(map[string]any{})};if reply.OK{return "ok",reply.Body}
 	case "invitations":
 		if string(q.Payload) != "{}" {
 			break
