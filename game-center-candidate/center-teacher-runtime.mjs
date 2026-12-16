@@ -9,5 +9,5 @@ export function mountCenterTeacherRuntime({doc,lobby,monitor,review,driver,onSta
  const controller={async pulse(){if(!eligible())return driver.snapshot();try{return await foreground.pulse()}finally{if(!disposed)onState(driver.snapshot())}},dispose:()=>foreground.dispose()};
  const scheduler=createTeacherForegroundScheduler({controller,doc,intervalMs,onError});
  scheduler.start();
- return Object.freeze({pulse:()=>controller.pulse(),snapshot:()=>foreground.snapshot(),dispose(){if(disposed)return;disposed=true;scheduler.dispose()}});
+ return Object.freeze({pause:()=>scheduler.stop(),resume:()=>{if(!disposed)scheduler.start()},pulse:()=>controller.pulse(),snapshot:()=>foreground.snapshot(),dispose(){if(disposed)return;disposed=true;scheduler.dispose()}});
 }

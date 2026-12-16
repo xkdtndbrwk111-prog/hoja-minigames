@@ -4,7 +4,7 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
 const [phoneBase,base,game,n1,n2,feeArg,faultArg,teacherArg]=process.argv.slice(2);const fault=faultArg==='true',teacher=teacherArg==='true';const fee=Number(feeArg);assert.ok(fee===0||fee===3);const hockey=game==='hockey';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox','--no-proxy-server']});
 async function poll(fn,label,ms=20000,interval=50){const end=Date.now()+ms;while(Date.now()<end){const x=await fn();if(x)return x;await new Promise(r=>setTimeout(r,interval))}throw Error('timeout '+label)}
-const names=['phone-client.mjs','phone-launch-bridge.mjs','phone-admission-review.mjs','launch-driver.mjs','launch-contract.mjs','scoped-lobby-gate.mjs','teacher-offer-monitor.mjs','teacher-foreground.mjs'];
+const names=['phone-client.mjs','phone-launch-bridge.mjs','phone-admission-review.mjs','launch-driver.mjs','launch-contract.mjs','scoped-lobby-gate.mjs','teacher-offer-monitor.mjs','teacher-foreground.mjs','center-teacher-runtime.mjs','phone-lobby.mjs'];
 const files=Object.fromEntries(await Promise.all(names.map(async n=>[n,await readFile(new URL('../'+n,import.meta.url),'utf8')])));
 const html='<meta charset="utf-8"><link rel="stylesheet" href="/multiplayer/platform/character-picker.css"><link rel="stylesheet" href="/multiplayer/platform/hud.css"><link rel="stylesheet" href="/multiplayer/advanced/bubble-match.css"><link rel="stylesheet" href="/multiplayer/realtime-probe/match.css"><main id="scene"></main><script type="module" src="/__gc/page.mjs"></script>';
 const pageSource=`
@@ -14,7 +14,8 @@ import {createLaunchDriver} from './launch-driver.mjs';
 import {createAdmissionReview} from './phone-admission-review.mjs';
 import {openScopedLobby} from './scoped-lobby-gate.mjs';
 import {createTeacherOfferMonitor} from './teacher-offer-monitor.mjs';
-import {createTeacherForeground,createTeacherForegroundScheduler} from './teacher-foreground.mjs';
+import {mountCenterTeacherRuntime} from './center-teacher-runtime.mjs';
+import {createPhoneLobby} from './phone-lobby.mjs';
 const c=await fetch('/__gc/config').then(r=>r.json());
 const adapter=c.game==='bubble'?(await import('/multiplayer/advanced/bubble-adapter.mjs')).bubbleAdapter:(await import('/multiplayer/hockey-student/hockey-adapter.mjs')).hockeyAdapter;
 const clock=createPhoneClock(()=>performance.now());let saved=null,lobby;
@@ -23,9 +24,8 @@ const phone=createPhoneClient({transport:async(op,q)=>{const r=await fetch('/__g
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
 const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'ws://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
 const monitor=createTeacherOfferMonitor({phone,bridge,clock,monotonic:()=>performance.now(),readPreparation:true});
-const foreground=createTeacherForeground({monitor,review,driver,visible:()=>document.visibilityState==='visible',onError:e=>{throw e}});
-const scheduler=createTeacherForegroundScheduler({controller:foreground,doc:document,intervalMs:200});
-window.test={prepare:async()=>{if(!c.teacher)return review.prepareRoom(c.selection);scheduler.start()},stopSchedule:()=>scheduler.stop(),pulse:()=>foreground.pulse(),snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),teacherPoll:()=>review.pollTeacherStart(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>review.dispose(),teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(saved)};
+let runtime=null;const studentCenter=createPhoneLobby({phone,requestId:()=>crypto.randomUUID()});
+window.test={prepare:async()=>{if(!c.teacher)return review.prepareRoom(c.selection);await studentCenter.bootstrap();if(studentCenter.snapshot().registration!=='registered'||studentCenter.snapshot().stage!=='closed')throw Error('teacher locked registration expected');runtime=mountCenterTeacherRuntime({doc:document,lobby:studentCenter,monitor,review,driver,intervalMs:200,onError:e=>{throw e}})},stopSchedule:()=>runtime.pause(),pulse:()=>runtime.pulse(),snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),teacherPoll:()=>review.pollTeacherStart(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>{runtime?.dispose();review.dispose()},teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(saved)};
 `;
 
 const {createPhoneClient}=await import('../phone-client.mjs');
