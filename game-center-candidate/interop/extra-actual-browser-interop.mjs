@@ -58,6 +58,19 @@ async function openPages(roomId,suffix){
  }
 }
 
+async function assertControls(){
+ if(game!=='shop'){for(const p of pages)assert.ok(await p.locator('.probe-controls button').count()>0);return}
+ // Bakery roles differ: the packing/cashier player may have no ticket yet.
+ // Verify both visible role labels and actual preparation controls, then
+ // wait for an order on the service side instead of demanding idle buttons.
+ const texts=await Promise.all(pages.map(p=>p.locator('.probe-game > p').textContent()));
+ const maker=texts.findIndex(s=>s.includes('반죽')&&s.includes('굽기'));
+ const server=texts.findIndex(s=>s.includes('포장')&&s.includes('계산'));
+ assert.ok(maker>=0&&server>=0&&maker!==server,'distinct bakery roles');
+ await pages[maker].getByRole('button',{name:'팥 반죽',exact:true}).waitFor();
+ await pages[maker].getByRole('button',{name:'팥 반죽',exact:true}).click();
+ await poll(()=>pages[server].locator('.probe-field button').count().then(n=>n>0),'bakery order service controls',30000,100);
+}
 try{
  if(teacher){
   for(const c of clients){assert.equal((await c.getContext()).available,false);assert.equal((await c.getTeacherOffer()).state,'offered')}
@@ -76,7 +89,7 @@ try{
    await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='playing'},'foreground teacher live view');assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');await p.locator('.probe-game').waitFor();
   }
   assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[1,1]);assert.deepEqual(errors,[]);
-  for(const p of pages)assert.ok(await p.locator('.probe-controls button').count()>0);
+  await assertControls();
   console.log('TEACHER_ACTUAL_TWO_BROWSER_FREE_START_PASS '+game+' locked leisure, exact board approval, signed barrier, original renderer, no student start request');
   for(const p of pages){await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
   let oldReceipts=null,oldAttempts=null,oldTokens=null;
@@ -146,7 +159,7 @@ try{
  await new Promise(r=>setTimeout(r,800));
  for(const p of pages){assert.equal(await p.locator('.hoja-game-viewport').count(),0);await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'starting');await p.evaluate(()=>test.launch());await poll(()=>p.evaluate(()=>test.snapshot().lobby.playing),'live view');await p.evaluate(()=>test.playing());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');await p.locator('.probe-game').waitFor();assert.ok(!(await p.evaluate(()=>test.journal())).includes(tokens[pages.indexOf(p)]))}
  assert.deepEqual(requests,[1,1]);assert.deepEqual(started,[1,1]);
- for(const p of pages)assert.ok(await p.locator('.probe-controls button').count()>0);
+ await assertControls();
  // No fabricated host-end event. P5 recovers the actual timer result, then
  // exposes the verified outcome even though the first settlement reply is lost.
  for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}

@@ -296,6 +296,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
      t.Log("TEACHER_ACTUAL_SUCCESSOR_ACTIVATION_PASS: real replacement process, verified empty result store and signed idle state")
     }()
    case "teacher-finish":
+    if roomState,ok:=m.studentStartSnapshot(room);ok{diagnoseExtraResult(t,m,roomState)}
     if !teacher{break}
     m.mu.RLock();seen:=m.sessions["s1"].Seen;m.mu.RUnlock()
     if m.now().UnixMilli()-seen>=5000{if e=m.discover("s1",student);e!=nil{t.Log("teacher finish discovery",e);break}}
@@ -503,6 +504,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
      t.Log("TERMINAL_BROWSER_RESTORE_PASS: lost settlement reply, P5 and phone API recreated, original receipt and closed tombstone, no duplicate debit")
     }()
    case "finish":
+    if roomState,ok:=m.studentStartSnapshot(room);ok{diagnoseExtraResult(t,m,roomState)}
     // The synthetic board remains connected during this normal-match test.
     // Renew the short policy lease, without changing its semantic revision.
     if m.now().UnixMilli()-snap.IssuedAt>=5000{if e=renew();e!=nil{t.Log("policy heartbeat failed",e);st.reply<-"error";continue}}
@@ -546,4 +548,16 @@ func isolatedNoResultEvidence(dir string,r Room,hockey bool)(string,error){
   for _,p:=range x.PlayerIDs{if !hex48(p)||players[p]{return "",fmt.Errorf("invalid duel player")};players[p]=true}
  }
  return "class-binding-only:"+controlDigest(raw),nil
+}
+
+func diagnoseExtraResult(t *testing.T,m *Main,r Room){
+ if r.Binding==nil||r.Complete||!r.Active{return}
+ raw,e:=m.controlStatus(r.ID);if e!=nil{return};var status struct{Phase string}
+ if json.Unmarshal(raw,&status)!=nil||status.Phase!="finished"{return}
+ m.mu.RLock();sess:=m.sessions[r.Server];m.mu.RUnlock()
+ rid:=r.Binding.GameSessionID+"-1";body,_:=json.Marshal(map[string]string{"resultId":rid})
+ out,e:=m.callGameControl(r.Server,r.ID,"results",body,"",sess);if e!=nil||out.Status!="ok"{t.Log("EXTRA_RESULT_DIAGNOSTIC unavailable",r.Game);return}
+ var got struct{RecordJSON,Digest string};if json.Unmarshal(out.Payload,&got)!=nil{return}
+ envelope,_:=json.Marshal(map[string]any{"schema":1,"reservationId":r.ID,"recordJson":got.RecordJSON})
+ t.Log("EXTRA_RESULT_DIAGNOSTIC",r.Game,"valid",validGameResult(r,rid,envelope))
 }
