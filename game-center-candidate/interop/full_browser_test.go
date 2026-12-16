@@ -163,6 +163,9 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
     state="frozen"
    case "start":if e=renew();e!=nil{t.Log("policy renew",e);break};if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}else{t.Logf("start discovery failed: %v",e)}
    case "finish":
+    // The synthetic board remains connected during this normal-match test.
+    // Renew the short policy lease, without changing its semantic revision.
+    if m.now().UnixMilli()-snap.IssuedAt>=5000{if e=renew();e!=nil{t.Log("policy heartbeat failed",e);st.reply<-"error";continue}}
     // Do not rediscover on each result poll (the host limits discovery
     // requests to 16/s). Refresh only when the signed session is aging.
     m.mu.RLock();seen:=m.sessions["s1"].Seen;m.mu.RUnlock()
