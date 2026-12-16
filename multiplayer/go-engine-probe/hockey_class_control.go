@@ -118,6 +118,7 @@ func(x *hockeyClassControl) execute(q poolcontrol.Request,receipts *controlRecei
    ReservationID string `json:"reservationId"`
    GameID string `json:"gameId"`
    Mode string `json:"mode"`
+   Scoped bool `json:"scoped,omitempty"`
    Classes []struct{Label string `json:"label"`;Capacity int `json:"capacity"`;Roster json.RawMessage `json:"roster,omitempty"`} `json:"classes"`
    DurationMS int `json:"durationMs"`
    Expected *int `json:"expected"`
@@ -126,9 +127,10 @@ func(x *hockeyClassControl) execute(q poolcontrol.Request,receipts *controlRecei
   cls:=v.Classes[0]
   if !validHockeyClassLabel(cls.Label)||cls.Capacity<2||cls.Capacity>x.maxSeats||cls.Capacity%2!=0||v.Expected!=nil&&*v.Expected!=cls.Capacity{return fail("rejected")}
   roster,e:=decodeHockeyRoster(cls.Roster,cls.Capacity);if e!=nil{return fail("rejected")}
+  if v.Scoped&&(os.Getenv("HOJA_SCOPED_ADMISSION_CANDIDATE")!="1"||roster==nil){return fail("rejected")}
   if x.active!=nil||x.reusable&&receipts.knownReservation(q.ReservationID){return fail("rejected")}
   return receipts.transact(q,func()(string,json.RawMessage){
-   c,e:=newHockeyClassWithRoster(cls.Capacity,x.store.dir,cls.Label,roster);if e!=nil{return fail("quarantined")}
+   c,e:=newHockeyClassWithRoster(cls.Capacity,x.store.dir,cls.Label,roster,v.Scoped);if e!=nil{return fail("quarantined")}
    if c.id==x.prior||c.id==q.ReservationID{c.shutdown();return fail("quarantined")}
    c.label=cls.Label;c.studentWeb=x.studentWeb
    // No embedded LAN enabling here. Student route tests explicitly opt in.
@@ -139,7 +141,14 @@ func(x *hockeyClassControl) execute(q poolcontrol.Request,receipts *controlRecei
  if x.active==nil||x.reservation==nil||x.reservation.ReservationID!=q.ReservationID{return fail("rejected")}
  c:=x.active
  switch q.Action{
+ case "scopedSeat":
+  var v struct{SessionID string `json:"sessionId"`;ClassID string `json:"classId"`;Number int `json:"number"`;RequestID string `json:"requestId"`}
+  if !c.scoped||os.Getenv("HOJA_SCOPED_ADMISSION_CANDIDATE")!="1"||strictDecode(q.Payload,&v)!=nil||v.SessionID!=c.id||v.ClassID!="A"||!safeSessionID.MatchString(v.RequestID){return fail("rejected")}
+  c.mu.Lock();defer c.mu.Unlock();d:=c.byNumber[v.Number];if c.fault||d==nil{return fail("rejected")}
+  raw:=object(map[string]any{"sessionId":d.session,"classId":"A","number":v.Number,"requestId":v.RequestID});reply,e:=d.h.call("scopedSeat","",raw);if e!=nil||!reply.OK{return fail("rejected")}
+  var result map[string]any;if json.Unmarshal(reply.Body,&result)!=nil{return fail("unavailable")};result["classSessionId"]=c.id;return "ok",object(result)
  case "invitations":
+  if c.scoped{return fail("rejected")}
   if string(q.Payload)!="{}"{return fail("rejected")}
   c.mu.Lock();defer c.mu.Unlock()
   if c.fault{return fail("unavailable")}
