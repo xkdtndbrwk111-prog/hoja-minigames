@@ -1,11 +1,12 @@
+import {scopedGameMap} from './scoped-game-map.mjs';
 // V0.1d review-only lifecycle. No production route, host discovery, payment or event authority.
 // V0.1e preparation read; selection attempt remains supplied by trusted harness.
 // V0.1d injected authorization retained only for earlier regression tests.
-const HOST_GAME=Object.freeze({bubble:'puzzle-bubble',hockey:'air-hockey'});
 // The original launch driver is the sole state machine; do not drain mount-engine elsewhere.
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,96}$/.test(x);
 const check=(v,m)=>{if(!v)throw Error(m)};
-export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyHostBarrier,mountRenderer,openLobby,now}){
+export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyHostBarrier,mountRenderer,openLobby,now,extraScopedGames=false}){
+ const HOST_GAME=scopedGameMap(extraScopedGames);
  check((typeof verifyHostBarrier==='function'||typeof phone?.getHostBarrier==='function')&&(typeof openLobby==='function'||[preparePicker,mountRenderer].every(f=>typeof f==='function')),'MISSING_REVIEW_PORT');
  let retrySelection=null,preparation=null,credential=null,picker=null,lobby=null,renderer=null,busy=false,mounted=false,choiceReady=false,started=false;
  const state=()=>driver.snapshot(),active=()=>state().active;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
-const files=['phone-lobby-review.html','phone-lobby-review.css','phone-lobby-review.mjs','phone-client.mjs','phone-lobby.mjs','phone-lobby-fixture.mjs','phone-api-v01-fixtures.json','engine-link/center-v05.css'];
+const files=['phone-lobby-review.html','phone-lobby-review.css','phone-lobby-review.mjs','phone-client.mjs','phone-lobby.mjs','scoped-game-map.mjs','phone-lobby-fixture.mjs','phone-api-v01-fixtures.json','engine-link/center-v05.css'];
 const content=Object.fromEntries(await Promise.all(files.map(async f=>[f,await readFile(new URL('./'+f,import.meta.url))])));
 const types={html:'text/html; charset=utf-8',css:'text/css',mjs:'text/javascript',json:'application/json'};
 const server=http.createServer((req,res)=>{const p=req.url.slice(1);if(req.method!=='GET'||!Object.hasOwn(content,p)){res.writeHead(404);res.end();return}res.writeHead(200,{'Content-Type':types[p.split('.').at(-1)],'Cache-Control':'no-store'});res.end(content[p])});

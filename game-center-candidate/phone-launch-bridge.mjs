@@ -1,9 +1,11 @@
+import {scopedGameMap} from './scoped-game-map.mjs';
 // PhoneClient -> existing launch-driver. No engine, ledger or network implementation.
 // Only validated responses from the injected phone transport may enter authority().
 import {validatePhoneEvent} from './phone-client.mjs';
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,96}$/.test(x);
 const assert=(x,m)=>{if(!x)throw Error(m)};
-export function createPhoneLaunchBridge({phone,driver,clock,monotonic}){
+export function createPhoneLaunchBridge({phone,driver,clock,monotonic,extraScopedGames=false}){
+ const hostGames=scopedGameMap(extraScopedGames);
  let context=null,selection=null,teacherSelection=null,sentStart=null,reported=null,observed=null,busy=false;
  const snapshot=()=>driver.snapshot();
  const active=()=>snapshot().active;
@@ -36,7 +38,7 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic}){
   assert(v.state==='offered'&&v.offerId===input.offerId&&v.gameId===input.gameId&&v.matchId===input.matchId&&v.startBy===input.expiresAt&&clock.now()<v.startBy,'PHONE_TEACHER_OFFER_STALE');
   assert(snapshot().phase==='center'&&!active(),'BUSY');
   const p=await phone.getTeacherPreparation({offerId:v.offerId});
-  assert(p.state==='ready'&&p.attemptId===input.attemptId&&p.admissionId===input.admissionId&&p.matchId===v.matchId&&p.expiresAt===v.startBy&&p.gameId===({bubble:'puzzle-bubble',hockey:'air-hockey'}[v.gameId])&&clock.now()<v.startBy,'PHONE_TEACHER_PREPARATION_STALE');
+  assert(p.state==='ready'&&p.attemptId===input.attemptId&&p.admissionId===input.admissionId&&p.matchId===v.matchId&&p.expiresAt===v.startBy&&p.gameId===hostGames[v.gameId]&&clock.now()<v.startBy,'PHONE_TEACHER_PREPARATION_STALE');
   assert(snapshot().phase==='center'&&!active(),'BUSY');
   const old=snapshot().teacherOffer;if(old&&old.offerId!==v.offerId)driver.authority({type:'teacher-clear',offerId:old.offerId});
   if(snapshot().teacherOffer?.offerId!==v.offerId)driver.authority({type:'teacher-offer',offerId:v.offerId,gameId:v.gameId});
