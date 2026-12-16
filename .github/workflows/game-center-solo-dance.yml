@@ -1,0 +1,26 @@
+name: Original dance solo candidate browser
+on:
+  push:
+    branches: [candidate/game-center-solo-dance-20261216]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          python3 game-center-candidate/build-solo-dance-lab.py "$RUNNER_TEMP/solo-original.html"
+          npm install --prefix "$RUNNER_TEMP/hoja-solo" --no-save --ignore-scripts playwright@1.51.1
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.list ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.list /tmp/hoja-microsoft-prod.list; fi
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.sources ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.sources /tmp/hoja-microsoft-prod.sources; fi
+          "$RUNNER_TEMP/hoja-solo/node_modules/.bin/playwright" install chromium --with-deps
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-solo/node_modules/playwright/index.mjs"
+          node game-center-candidate/solo-dance-browser.test.mjs "$RUNNER_TEMP/solo-original.html"
+          git diff --exit-code -- src index.html
