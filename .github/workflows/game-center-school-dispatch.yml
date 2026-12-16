@@ -1,0 +1,30 @@
+name: School durable dispatch qualification
+on:
+  push:
+    branches: [candidate/game-center-school-dispatch-20261216]
+permissions:
+  contents: read
+jobs:
+  ledger:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: frontend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: b3f0d162ee86107eb439c882a31b900fdffe1c86
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node frontend/game-center-candidate/school-match-plan.test.mjs
+      - run: node frontend/game-center-candidate/school-seat-projection.test.mjs
+      - run: node frontend/game-center-candidate/school-dispatch-journal.test.mjs
+      - run: node frontend/game-center-candidate/school-ledger-interop.test.mjs
+        env:
+          HOJA_LEDGER_ROOT: ${{ github.workspace }}/backend
+      - run: git -C backend diff --exit-code

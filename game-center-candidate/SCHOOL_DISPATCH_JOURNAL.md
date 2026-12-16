@@ -1,0 +1,3 @@
+# School dispatch journal (internal candidate)
+
+Atomic durable compare-and-swap is required before dispatch. Every debit, start and compensation claim is single-use; recovered claims are read-only, not replay commands. All class-specific receipts must match exact transaction intent; no host start until every debit is confirmed and policy is fresh. No refund on uncertain host start: require trusted final non-start proof of the exact bound reservation, preventing a future start. Test uses single-process temporary fsync/rename journal, not production CAS or authenticated port. Existing separate ledger interop is requalified independently; actual durable P5 composition and end-of-match settlement remain gates. No public routes, real data or operating activation.
