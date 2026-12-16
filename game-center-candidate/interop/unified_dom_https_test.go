@@ -18,7 +18,7 @@ import (
 func TestUnifiedDOMHTTPS(t *testing.T){
  root:=os.Getenv("HOJA_SOLO_FRONT"); html:=os.Getenv("HOJA_SOLO_HTML")
  game:=os.Getenv("HOJA_SOLO_GAME")
- if game!="stairs"{t.Fatal("invalid game")}
+ if !map[string]bool{"stairs":true,"shop":true,"bubble":true,"hockey":true,"dance":true}[game]{t.Fatal("invalid game")}
  if root==""||html==""{t.Fatal("missing frontend")}
  for _,scenario:=range []struct{name string;fee int;lost bool}{{"paid",3,false},{"zero",0,false},{"lost-charge",3,true}}{
  t.Run(scenario.name,func(t *testing.T){

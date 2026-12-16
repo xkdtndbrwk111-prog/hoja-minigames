@@ -1,0 +1,53 @@
+name: Five original games unified center DOM HTTPS qualification
+on:
+  push:
+    branches: [candidate/game-center-unified-five-https-20261216]
+permissions:
+  contents: read
+jobs:
+  solo:
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [stairs, shop, bubble, hockey, dance]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: frontend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: 8ff74459b9e7966cc566905f678239d41099149a
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: |
+          test "$(git -C backend rev-parse HEAD)" = "8ff74459b9e7966cc566905f678239d41099149a"
+          game="${{ matrix.game }}"
+          builder="$game"
+          if [ "$game" = stairs ]; then builder=original; fi
+          python3 "frontend/game-center-candidate/build-solo-$builder-lab.py" "$RUNNER_TEMP/solo-original.html"
+          cp frontend/game-center-candidate/interop/unified_dom_https_test.go backend/tools/game-center-student-auth-candidate/coordinator/frontend_solo_https_test.go
+          npm install --prefix "$RUNNER_TEMP/hoja-solo" --no-save --ignore-scripts playwright@1.51.1
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.list ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.list /tmp/hoja-microsoft-prod.list; fi
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.sources ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.sources /tmp/hoja-microsoft-prod.sources; fi
+          "$RUNNER_TEMP/hoja-solo/node_modules/.bin/playwright" install chromium --with-deps
+      - working-directory: backend/tools/game-center-student-auth-candidate
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-solo/node_modules/playwright/index.mjs"
+          export HOJA_SOLO_FRONT="$GITHUB_WORKSPACE/frontend/game-center-candidate"
+          export HOJA_SOLO_GAME="${{ matrix.game }}"
+          export HOJA_SOLO_HTML="$RUNNER_TEMP/solo-original.html"
+          go test -race -count=1 -v ./coordinator -run '^TestUnifiedDOMHTTPS$'
+      - run: |
+          git -C backend diff --exit-code
+          git -C frontend diff --exit-code -- src index.html
