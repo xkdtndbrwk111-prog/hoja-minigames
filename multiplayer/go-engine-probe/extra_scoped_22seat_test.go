@@ -18,7 +18,7 @@ import (
 )
 
 // Actual embedded Go/JS host, signed control handler over TLS, student HTTP/WS.
-// Match time is advanced by the test clock; this is not a device/load test.
+// Uses the real 40-second host loop; simulated clients, not physical devices.
 func TestExtraScopedTwentyTwoSeatCandidate(t *testing.T){
  for _,tc:=range []struct{game string;n,ms int}{{"infinite-stairs",22,40000}}{t.Run(tc.game+fmt.Sprint(tc.n),func(t *testing.T){
   t.Setenv("HOJA_SCOPED_ADMISSION_CANDIDATE","1");t.Setenv("HOJA_EXTRA_SCOPED_CANDIDATE","0")
@@ -74,9 +74,24 @@ func TestExtraScopedTwentyTwoSeatCandidate(t *testing.T){
   var ready struct{Joined,Connected int;SessionID,Phase string}
   if json.Unmarshal(must("status",map[string]any{}),&ready)!=nil||ready.SessionID!=session.SessionID||ready.Phase!="waiting"||ready.Joined!=22||ready.Connected!=22{t.Fatal("22-seat readiness",ready)}
   must("prepare",map[string]any{"sessionId":session.SessionID,"delayMs":0})
-  // Advance the actual engine deterministically, not a manufactured result.
-  for i:=1;i<=tc.ms/1000+3;i++{h.mu.Lock();h.start=time.Now().Add(-time.Duration(i)*time.Second);v,e:=h.callLocked("tick","",nil);h.mu.Unlock();if e!=nil||!v.OK{t.Fatal("tick",e)}}
-  rid:=session.SessionID+"-1";var delivery struct{RecordJSON,ResultID,SessionID,Digest string};if json.Unmarshal(must("results",map[string]any{"resultId":rid}),&delivery)!=nil||delivery.ResultID!=rid||delivery.SessionID!=session.SessionID||len(delivery.Digest)!=64{t.Fatal("durable result")}
+  // The paced admission took several seconds. Rewriting h.start to
+  // now-1s would roll the clock backwards. Exercise the actual host loop
+  // and real 40-second match, including concurrent snapshot broadcasts.
+  go h.loop()
+  rid:=session.SessionID+"-1";deadline:=time.Now().Add(time.Duration(tc.ms)*time.Millisecond+15*time.Second)
+  for{
+   h.mu.Lock();_,err:=h.store.read(rid);fault:=h.fault;h.mu.Unlock()
+   if fault{t.Fatal("host fault during real-time 22-seat game")}
+   if err==nil{break}
+   if time.Now().After(deadline){t.Fatal("real-time 22-seat result timeout",err)}
+   time.Sleep(200*time.Millisecond)
+  }
+  var finished struct{Joined,Connected int;Phase string}
+  if json.Unmarshal(must("status",map[string]any{}),&finished)!=nil||finished.Phase!="finished"||finished.Joined!=22||finished.Connected!=22{t.Fatal("22-seat terminal connection",finished)}
+  h.mu.Lock();slow:=h.slow.Load();frames:=h.sentFrames.Load();lag:=h.maxLag;h.mu.Unlock()
+  if slow!=0||frames==0{t.Fatal("22-seat delivery",slow,frames)}
+  t.Log("REALTIME_22_SEAT_DELIVERY",frames,"maxLagMs",lag)
+  var delivery struct{RecordJSON,ResultID,SessionID,Digest string};if json.Unmarshal(must("results",map[string]any{"resultId":rid}),&delivery)!=nil||delivery.ResultID!=rid||delivery.SessionID!=session.SessionID||len(delivery.Digest)!=64{t.Fatal("durable result")}
   var record resultRecord;if json.Unmarshal([]byte(delivery.RecordJSON),&record)!=nil||record.GameID!=tc.game||record.Digest!=delivery.Digest{t.Fatal("record")}
   var outcome struct{Rows []struct{Number int;ClassID string;Score,Rank *int};Metrics map[string]int};if json.Unmarshal(record.Result,&outcome)!=nil||len(outcome.Rows)!=tc.n||bytes.Contains(record.Result,[]byte("가상")){t.Fatal("result rows")}
   seen:=map[int]bool{};for _,p:=range outcome.Rows{if p.ClassID!="A"||seen[p.Number]{t.Fatal("bad result seat")};seen[p.Number]=true;if tc.game!="infinite-stairs"&&(p.Score!=nil||p.Rank!=nil){t.Fatal("duplicated cooperative score")}}
@@ -84,6 +99,6 @@ func TestExtraScopedTwentyTwoSeatCandidate(t *testing.T){
   if call("resultAck",hostToken(),map[string]any{"resultId":rid,"digest":strings.Repeat("0",64)}).Status!="rejected"{t.Fatal("wrong ACK")}
   must("resultAck",map[string]any{"resultId":rid,"digest":delivery.Digest})
   reopened,e:=openGameResultStore(filepath.Join(dir,"results"),tc.game);if e!=nil{t.Fatal(e)};stored,e:=reopened.list();if e!=nil||len(stored)!=1||!stored[0].Acked||stored[0].Digest!=delivery.Digest{t.Fatal("ACK persistence")}
-  t.Log("EXTRA_SCOPED_22_SEAT_PASS",tc.game,tc.n,"22 signed connected seats, sparse roster, actual timer result and durable ACK; accelerated clock")
+  t.Log("EXTRA_SCOPED_22_SEAT_PASS",tc.game,tc.n,"22 signed connected seats, sparse roster, real 40-second timer, concurrent snapshot delivery and durable ACK")
  }) }
 }
