@@ -60,7 +60,7 @@ func fullScopedBrowser(t *testing.T,hockey bool){
  hockeyFlag:=""
  if hockey{game,mode,duration,delay=hockeyGameID,"serve-hockey-class-pool",90000,500;hockeyFlag="1"}
  cmd:=exec.Command(bin,mode)
- cmd.Env=append(os.Environ(),"HOJA_STUDENT_BIND="+student,"HOJA_POOL_CONFIG="+poolPath,"HOJA_CONTROL_CONFIG="+controlPath,"HOJA_RESULT_DIR="+resultDir,"HOJA_HOST_SEATS=2","HOJA_HOST_GAME="+game,"HOJA_HOCKEY_CLASS_POOL_CANDIDATE="+hockeyFlag,"HOJA_EXTRA_POOL_CANDIDATE=","HOJA_REUSABLE_HOST_CANDIDATE=1")
+ cmd.Env=append(os.Environ(),"HOJA_STUDENT_BIND="+student,"HOJA_POOL_CONFIG="+poolPath,"HOJA_CONTROL_CONFIG="+controlPath,"HOJA_RESULT_DIR="+resultDir,"HOJA_HOST_SEATS=2","HOJA_HOST_GAME="+game,"HOJA_HOCKEY_CLASS_POOL_CANDIDATE="+hockeyFlag,"HOJA_HOCKEY_EMBEDDED_STUDENT_CANDIDATE="+hockeyFlag,"HOJA_EXTRA_POOL_CANDIDATE=","HOJA_REUSABLE_HOST_CANDIDATE=1")
  if scoped{cmd.Env=append(cmd.Env,"HOJA_SCOPED_ADMISSION_CANDIDATE=1")}
  cmd.Stdout=io.Discard;cmd.Stderr=io.Discard
  if e=cmd.Start();e!=nil{t.Fatal(e)};defer func(){_ = cmd.Process.Kill();_ = cmd.Wait()}()
@@ -147,8 +147,13 @@ func fullScopedBrowser(t *testing.T,hockey bool){
    state:="error"
    switch st.op{
    case "freeze":if bridge.bind(room,st.id)==nil{state="frozen"}
-   case "start":if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}
-   case "finish":if e=m.discover("s1",student);e==nil{state,_=settler.advance(room);if state=="pending"&&ends==1{state="result-ready"}}
+   case "start":if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}else{t.Logf("start discovery failed: %v",e)}
+   case "finish":
+    // Do not rediscover on each result poll (the host limits discovery
+    // requests to 16/s). Refresh only when the signed session is aging.
+    m.mu.RLock();seen:=m.sessions["s1"].Seen;m.mu.RUnlock()
+    if m.now().UnixMilli()-seen>=5000{if e=m.discover("s1",student);e!=nil{t.Logf("finish discovery failed: %v",e);st.reply<-"error";continue}}
+    state,_=settler.advance(room);if state=="pending"&&ends==1{state="result-ready"}
    }
    st.reply<-state
   case <-ctx.Done():t.Fatal("interop timeout")
