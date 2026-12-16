@@ -69,7 +69,7 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
   picker?.destroy?.();picker=null;
   try{
    // Scoped credential reaches only the injected renderer, never the driver or its journal.
-   if(lobby){lobby.activate(g,proof);mounted=true;credential=null;return snapshot()}
+   if(lobby){lobby.activate({...g,attemptId:key},proof);mounted=true;credential=null;return snapshot()}
    mounted=true;renderer=mountRenderer({gameId:s.active.gameId,sessionId:ad.sessionId,playerToken:ad.playerToken,matchId:g.matchId,grantId:g.grantId,attemptId:key});
    check(renderer&&typeof renderer.destroy==='function','RENDERER_FAILED');
    credential=null;return snapshot();
