@@ -3,6 +3,8 @@ package coordinator
 // Isolated integration: real candidate registration, HTTPS API, policy and
 // TTCoins adapter; test-owned finalization, never a production outcome verifier.
 import (
+ "encoding/json"
+ "io"
  "net/http"
  "net/http/httptest"
  "os"
@@ -42,6 +44,17 @@ func TestUnifiedDOMHTTPS(t *testing.T){
    mu.Lock();defer mu.Unlock()
    if r.URL.Path=="/candidate/v1/requestStart"{starts++}
    if r.URL.Path=="/candidate/v1/reportEnd"{ends++}
+   // The pinned solo API predates bootstrap. Adapt only this test route
+   // to the actual registered auth service; never fabricate a principal.
+   if r.URL.Path=="/candidate/v1/bootstrap"{
+    var q struct{Version int `json:"version"`}
+    d:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096));d.DisallowUnknownFields()
+    if !strings.HasPrefix(r.Header.Get("Content-Type"),"application/json")||d.Decode(&q)!=nil||q.Version!=1||d.Decode(new(any))!=io.EOF{http.Error(w,"bad bootstrap",400);return}
+    _,self,e:=f.auth.Authenticate(cookie.Value);if e!=nil{http.Error(w,"unregistered",401);return}
+    w.Header().Set("Content-Type","application/json")
+    if e=json.NewEncoder(w).Encode(map[string]any{"version":1,"registration":"registered","serverNowMs":f.now,"self":api.Self{Number:self.Number,DisplayName:self.Name}});e!=nil{t.Error("bootstrap encode",e)}
+    return
+   }
    f.h.ServeHTTP(w,r)
    // Deterministic laboratory outcome only after actual start and end hint.
    // Production must not promote a browser hint to authoritative evidence.

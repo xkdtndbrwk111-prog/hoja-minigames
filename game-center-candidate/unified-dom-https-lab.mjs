@@ -29,5 +29,6 @@ runtime=createSoloRuntime({driver,bridge,visible:()=>document.visibilityState===
 const owner=createCenterOwner({lobby,review,driver,teacher,solo:runtime,doc:document,requestId,paint:()=>dom?.paint(),onError:e=>errors.push(e.message)});
 dom=bindCenterDOM({doc:document,owner,registry:createRegistry(),capabilities:()=>new Set(['touch','keyboard','mouse']),soloEnabled:true});
 await owner.bootstrap();
+if(owner.snapshot().lobby.registration!=='registered'||!owner.snapshot().lobby.context?.available)throw Error('LAB_BOOTSTRAP_FAILED '+JSON.stringify(errors));
 window.lab={snapshot:()=>({phase:driver.snapshot().phase,engine:port().state(),mounts,stops,teacherPolls,errors,receipt:driver.snapshot().active?.receipt??null}),pulse:()=>owner.pulse(),disconnect:()=>runtime.disconnect(),journalState:()=>journal.load(),balance:async()=> (await phone.getContext()).coinBalance};
 
