@@ -49,9 +49,7 @@ await test('wrong match receipt never settles',async()=>{const r=rig({requestSta
 await test('unexpected extra fields, price input, board mode blocked',async()=>{const r=rig({getContext:[{...F.getContext.ready,boardAddress:'forbidden'}]});await rejects(()=>r.phone.getContext(),'PHONE_SCHEMA');const {version,...req}=F.requestStart.request;assert.throws(()=>r.phone.requestStart({...req,coins:1}),/PHONE_SCHEMA/);assert.throws(()=>r.phone.requestStart({...req,mode:'board'}),/PHONE_SCHEMA/);eq(r.calls.length,1)});
 await test('monotonic time never rolls back after stale sample',async()=>{let t=0;const c=createPhoneClock(()=>t);assert.throws(()=>c.now(),/PHONE_CLOCK_UNSYNCED/);c.sync(F.getContext.ready.serverNowMs,0);t=5000;const a=c.now();c.sync(F.getContext.ready.serverNowMs-2000,5000);eq(c.now(),a);t+=30000;eq(c.now(),a+30000)});
 await test('missing event schema and invalid requests blocked without transport',async()=>{const r=rig();assert.throws(()=>r.phone.registrationConfirm({}),/PHONE_SCHEMA/);assert.throws(()=>r.phone.events({}),/PHONE_SCHEMA_UNCONFIRMED/);assert.throws(()=>r.phone.joinRoom({}),/PHONE_SCHEMA/);eq(r.calls.length,0)});
-console.log('PHONE_V01_INTEGRATION_PASS '+count+' cases');
-
-test('teacher invitation is a strict read-only offer, never a launch grant',async()=>{
+await test('teacher invitation is a strict read-only offer, never a launch grant',async()=>{
  const offered={version:1,state:'offered',serverNowMs:1000,offerId:'offer1',matchId:'teacher1',gameId:'bubble',startBy:2000,stopAt:120000};
  let reply=offered;const calls=[];
  const phone=createPhoneClient({transport:async(op,q)=>{calls.push([op,q]);return reply}});
@@ -62,3 +60,5 @@ test('teacher invitation is a strict read-only offer, never a launch grant',asyn
   reply=bad;await assert.rejects(()=>phone.getTeacherOffer(),/PHONE_SCHEMA/);
  }
 });
+
+console.log('PHONE_V01_INTEGRATION_PASS '+count+' cases');
