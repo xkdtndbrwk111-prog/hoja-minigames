@@ -5,13 +5,13 @@ export function createCenterOwner({lobby,review,driver,teacher,doc,requestId,pai
  let busy=false,closed=false;
  const visible=()=>!closed&&doc.visibilityState==='visible';
  const state=()=>({lobby:lobby.snapshot(),launch:driver.snapshot(),review:review.snapshot(),busy});
- const exclusive=async(fn)=>{if(closed||busy||!visible())return state();busy=true;try{await fn()}catch(e){onError(e)}finally{busy=false;if(!closed)paint(state())}return state()};
+ const exclusive=async(fn)=>{if(closed||busy||!visible())return state();busy=true;try{await fn()}catch(e){onError(e)}finally{busy=false;if(!closed)paint(state());else review.dispose()}return state()};
  const roomReady=r=>!!r&&r.memberCount===r.capacity&&r.members.length===r.capacity&&r.members.every(x=>x.ready);
  const idle=()=>driver.snapshot().phase==='center'&&!lobby.snapshot().busy&&!lobby.snapshot().unknownGame;
  const act=(fn)=>exclusive(async()=>{if(!idle())throw Error('CENTER_LOCKED');await fn()});
  return Object.freeze({
   snapshot:state,bootstrap:()=>act(()=>lobby.bootstrap()),
-  list:game=>act(()=>lobby.list(game)),create:capacity=>act(()=>lobby.create(capacity)),join:id=>act(()=>lobby.join(id)),ready:value=>act(()=>lobby.ready(value)),leave:()=>act(()=>lobby.leave()),
+  list:game=>exclusive(async()=>{const l=lobby.snapshot();if(driver.snapshot().phase!=='center'||l.busy||(l.unknownGame&&l.unknownGame!==game))throw Error('CENTER_LOCKED');await lobby.list(game)}),create:capacity=>act(()=>lobby.create(capacity)),join:id=>act(()=>lobby.join(id)),ready:value=>act(()=>lobby.ready(value)),leave:()=>act(()=>lobby.leave()),
   // All selected students read their own frozen preparation. A room owner
   // cannot issue a start on behalf of the other students.
   pulse:()=>exclusive(async()=>{
