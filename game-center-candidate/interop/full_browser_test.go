@@ -111,7 +111,7 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int,fault bool){
  h,lobby,e:=makeEndpoint();if e!=nil{t.Fatal(e)}
  bridge=frozenStudentLobby{m,lobby};gate.bridge=bridge
  var endpointMu sync.RWMutex
- restarts,chargeRestarts,terminalRestarts:=0,0,0
+ restarts,chargeRestarts,terminalRestarts,faultRestarts:=0,0,0,0
  l:=ledgerFixture{t.TempDir()};var init map[string]any
  dispatches,reads,ends:=0,0,0
  board:=func(v ledgerProof)studentBoardCharge{return studentBoardCharge{State:v.State,MatchID:v.MatchID,TxID:v.TxID,ReceiptID:v.ReceiptID,RosterDigest:v.RosterDigest,PolicyRevision:v.PolicyRevision,Participants:v.Participants,Fee:v.Fee}}
@@ -150,7 +150,7 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int,fault bool){
   case v:=<-done:
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
    if fault{
-    if restarts!=1||chargeRestarts!=1||terminalRestarts!=0||dispatches!=1||reads!=1||ends!=1{t.Fatal("fault counters",restarts,chargeRestarts,terminalRestarts,dispatches,reads,ends)}
+    if restarts!=1||chargeRestarts!=1||terminalRestarts!=0||faultRestarts!=1||dispatches!=1||reads!=1||ends!=2{t.Fatal("fault counters",restarts,chargeRestarts,terminalRestarts,faultRestarts,dispatches,reads,ends)}
     debits:=2;if fee==0{debits=0};l.balance(t,2,40,40,debits,debits)
     r:=m.data.Rooms[room];if !studentAborted(r)||r.StudentGate.Abort.Status!="refunded"||!r.Quarantined||m.eligibleLocked("s1")||r.StudentGate.Settlement!=nil{t.Fatal("fault terminal invalid")}
     t.Logf("REAL_HOST_FAULT_REFUND_PASS game=%s fee=%d debit=%d credit=%d original host quarantined",game,fee,debits,debits)
@@ -247,10 +247,25 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int,fault bool){
      if hasResult{return}
      g:=before.StudentGate
      proof:=studentAbortProof{EvidenceID:"isolated-process-exit",EvidenceDigest:controlDigest([]byte(fmt.Sprintf("%s:%s:%d",before.ServerBoot,g.ChargeIntent.TxID,cmd.ProcessState.Pid())+":"+evidence)),MatchID:g.MatchID,TxID:g.ChargeIntent.TxID,HostBoot:before.ServerBoot,HostEpoch:before.ServerEpoch,GameSessionID:before.Binding.GameSessionID,SetupDigest:before.Binding.SetupDigest,Outcome:"confirmed-fault"}
-     abort:=&studentAbortCoordinator{m:m,verify:func(r Room,p studentAbortProof)bool{return reflect.DeepEqual(r,before)&&p==proof},settle:func(_ Room,p studentAbortProof)(studentBoardCharge,error){ends++;return board(l.proof(t,"settle",map[string]any{"outcome":p.Outcome})),nil}}
-     out,err:=abort.advance(room,proof);if err!=nil||out!="refunded"{t.Log("abort",out,err);return}
-     if out,err=abort.advance(room,proof);err!=nil||out!="refunded"||ends!=1{t.Log("abort replay",out,err);return}
-     if _,err=starter.advance(room,plan);err==nil{t.Log("start after fault");return}
+     abort:=&studentAbortCoordinator{m:m,verify:func(r Room,p studentAbortProof)bool{return reflect.DeepEqual(r,before)&&p==proof},settle:func(_ Room,p studentAbortProof)(studentBoardCharge,error){
+      ends++;v:=l.proof(t,"settle",map[string]any{"outcome":p.Outcome});if ends==1{return studentBoardCharge{},errStudentAbortPending};return board(v),nil
+     },closeLobby:bridge.closeAborted}
+     out,err:=abort.advance(room,proof);if err==nil||out!="pending"||ends!=1{t.Log("lost refund reply",out,err);return}
+     fenced,ok:=m.studentStartSnapshot(room);if !ok||!studentAborted(fenced)||fenced.StudentGate.Abort.Status!=""||bridge.closeAborted(fenced)==nil{t.Log("premature fault cleanup");return}
+     next,err:=openMain(filepath.Join(dir,"p5.json"),cfg);if err!=nil{t.Log("fault reopen",err);return}
+     // Dead host must not be rediscovered or released. Preserve its fence.
+     m=next
+     nextHandler,nextLobby,err:=makeEndpoint();if err!=nil{t.Log("fault endpoint",err);return}
+     bridge=frozenStudentLobby{m,nextLobby};gate.bridge=bridge
+     if err=bridge.closeAborted(fenced);err==nil{t.Log("premature restored cleanup");return}
+     abort.m=m;abort.closeLobby=bridge.closeAborted;starter.m=m
+     abort.verify=func(Room,studentAbortProof)bool{return false} // exact persisted evidence only
+     out,err=abort.advance(room,proof);if err!=nil||out!="refunded"||ends!=2{t.Log("recovered refund",out,err);return}
+     if out,err=abort.advance(room,proof);err!=nil||out!="refunded"||ends!=2{t.Log("abort replay",out,err);return}
+     if _,err=starter.advance(room,plan);err==nil||m.eligibleLocked("s1"){t.Log("start after fault");return}
+     if err=renew();err!=nil{t.Log("fixture policy renew",err);return}
+     h=nextHandler;faultRestarts++
+     t.Log("FAULT_TERMINAL_RESTORE_PASS: lost refund reply, P5 and API recreated, exact refund and closed lobby, host remains quarantined")
      state="refunded"
     }()
    case "finish-terminal-restart":

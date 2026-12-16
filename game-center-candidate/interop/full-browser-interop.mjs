@@ -81,8 +81,15 @@ try{
  if(fault){
   assert.equal(await stage('kill-host'),'refunded');
   for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
-  for(let i=0;i<2;i++){const v=await clients[i].getSettlement({attemptId:attempts[i]});assert.equal(v.receipt.status,'refunded')}
-  console.log('REAL_HOST_FAULT_BROWSER_PASS '+game+' fee='+fee);
+  for(let i=0;i<2;i++){const v=await clients[i].getSettlement({attemptId:attempts[i]});assert.equal(v.receipt.status,'refunded');assert.equal((await clients[i].listRooms({gameId:game,scope:'class'})).rooms.length,0)}
+  // A new lobby is only a draft; the quarantined host cannot start it.
+  for(const p of pages){await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center')}
+  const draft=(await clients[0].createRoom({requestId:'fault-new',gameId:game,capacity:2})).room;
+  assert.notEqual(draft.roomId,roomId);
+  await clients[1].joinRoom({requestId:'fault-join',roomId:draft.roomId,expectedRevision:1});
+  assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms[0].memberCount,2);
+  assert.equal((await clients[0].getRoomPreparation({roomId:draft.roomId})).state,'denied');
+  console.log('REAL_HOST_FAULT_BROWSER_PASS '+game+' fee='+fee+' refunded, old lobby closed, new draft only');
  }else{
  await poll(async()=>{const x=await stage('finish');if(x==='result-ready')return true;assert.equal(x,'pending');return false},'real durable result',125000,500);
  for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling')}
