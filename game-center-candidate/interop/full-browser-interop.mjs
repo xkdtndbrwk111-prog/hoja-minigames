@@ -4,7 +4,7 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
 const [phoneBase,base,game,n1,n2,feeArg,faultArg,teacherArg]=process.argv.slice(2);const fault=faultArg==='true',teacher=teacherArg==='true';const fee=Number(feeArg);assert.ok(fee===0||fee===3);const hockey=game==='hockey';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox','--no-proxy-server']});
 async function poll(fn,label,ms=20000,interval=50){const end=Date.now()+ms;while(Date.now()<end){const x=await fn();if(x)return x;await new Promise(r=>setTimeout(r,interval))}throw Error('timeout '+label)}
-const names=['phone-client.mjs','phone-launch-bridge.mjs','phone-admission-review.mjs','launch-driver.mjs','launch-contract.mjs','scoped-lobby-gate.mjs','teacher-offer-monitor.mjs'];
+const names=['phone-client.mjs','phone-launch-bridge.mjs','phone-admission-review.mjs','launch-driver.mjs','launch-contract.mjs','scoped-lobby-gate.mjs','teacher-offer-monitor.mjs','teacher-foreground.mjs'];
 const files=Object.fromEntries(await Promise.all(names.map(async n=>[n,await readFile(new URL('../'+n,import.meta.url),'utf8')])));
 const html='<meta charset="utf-8"><link rel="stylesheet" href="/multiplayer/platform/character-picker.css"><link rel="stylesheet" href="/multiplayer/platform/hud.css"><link rel="stylesheet" href="/multiplayer/advanced/bubble-match.css"><link rel="stylesheet" href="/multiplayer/realtime-probe/match.css"><main id="scene"></main><script type="module" src="/__gc/page.mjs"></script>';
 const pageSource=`
@@ -14,6 +14,7 @@ import {createLaunchDriver} from './launch-driver.mjs';
 import {createAdmissionReview} from './phone-admission-review.mjs';
 import {openScopedLobby} from './scoped-lobby-gate.mjs';
 import {createTeacherOfferMonitor} from './teacher-offer-monitor.mjs';
+import {createTeacherForeground,createTeacherForegroundScheduler} from './teacher-foreground.mjs';
 const c=await fetch('/__gc/config').then(r=>r.json());
 const adapter=c.game==='bubble'?(await import('/multiplayer/advanced/bubble-adapter.mjs')).bubbleAdapter:(await import('/multiplayer/hockey-student/hockey-adapter.mjs')).hockeyAdapter;
 const clock=createPhoneClock(()=>performance.now());let saved=null,lobby;
@@ -22,7 +23,9 @@ const phone=createPhoneClient({transport:async(op,q)=>{const r=await fetch('/__g
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
 const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'ws://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
 const monitor=createTeacherOfferMonitor({phone,bridge,clock,monotonic:()=>performance.now(),readPreparation:true});
-window.test={prepare:async()=>{if(!c.teacher)return review.prepareRoom(c.selection);await monitor.poll();const s=monitor.snapshot();if(s.phase!=='teacher-preparation-ready')throw Error('teacher preparation not ready '+s.phase);return review.prepareTeacher(s.offer,s.preparation)},snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),teacherPoll:()=>review.pollTeacherStart(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>review.dispose(),teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(saved)};
+const foreground=createTeacherForeground({monitor,review,driver,visible:()=>document.visibilityState==='visible',onError:e=>{throw e}});
+const scheduler=createTeacherForegroundScheduler({controller:foreground,doc:document,intervalMs:200});
+window.test={prepare:async()=>{if(!c.teacher)return review.prepareRoom(c.selection);scheduler.start()},stopSchedule:()=>scheduler.stop(),pulse:()=>foreground.pulse(),snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>review.ready(),teacherPoll:()=>review.pollTeacherStart(),reconcile:()=>review.reconcile(),launch:()=>review.launch(),playing:()=>review.playing({attemptId:driver.snapshot().active.attemptId,grantId:driver.snapshot().active.grant.grantId}),pollHostEnd:()=>review.pollHostEnd(),returnCenter:()=>driver.ui({type:'return',attemptId:driver.snapshot().active.attemptId}),dispose:()=>review.dispose(),teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(saved)};
 `;
 
 const {createPhoneClient}=await import('../phone-client.mjs');
@@ -48,6 +51,7 @@ async function openPages(roomId,suffix){
    return route.fulfill({status:r.status,json:v});
   });
   await p.goto(base+'/__gc/index.html');await p.waitForFunction(()=>!!window.test);await p.evaluate(()=>test.prepare());
+  if(teacher){await poll(()=>p.evaluate(()=>test.snapshot().admitted),'scheduled teacher admission');await p.evaluate(()=>test.stopSchedule())}
   await p.locator('[data-character=HOJA]').click();
   await poll(()=>p.locator('.picker-status').textContent().then(s=>s.includes('현재 선택:')&&!s.includes('랜덤')),'choice ack');
   assert.equal(await p.locator('.hoja-game-viewport').count(),0);
@@ -64,17 +68,16 @@ try{
    await assert.rejects(()=>p.evaluate(()=>test.ready()),/BAD_PHASE/);
   }
   assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[0,0]);
-  for(const p of pages){await p.evaluate(()=>test.teacherPoll());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'preparing');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
+  for(const p of pages){await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'preparing');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
   assert.equal(await stage('teacher-start'),'started');
   for(const p of pages){
-   await poll(async()=>{await p.evaluate(()=>test.teacherPoll());return (await p.evaluate(()=>test.snapshot())).phase==='starting'},'teacher grant');
+   await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='starting'},'teacher grant');
    assert.equal(await p.locator('.hoja-game-viewport').count(),0);
-   await p.evaluate(()=>test.launch());await poll(()=>p.evaluate(()=>test.snapshot().lobby.playing),'teacher live view');
-   await p.evaluate(()=>test.playing());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');await p.locator(hockey?'canvas[aria-label="에어하키 경기장"]':'.bubble-match-canvas').waitFor();
+   await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='playing'},'foreground teacher live view');assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');await p.locator(hockey?'canvas[aria-label="에어하키 경기장"]':'.bubble-match-canvas').waitFor();
   }
   assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[1,1]);assert.deepEqual(errors,[]);
   console.log('TEACHER_ACTUAL_TWO_BROWSER_FREE_START_PASS '+game+' locked leisure, exact board approval, signed barrier, original renderer, no student start request');
-  for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
+  for(const p of pages){await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
   let oldReceipts=null,oldAttempts=null,oldTokens=null;
   if(fault){
    oldAttempts=[...attempts];oldTokens=[...tokens];
@@ -82,8 +85,8 @@ try{
    oldReceipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]})));
    assert.ok(oldReceipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='not-charged'&&v.receipt.attemptId===oldAttempts[i]));
    for(const p of pages){
-    await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
-    await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');
+    await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
+    await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');
     await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');
     assert.equal((await p.evaluate(()=>test.teacherMonitor())).phase,'waiting');
    }
@@ -91,12 +94,11 @@ try{
    assert.equal(await stage('teacher-rearm'),'rearmed');
    await openPages('unused','teacher-second');
    assert.ok(attempts.every((v,i)=>v!==oldAttempts[i]));assert.ok(tokens.every((v,i)=>v!==oldTokens[i]));
-   for(const p of pages){await p.evaluate(()=>test.teacherPoll());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'preparing')}
+   for(const p of pages){await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'preparing')}
    assert.equal(await stage('teacher-start'),'started');
    for(const p of pages){
-    await poll(async()=>{await p.evaluate(()=>test.teacherPoll());return (await p.evaluate(()=>test.snapshot())).phase==='starting'},'second teacher grant');
-    await p.evaluate(()=>test.launch());await poll(()=>p.evaluate(()=>test.snapshot().lobby.playing),'second teacher live view');
-    await p.evaluate(()=>test.playing());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');
+    await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='starting'},'second teacher grant');
+    await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='playing'},'foreground second teacher live view');assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');
    }
    assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]}))),oldReceipts);
   }
@@ -107,8 +109,8 @@ try{
   assert.equal(await stage('teacher-terminal-restart'),'restored');
   assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]}))),receipts);
   for(const p of pages){
-   await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
-   await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+   await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
+   await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);
    await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');
    assert.equal((await p.evaluate(()=>test.teacherMonitor())).phase,'waiting');
   }

@@ -16,7 +16,7 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
  function failStart(){if(['authorizing','starting'].includes(state().phase))driver.engine(event('start-failed'));clean()}
  function validateMatch(){const s=state();if(s.phase==='starting'&&!mounted&&(!credential||s.active.grant.matchId!==credential.matchId)){failStart();throw Error('ADMISSION_GRANT_MISMATCH')}}
  async function exclusive(fn){check(!busy,'ADMISSION_BUSY');busy=true;try{await fn()}finally{busy=false;clean()}return snapshot()}
- function snapshot(){const s=state();return {phase:s.phase,attemptId:s.active?.attemptId??null,gameId:s.active?.gameId??null,admitted:!!credential,choiceReady:lobby?lobby.snapshot().choiceReady:choiceReady,mounted,busy}}
+ function snapshot(){const s=state();return {phase:s.phase,attemptId:s.active?.attemptId??null,gameId:s.active?.gameId??null,admitted:!!credential,choiceReady:lobby?lobby.snapshot().choiceReady:choiceReady,connected:lobby?lobby.snapshot().connected:choiceReady,hostPlaying:lobby?lobby.snapshot().playing:mounted,mounted,busy}}
  function prepare(selection,authorization){return exclusive(async()=>{
   check(state().phase==='center','BAD_PHASE');if(authorization!==undefined)check(id(authorization?.admissionId)&&authorization.attemptId===selection.attemptId,'ADMISSION_AUTH_REQUIRED');
   else check(typeof now==='function'&&Object.hasOwn(HOST_GAME,selection.gameId),'ADMISSION_AUTH_REQUIRED');
@@ -78,7 +78,7 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
   await bridge.pollTeacherStart();validateMatch();
  })}
  function reconcile(){return exclusive(async()=>{await bridge.reconcile();validateMatch();return snapshot()})}
- function launch(){return exclusive(async()=>{
+ function launch(canMount=()=>true){return exclusive(async()=>{
   driver.tick();clean();validateMatch();const s=state();check(s.phase==='starting'&&credential&&!mounted,'START_NOT_AUTHORIZED');
   const key=s.active.attemptId,g=s.active.grant,ad=credential;
   // Default to the candidate authenticated read. Injection retained only for legacy fixtures.
@@ -88,7 +88,7 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
   check(same(key,'starting')&&credential===ad&&!mounted,'START_NOT_AUTHORIZED');
   if(!proof||proof.ready!==true)return snapshot();
   if(proof.attemptId!==key||proof.matchId!==g.matchId||proof.sessionId!==ad.sessionId||proof.grantId!==g.grantId){failStart();throw Error('HOST_BARRIER_MISMATCH')}
-  if(lobby&&!lobby.snapshot().connected)return snapshot();
+  if(!canMount()||lobby&&!lobby.snapshot().connected)return snapshot();
   picker?.destroy?.();picker=null;
   try{
    // Scoped credential reaches only the injected renderer, never the driver or its journal.
