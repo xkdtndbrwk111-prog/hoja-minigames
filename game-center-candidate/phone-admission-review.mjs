@@ -5,18 +5,18 @@ const HOST_GAME=Object.freeze({bubble:'puzzle-bubble',hockey:'air-hockey'});
 // The original launch driver is the sole state machine; do not drain mount-engine elsewhere.
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,96}$/.test(x);
 const check=(v,m)=>{if(!v)throw Error(m)};
-export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyHostBarrier,mountRenderer,now}){
- check([preparePicker,verifyHostBarrier,mountRenderer].every(f=>typeof f==='function'),'MISSING_REVIEW_PORT');
- let retrySelection=null,preparation=null,credential=null,picker=null,renderer=null,busy=false,mounted=false,choiceReady=false,started=false;
+export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyHostBarrier,mountRenderer,openLobby,now}){
+ check(typeof verifyHostBarrier==='function'&&(typeof openLobby==='function'||[preparePicker,mountRenderer].every(f=>typeof f==='function')),'MISSING_REVIEW_PORT');
+ let retrySelection=null,preparation=null,credential=null,picker=null,lobby=null,renderer=null,busy=false,mounted=false,choiceReady=false,started=false;
  const state=()=>driver.snapshot(),active=()=>state().active;
  const event=(type,extra={})=>({type,attemptId:active()?.attemptId,...extra});
  const same=(key,phase)=>active()?.attemptId===key&&state().phase===phase;
- function clear(){retrySelection=null;preparation=null;credential=null;choiceReady=false;picker?.destroy?.();picker=null;renderer?.destroy?.();renderer=null;mounted=false;started=false}
+ function clear(){retrySelection=null;preparation=null;credential=null;choiceReady=false;picker?.destroy?.();picker=null;lobby?.destroy?.();lobby=null;renderer?.destroy?.();renderer=null;mounted=false;started=false}
  function clean(){if(!['preparing','authorizing','starting','playing','recovering'].includes(state().phase))clear()}
  function failStart(){if(['authorizing','starting'].includes(state().phase))driver.engine(event('start-failed'));clean()}
  function validateMatch(){const s=state();if(s.phase==='starting'&&!mounted&&(!credential||s.active.grant.matchId!==credential.matchId)){failStart();throw Error('ADMISSION_GRANT_MISMATCH')}}
  async function exclusive(fn){check(!busy,'ADMISSION_BUSY');busy=true;try{await fn()}finally{busy=false;clean()}return snapshot()}
- function snapshot(){const s=state();return {phase:s.phase,attemptId:s.active?.attemptId??null,gameId:s.active?.gameId??null,admitted:!!credential,choiceReady,mounted,busy}}
+ function snapshot(){const s=state();return {phase:s.phase,attemptId:s.active?.attemptId??null,gameId:s.active?.gameId??null,admitted:!!credential,choiceReady:lobby?lobby.snapshot().choiceReady:choiceReady,mounted,busy}}
  function prepare(selection,authorization){return exclusive(async()=>{
   check(state().phase==='center','BAD_PHASE');if(authorization!==undefined)check(id(authorization?.admissionId)&&authorization.attemptId===selection.attemptId,'ADMISSION_AUTH_REQUIRED');
   else check(typeof now==='function'&&Object.hasOwn(HOST_GAME,selection.gameId),'ADMISSION_AUTH_REQUIRED');
@@ -38,7 +38,8 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
    if(preparation)check(reply.matchId===preparation.matchId&&preparation.expiresAt>now(),'ADMISSION_PREPARATION_INVALID');
    credential=reply;
    // Only the original character picker / mock lobby is allowed here. No playerToken or live game.
-   picker=preparePicker({gameId:selection.gameId,onReady:value=>{if(same(key,'preparing')&&credential)choiceReady=value===true}});
+   if(openLobby){lobby=await openLobby({gameId:selection.gameId,admission:reply});check(same(key,'preparing')&&lobby&&['snapshot','activate','enableInput','destroy'].every(k=>typeof lobby[k]==='function'),'LOBBY_FAILED')}
+   else picker=preparePicker({gameId:selection.gameId,onReady:value=>{if(same(key,'preparing')&&credential)choiceReady=value===true}});
    return snapshot();
   }catch(e){
    if(reading&&e.message==='PHONE_UNKNOWN'&&same(key,'preparing')){retrySelection={...selection};throw Error('ADMISSION_UNKNOWN')}
@@ -50,7 +51,7 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
   await resolvePreparation(retrySelection,undefined);
  })}
  function ready(){return exclusive(async()=>{
-  check(state().phase==='preparing'&&credential&&choiceReady,'ADMISSION_NOT_READY');
+  check(state().phase==='preparing'&&credential&&(lobby?lobby.snapshot().choiceReady:choiceReady),'ADMISSION_NOT_READY');
   if(preparation&&now()>=preparation.expiresAt){driver.ui(event('cancel'));clear();throw Error('ADMISSION_PREPARATION_EXPIRED')}
   await bridge.ready();validateMatch();return snapshot()
  })}
@@ -64,18 +65,20 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
   check(same(key,'starting')&&credential===ad&&!mounted,'START_NOT_AUTHORIZED');
   if(!proof||proof.ready!==true)return snapshot();
   if(proof.attemptId!==key||proof.matchId!==g.matchId||proof.sessionId!==ad.sessionId||proof.grantId!==g.grantId){failStart();throw Error('HOST_BARRIER_MISMATCH')}
+  if(lobby&&!lobby.snapshot().connected)return snapshot();
   picker?.destroy?.();picker=null;
   try{
    // Scoped credential reaches only the injected renderer, never the driver or its journal.
+   if(lobby){lobby.activate(g,proof);mounted=true;credential=null;return snapshot()}
    mounted=true;renderer=mountRenderer({gameId:s.active.gameId,sessionId:ad.sessionId,playerToken:ad.playerToken,matchId:g.matchId,grantId:g.grantId,attemptId:key});
    check(renderer&&typeof renderer.destroy==='function','RENDERER_FAILED');
    credential=null;return snapshot();
   }catch{failStart();throw Error('RENDERER_FAILED')}
  })}
  function playing(e){return exclusive(async()=>{
-  const s=state();check(mounted&&!started&&s.phase==='starting'&&e.attemptId===s.active.attemptId&&e.grantId===s.active.grant.grantId,'PLAYING_NOT_CONFIRMED');
+  const s=state();check(mounted&&!started&&(!lobby||lobby.snapshot().playing)&&s.phase==='starting'&&e.attemptId===s.active.attemptId&&e.grantId===s.active.grant.grantId,'PLAYING_NOT_CONFIRMED');
   driver.engine(event('engine-started',{grantId:e.grantId}));clean();
-  if(state().phase==='playing'){started=true;await bridge.started()}return snapshot()
+  if(state().phase==='playing'){if(lobby)lobby.enableInput(e.grantId);started=true;await bridge.started()}return snapshot()
  })}
  function cancel(){check(!busy,'ADMISSION_BUSY');if(['preparing','authorizing'].includes(state().phase))driver.ui(event('cancel'));else if(state().phase==='starting')failStart();clean();return snapshot()}
  function tick(){driver.tick();clean();return snapshot()}
