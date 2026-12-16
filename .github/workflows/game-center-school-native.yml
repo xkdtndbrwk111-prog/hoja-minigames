@@ -1,0 +1,35 @@
+name: School projected roster native Bubble qualification
+on:
+  push:
+    branches: [candidate/game-center-school-native-20261216]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: frontend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 7957ee85a9af77b50c6e5031c46223a82344cc00
+          path: host
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: |
+          test "$(git -C host rev-parse HEAD)" = "7957ee85a9af77b50c6e5031c46223a82344cc00"
+          cp frontend/game-center-candidate/interop/school_native_test.go host/multiplayer/go-engine-probe/frontend_school_native_test.go
+      - working-directory: host/multiplayer/go-engine-probe
+        run: go test -race -count=1 -v -run '^TestSchoolProjectedBubbleNative$' .
+        env:
+          HOJA_SCHOOL_PROJECTION: ${{ github.workspace }}/frontend/game-center-candidate/school-native-projection.mjs
+      - run: git -C host diff --exit-code
