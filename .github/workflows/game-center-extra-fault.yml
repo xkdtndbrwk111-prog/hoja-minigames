@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: xkdtndbrwk111-prog/hoja-minigames
-          ref: d9f39e547eada802c6d507d36523900c750f7390
+          ref: 7957ee85a9af77b50c6e5031c46223a82344cc00
           persist-credentials: false
           path: game-source
       - uses: actions/setup-node@v4
@@ -67,7 +67,7 @@ jobs:
           "$RUNNER_TEMP/hoja-full/node_modules/.bin/playwright" install chromium --with-deps
       - run: |
           test "$(git -C backend rev-parse HEAD)" = "7db4af5dd4763491a575314a3d20b650ef8b9252"
-          test "$(git -C game-source rev-parse HEAD)" = "d9f39e547eada802c6d507d36523900c750f7390"
+          test "$(git -C game-source rev-parse HEAD)" = "7957ee85a9af77b50c6e5031c46223a82344cc00"
           cp frontend/game-center-candidate/interop/extra_actual_browser_test.go backend/tools/serverpool-p5/frontend_extra_actual_browser_test.go
       - name: Actual two-browser games and P5 lifecycle
         working-directory: backend/tools/serverpool-p5
