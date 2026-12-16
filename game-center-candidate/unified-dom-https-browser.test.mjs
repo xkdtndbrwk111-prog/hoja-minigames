@@ -24,7 +24,7 @@ try{
  await ctx.setOffline(false);for(let i=0;i<5&&(await s()).phase!=='result';i++)await p.evaluate(()=>lab.pulse());
  await p.locator('#returnCenter:enabled').waitFor();const receipt=(await s()).receipt;assert.equal(receipt.status,'settled');
  const persisted=await p.evaluate(()=>lab.journalState());assert.equal(persisted.active.receipt.id,receipt.id);
- await p.locator('#returnCenter').click();await p.waitForFunction(()=>lab.snapshot().phase==='center');assert.equal(await p.locator('#balance').textContent(),(40-fee)+' 코인');
+ await p.locator('#returnCenter').click();await p.waitForFunction(()=>{const s=lab.snapshot();return s.phase==='center'&&!s.busy});assert.equal(await p.locator('#balance').textContent(),(40-fee)+' 코인');assert.equal(await p.evaluate(()=>lab.balance()),40-fee);
  assert.equal((await s()).mounts,1);assert.deepEqual((await s()).errors,[]);assert.deepEqual(errors,[]);
  console.log('UNIFIED_DOM_HTTPS_PASS '+scenario+' actual registered center DOM, visible consent, real original input/offline end, exact settlement and return');
  await ctx.close();
