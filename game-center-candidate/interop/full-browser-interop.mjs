@@ -79,7 +79,7 @@ try{
  for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
  await poll(async()=>{const x=await stage('finish');if(x==='result-ready')return true;assert.equal(x,'pending');return false},'real durable result',125000,500);
  for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling')}
- assert.equal(await stage('finish'),'settled');
+ assert.equal(await stage('finish-terminal-restart'),'settled');
  for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center')}
  const refreshed=await clients[0].getContext();assert.equal(refreshed.available,true,'policy lease must stay live through normal game');assert.equal(refreshed.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);
  assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms.length,0);

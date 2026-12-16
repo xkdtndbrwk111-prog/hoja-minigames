@@ -108,7 +108,7 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
  h,lobby,e:=makeEndpoint();if e!=nil{t.Fatal(e)}
  bridge=frozenStudentLobby{m,lobby};gate.bridge=bridge
  var endpointMu sync.RWMutex
- restarts:=0
+ restarts,terminalRestarts:=0,0
  l:=ledgerFixture{t.TempDir()};var init map[string]any
  dispatches,reads,ends:=0,0,0
  board:=func(v ledgerProof)studentBoardCharge{return studentBoardCharge{State:v.State,MatchID:v.MatchID,TxID:v.TxID,ReceiptID:v.ReceiptID,RosterDigest:v.RosterDigest,PolicyRevision:v.PolicyRevision,Participants:v.Participants,Fee:v.Fee}}
@@ -146,7 +146,7 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
   select{
   case v:=<-done:
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
-   if restarts!=1{t.Fatal("missing pre-charge restart",restarts)}
+   if restarts!=1||terminalRestarts!=1{t.Fatal("missing restart",restarts,terminalRestarts)}
    if dispatches!=1||reads!=1||ends!=2{t.Fatal("transaction counts",dispatches,reads,ends)}
    debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
    r:=m.data.Rooms[room];if r.StudentGate.Payment==nil||r.StudentGate.Payment.Fee!=fee||r.StudentGate.Payment.PolicyRevision!=policyRevision||r.StudentGate.Settlement==nil{t.Fatal("missing exact fee payment or settlement")}
@@ -191,6 +191,30 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
      t.Log("FROZEN_BROWSER_RESTORE_PASS: P5 and phone API recreated, original durable room unchanged, no debit")
     }()
    case "start":if e=renew();e!=nil{t.Log("policy renew",e);break};if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}else{t.Logf("start discovery failed: %v",e)}
+   case "finish-terminal-restart":
+    // The board committed settlement but its first reply was discarded.
+    // Reopen P5 and recreate the phone API with no volatile room, then
+    // retry the exact terminal transaction and ACK before exposing it.
+    endpointMu.Lock()
+    func(){
+     defer endpointMu.Unlock()
+     before,ok:=m.studentStartSnapshot(room);if !ok||!before.Complete||before.StudentGate.SettlementIntent==nil||before.StudentGate.Settlement!=nil||ends!=1||dispatches!=1||reads!=1||terminalRestarts!=0{t.Log("unexpected terminal restart state");return}
+     debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
+     next,err:=openMain(filepath.Join(dir,"p5.json"),cfg);if err!=nil{t.Log("terminal reopen",err);return}
+     if err=next.discover("s1",student);err!=nil{t.Log("terminal rediscover",err);return}
+     m=next
+     nextHandler,nextLobby,err:=makeEndpoint();if err!=nil{t.Log("terminal endpoint",err);return}
+     bridge=frozenStudentLobby{m,nextLobby};gate.bridge=bridge
+     if err=gate.restoreFrozen(room);err==nil{t.Log("terminal room reopened");return}
+     if err=bridge.close(before);err==nil{t.Log("premature terminal cleanup");return}
+     if err=renew();err!=nil{t.Log("terminal policy renew",err);return}
+     starter.m=m;settler.m=m;settler.closeLobby=bridge.close
+     state,err=settler.advance(room);if err!=nil||state!="settled"{t.Log("terminal recovery",state,err);state="error";return}
+     after,ok:=m.studentStartSnapshot(room);if !ok||!after.Complete||after.StudentGate.Settlement==nil||!reflect.DeepEqual(before.StudentGate.ChargeIntent,after.StudentGate.ChargeIntent)||!reflect.DeepEqual(before.StudentGate.Payment,after.StudentGate.Payment)||!reflect.DeepEqual(before.StudentGate.SettlementIntent,after.StudentGate.SettlementIntent){t.Log("terminal identity changed");state="error";return}
+     if retry,err:=settler.advance(room);retry!="settled"||err!=nil||ends!=2||dispatches!=1||reads!=1{t.Log("terminal replay",retry,err,ends);state="error";return}
+     h=nextHandler;terminalRestarts++
+     t.Log("TERMINAL_BROWSER_RESTORE_PASS: lost settlement reply, P5 and phone API recreated, original receipt and closed tombstone, no duplicate debit")
+    }()
    case "finish":
     // The synthetic board remains connected during this normal-match test.
     // Renew the short policy lease, without changing its semantic revision.
