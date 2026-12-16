@@ -327,7 +327,7 @@ func (c *controlService) execute(q poolcontrol.Request) (string, json.RawMessage
 			return "rejected", object(map[string]any{})
 		}
 		if s.Reservation != nil && s.Reservation.ReservationID != q.ReservationID {
-			if !c.reusable||c.h.gameID!="puzzle-bubble"||!safeSessionID.MatchString(q.ReservationID)||c.receipts.knownReservation(q.ReservationID)||s.Phase!="finished"{
+			if !c.reusable||(c.h.gameID!="puzzle-bubble"&&!(extraScopedEnabled(c.h.gameID,c.h.capacity)&&os.Getenv("HOJA_EXTRA_SCOPED_REARM_CANDIDATE")=="1"))||!safeSessionID.MatchString(q.ReservationID)||c.receipts.knownReservation(q.ReservationID)||s.Phase!="finished"{
 				return "rejected", object(map[string]any{})
 			}
 			c.h.mu.Lock()
