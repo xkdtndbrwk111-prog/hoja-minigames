@@ -78,6 +78,14 @@ export function createPhoneClient({transport,schemas={}}){
   registrationList:x=>{fields(x,['requestId','registrationCapability']);ids(x,['requestId']);check(typeof x.registrationCapability==='string'&&x.registrationCapability.length>0&&x.registrationCapability.length<=512);return call('registrationList',x,r=>enrollment(r,true))},
   registrationConfirm:x=>{fields(x,['requestId','selectionId','rosterRevision','confirmed']);ids(x,['requestId','selectionId','rosterRevision']);check(x.confirmed===true);return call('registrationConfirm',x,r=>enrollment(r,false))},
   getContext:()=>call('getContext',{},context),
+  // Read-only teacher invitation, independent of leisure context and balance.
+  // Never a grant; the coordinator must separately authorize host admission.
+  getTeacherOffer:()=>call('getTeacherOffer',{},r=>{
+   version(r);
+   if(r.state==='none'){fields(r,['version','state','serverNowMs']);check(ms(r.serverNowMs));return r}
+   fields(r,['version','state','serverNowMs','offerId','matchId','gameId','startBy','stopAt']);
+   ids(r,['offerId','matchId','gameId']);check(r.state==='offered'&&['bubble','hockey'].includes(r.gameId)&&ms(r.serverNowMs)&&ms(r.startBy)&&ms(r.stopAt)&&r.serverNowMs<r.startBy&&r.startBy<r.stopAt&&r.stopAt-r.startBy<=3600000);return r
+  }),
   listRooms:x=>{fields(x,['gameId','scope']);ids(x,['gameId']);check(x.scope==='class','PHONE_SCOPE_UNSUPPORTED');return call('listRooms',x,r=>roomList(r,x.gameId))},createRoom:x=>mutateRoom('createRoom',x),joinRoom:x=>mutateRoom('joinRoom',x),ready:x=>mutateRoom('ready',x),leaveRoom:x=>mutateRoom('leaveRoom',x),
   getAdmissionPreparation:x=>{fields(x,['attemptId']);ids(x,['attemptId']);return call('getAdmissionPreparation',x,r=>preparationResponse(r,x))},
   getRoomPreparation:x=>{fields(x,['roomId']);ids(x,['roomId']);return call('getRoomPreparation',x,r=>{const v=preparationResponse(r,{attemptId:r?.attemptId});if(v.state==='ready')check(/^[a-f0-9]{48}$/.test(v.attemptId));return v})},
