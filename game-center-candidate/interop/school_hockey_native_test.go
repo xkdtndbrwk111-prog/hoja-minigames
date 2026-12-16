@@ -67,7 +67,7 @@ func TestSchoolProjectedHockeyNative(t *testing.T){
    seats=append(seats,p);connect(p)
    if i==0&&call("prepare",hostToken(),map[string]any{"sessionId":session.SessionID,"delayMs":600}).Status=="ok"{t.Fatal("partial scoped start")}
   }
-  sockets[0].Close();connect(seats[0]);var self struct{ID,Name string;Number int;Linked bool};if json.Unmarshal(post("self",map[string]any{"sessionId":session.SessionID,"playerToken":seats[0].PlayerToken},200),&self)!=nil||self.ID!=seats[0].ID||self.Name!="가상학생"||self.Number!=nums[0]||!self.Linked{t.Fatal("reconnect identity")}
+  sockets[0].Close();connect(seats[0]);var self struct{ID,Name string;Number int;Linked bool};if json.Unmarshal(post("self",map[string]any{"sessionId":seats[0].SessionID,"playerToken":seats[0].PlayerToken},200),&self)!=nil||self.ID!=seats[0].ID||self.Name!="가상학생"||self.Number!=nums[0]||!self.Linked{t.Fatal("reconnect identity")}
   // Each match is a cross-class duel: sorted match-local seats are 1/2 and 3/4.
   if seats[0].SessionID!=seats[2].SessionID||seats[1].SessionID!=seats[3].SessionID||seats[0].SessionID==seats[1].SessionID{t.Fatal("cross-class pairing")}
   // Drain live sockets throughout the actual 90-second native games.
