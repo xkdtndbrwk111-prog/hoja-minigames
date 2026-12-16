@@ -36,9 +36,12 @@ jobs:
           npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
           node multiplayer/go-engine-probe/pack-web.mjs
       - working-directory: host/multiplayer/go-engine-probe
-        run: go mod tidy && go mod verify
+        run: |
+          cp go.mod "$RUNNER_TEMP/school-host.mod"
+          go mod tidy -modfile="$RUNNER_TEMP/school-host.mod"
+          go mod verify -modfile="$RUNNER_TEMP/school-host.mod"
       - working-directory: host/multiplayer/go-engine-probe
-        run: go test -race -count=1 -v -run '^TestSchoolProjectedBubbleNative$' .
+        run: go test -modfile="$RUNNER_TEMP/school-host.mod" -race -count=1 -v -run '^TestSchoolProjectedBubbleNative$' .
         env:
           HOJA_SCHOOL_PROJECTION: ${{ github.workspace }}/frontend/game-center-candidate/school-native-projection.mjs
       - run: git -C host diff --exit-code
