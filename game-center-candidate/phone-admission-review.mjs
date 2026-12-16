@@ -22,6 +22,17 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
   else check(typeof now==='function'&&Object.hasOwn(HOST_GAME,selection.gameId),'ADMISSION_AUTH_REQUIRED');
   clear();await bridge.select(selection);await resolvePreparation(selection,authorization);
  })}
+ function prepareRoom(selection){return exclusive(async()=>{
+  check(state().phase==='center'&&selection?.mode==='friends'&&id(selection.roomId)&&id(selection.requestId)&&!Object.hasOwn(selection,'attemptId')&&Object.hasOwn(HOST_GAME,selection.gameId),'ROOM_PREPARATION_REQUIRED');
+  clear();await bridge.refreshContext();
+  const p=await phone.getRoomPreparation({roomId:selection.roomId});
+  if(p.state==='denied')return;
+  check(p.gameId===HOST_GAME[selection.gameId]&&p.expiresAt>now(),'ADMISSION_PREPARATION_INVALID');
+  const assigned={...selection,attemptId:p.attemptId};
+  await bridge.select(assigned);
+  preparation=p;
+  await resolvePreparation(assigned,{attemptId:p.attemptId,admissionId:p.admissionId});
+ })}
  async function resolvePreparation(selection,authorization){
   const key=selection.attemptId;let reading=false;
   try{
@@ -92,5 +103,5 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
  function cancel(){check(!busy,'ADMISSION_BUSY');if(['preparing','authorizing'].includes(state().phase))driver.ui(event('cancel'));else if(state().phase==='starting')failStart();clean();return snapshot()}
  function tick(){driver.tick();clean();return snapshot()}
  function dispose(){check(!busy,'ADMISSION_BUSY');clear()}
- return Object.freeze({prepare,retryPreparation,ready,reconcile,launch,playing,pollHostEnd,cancel,tick,dispose,snapshot});
+ return Object.freeze({prepare,prepareRoom,retryPreparation,ready,reconcile,launch,playing,pollHostEnd,cancel,tick,dispose,snapshot});
 }
