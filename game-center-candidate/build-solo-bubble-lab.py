@@ -24,6 +24,9 @@ def read(rel):
         s=replace(s,"    BB.fields.forEach(f=>bDrawField(f,now,BB.phase==='paused'?0:dt));","    if(!BB.on)return;BB.fields.forEach(f=>bDrawField(f,now,BB.phase==='paused'?0:dt));")
         s=replace(s,"  function enterBubble(){","  function enterBubble(){\n    if(!gcSoloPort||!gcSoloEntry||BB.on)return;")
         s=replace(s,"  function leaveBubble(){roundClose();","  function leaveBubble(){")
+    if rel=="js/keyboard.js":
+        s=replace(s,"  function kbAimLoop(t){\n    kbRaf=0;","  function kbAimLoop(t){\n    kbRaf=0;\n    if(!gcSoloPort||!gcSoloPort.beforeInput()){kbHeld.clear();kbLast=0;return;}")
+        s=replace(s,"  function kbBubble(code,repeat){","  function kbBubble(code,repeat){\n    if(!gcSoloPort||!gcSoloPort.beforeInput())return false;")
     if rel=="js/controls.js":
         s=replace(s,"if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});","// Lab only: no service worker.")
         if not s.rstrip().endswith("})();"): raise RuntimeError("closure anchor")

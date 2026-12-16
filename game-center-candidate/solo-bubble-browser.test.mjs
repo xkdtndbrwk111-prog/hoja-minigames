@@ -26,11 +26,11 @@ try{
  await p.evaluate(()=>lab.select());await p.evaluate(()=>lab.consent());await p.evaluate(()=>lab.pulse());assert.equal((await state()).mounts,0);
  await p.evaluate(()=>lab.pulse());assert.equal((await state()).runtime,'playing');await p.locator('#bField0:visible').waitFor();
  await p.waitForFunction(()=>lab.state().engine.phase==='playing',{},{timeout:10000});
- const b=await p.locator('#bField0').boundingBox();await p.touchscreen.tap(b.x+b.width*.5,b.y+b.height*.25);await p.waitForFunction(()=>lab.state().engine.shot||lab.state().engine.score>0);
+ const b=await p.locator('#bField0').boundingBox();await p.touchscreen.tap(b.x+b.width*.5,b.y+b.height*.25);await p.waitForFunction(()=>lab.state().engine.shot||lab.state().engine.score>0);await p.waitForFunction(()=>!lab.state().engine.shot);await p.keyboard.press('KeyW');await p.waitForFunction(()=>lab.state().engine.shot);
  const t=(await state()).engine.time;await p.evaluate(()=>lab.retry());assert.equal((await state()).engine.phase,'playing');assert.ok((await state()).engine.time>=t);
  await ctx.setOffline(true);await p.evaluate(()=>lab.disconnect());assert.equal((await state()).runtime,'playing');await p.waitForFunction(t=>lab.state().engine.time>t+.1,t);
  await p.evaluate(()=>lab.expire());assert.equal((await state()).runtime,'settling');assert.equal((await state()).engine.on,false);assert.equal((await state()).stops,1);
- await p.evaluate(()=>lab.retry());assert.equal((await state()).engine.on,false);await p.evaluate(()=>lab.pulse());assert.equal((await state()).runtime,'settling');
+ await p.evaluate(()=>lab.retry());await p.keyboard.press('KeyW');assert.equal((await state()).engine.on,false);await p.evaluate(()=>lab.pulse());assert.equal((await state()).runtime,'settling');
  await ctx.setOffline(false);await p.evaluate(()=>lab.reconnect());await p.evaluate(()=>lab.pulse());const x=await state();assert.equal(x.runtime,'result');assert.equal(x.mounts,1);assert.equal(x.requests,1);assert.deepEqual(errors,[]);
  console.log('ORIGINAL_BUBBLE_SOLO_PASS: original touch, offline continuation, deadline, no restart, single settlement fixture');
  await ctx.close();
