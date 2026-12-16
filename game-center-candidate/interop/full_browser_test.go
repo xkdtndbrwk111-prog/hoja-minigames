@@ -27,6 +27,7 @@ import (
  "time"
  auth "hoja.local/game-center-student-auth-candidate"
  api "hoja.local/game-center-student-auth-candidate/phoneapi"
+ "hoja.local/game-center-student-auth-candidate/policy"
 )
 
 // Isolated full actual-host browser test: no synthetic host result or grant.
@@ -82,21 +83,31 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
   };return false
  }
  var bridge frozenStudentLobby
- fresh:=func(r Room)bool{
-  if !bridge.fresh(r){return false}
-  for _,member:=range lobbyMembers(r){if !registered(member.Principal,r){return false}};return true
- }
- authority:=studentProjectionAuthority{m:m,context:func(auth.Principal)(api.Context,error){
-  bal:=40;return api.Context{CoinBalance:&bal,Available:true,PolicyRevision:"policy1",WarningAt:&plan.WarningAt,StopAt:&plan.StopAt,Quotes:[]api.Quote{{GameID:frozenGameID(game),Mode:"friends",Coins:fee}}},nil
- },consent:func(p auth.Principal,q api.Start)error{return bridge.consent(room,p,q,registered)}}
+ // Synthetic board publishes a lease to the real candidate policy store.
+ // No fabricated policy authorization or registration freshness callback.
+ ps:=policy.New(func()int64{return m.now().UnixMilli()})
+ fence:=policy.Fence{Scope:auth.Scope{School:"school1",Class:"class1"},BoardID:"fixture-board",PhoneBoot:"fixture-phone",Epoch:1}
+ if e=ps.Bind(fence,true);e!=nil{t.Fatal(e)}
+ rosterRevision:=strings.Repeat("a",64)
+ snap:=policy.Snapshot{Fence:fence,RosterRevision:rosterRevision,Available:true,Quotes:[]api.Quote{{GameID:frozenGameID(game),Mode:"friends",Coins:fee}},WarningAt:plan.WarningAt,StopAt:plan.StopAt}
+ renew:=func()error{snap.Sequence++;snap.IssuedAt=m.now().UnixMilli();snap.ValidUntil=snap.IssuedAt+25000;return ps.Publish(snap,true)}
+ if e=renew();e!=nil{t.Fatal(e)}
+ balance:=40
+ policyRevision:=ps.Context(auth.Principal{Scope:fence.Scope,StudentID:"s1"},rosterRevision,&balance).PolicyRevision
+ gate:=&studentFreshAuthority{registration:s,policy:ps}
+ fresh:=func(r Room)bool{_,ok:=gate.permits(r);return ok}
+ authority:=studentProjectionAuthority{m:m,context:func(p auth.Principal)(api.Context,error){
+  bal:=40;return ps.Context(p,rosterRevision,&bal),nil
+ },consent:func(p auth.Principal,q api.Start)error{return bridge.consent(room,p,q,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)})}}
  h,lobby,e:=newStudentPhoneEndpointParts(s,authority,preparationAuthority{m,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)}},m,admissionOrigin,time.Now)
  if e!=nil{t.Fatal(e)}
  bridge=frozenStudentLobby{m,lobby}
+ gate.bridge=bridge
  l:=ledgerFixture{t.TempDir()};var init map[string]any
  dispatches,reads,ends:=0,0,0
  board:=func(v ledgerProof)studentBoardCharge{return studentBoardCharge{State:v.State,MatchID:v.MatchID,TxID:v.TxID,ReceiptID:v.ReceiptID,RosterDigest:v.RosterDigest,PolicyRevision:v.PolicyRevision,Participants:v.Participants,Fee:v.Fee}}
- starter:=&studentMatchStarter{m:m,fresh:func(r Room,_ studentStartPlan)bool{return fresh(r)},charge:func(_ Room,c studentChargeIntent,dispatch bool)(studentBoardCharge,error){
-  if dispatch{dispatches++;l.call(t,"init",map[string]any{"n":2,"fee":fee,"matchId":"match1","gameId":game,"txId":c.TxID},&init);l.proof(t,"charge",nil);return studentBoardCharge{},errStudentStartPending}
+ starter:=&studentMatchStarter{m:m,fresh:gate.fresh,charge:func(_ Room,c studentChargeIntent,dispatch bool)(studentBoardCharge,error){
+  if dispatch{dispatches++;l.call(t,"init",map[string]any{"n":2,"fee":fee,"matchId":"match1","gameId":game,"txId":c.TxID,"policyRevision":policyRevision},&init);l.proof(t,"charge",nil);return studentBoardCharge{},errStudentStartPending}
   reads++;return board(l.proof(t,"charge",map[string]any{"readOnly":true})),nil
  }}
  settler:=&studentMatchSettler{m:m,closeLobby:bridge.close,settle:func(_ Room,i studentSettlementIntent)(studentBoardCharge,error){
@@ -131,7 +142,7 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
    if v.err!=nil{t.Fatal(v.err,string(v.out))};t.Log(string(v.out))
    if dispatches!=1||reads!=1||ends!=2{t.Fatal("transaction counts",dispatches,reads,ends)}
    debits:=2;if fee==0{debits=0};l.balance(t,2,40-fee,40-fee,debits,0)
-   r:=m.data.Rooms[room];if r.StudentGate.Payment==nil||r.StudentGate.Payment.Fee!=fee||r.StudentGate.Settlement==nil{t.Fatal("missing exact fee payment or settlement")}
+   r:=m.data.Rooms[room];if r.StudentGate.Payment==nil||r.StudentGate.Payment.Fee!=fee||r.StudentGate.Payment.PolicyRevision!=policyRevision||r.StudentGate.Settlement==nil{t.Fatal("missing exact fee payment or settlement")}
    t.Logf("SCOPED_BROWSER_FEE_PASS: game=%s fee=%d debit entries=%d terminal receipt recorded",game,fee,debits)
    if !m.eligibleLocked("s1"){t.Fatal("host not released")}
    return
@@ -139,10 +150,8 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
    state:="error"
    switch st.op{
    case "freeze":
-    verify:=func(p auth.Principal,n int,name string)bool{
-     for _,token:=range tokens{who,self,e:=s.Authenticate(token);if e==nil&&who==p&&self.Number==n&&self.Name==name{return true}};return false
-    }
-    if e=bridge.assign(room,st.id,4,verify);e!=nil{t.Log("assign",e);break}
+    if e=renew();e!=nil{t.Log("policy renew",e);break}
+    if e=gate.assign(room,st.id,4);e!=nil{t.Log("assign",e);break}
     // The host roster is generated from the frozen authenticated allocation,
     // not from browser data or a test-supplied attempt ID.
     a:=m.data.Rooms[room].StudentGate.Admission
@@ -150,9 +159,9 @@ func fullScopedBrowser(t *testing.T,hockey bool,fee int){
     roster:=[]map[string]any{};for _,x:=range a.Members{roster=append(roster,map[string]any{"number":x.Number,"name":x.Name})}
     raw,_:=json.Marshal(map[string]any{"mode":"individual","classes":[]any{map[string]any{"label":"가상","capacity":2,"roster":roster}},"durationMs":duration,"expected":2})
     if _,e=m.controlSetup(room,raw);e!=nil{t.Log("setup",e);break}
-    if e=m.prepareStudentAdmission(room,4,"policy1",nowMs+110000,true);e!=nil{t.Log("prepare",e);break}
+    if e=m.prepareStudentAdmission(room,4,policyRevision,nowMs+110000,true);e!=nil{t.Log("prepare",e);break}
     state="frozen"
-   case "start":if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}else{t.Logf("start discovery failed: %v",e)}
+   case "start":if e=renew();e!=nil{t.Log("policy renew",e);break};if e=m.discover("s1",student);e==nil{state,_=starter.advance(room,plan)}else{t.Logf("start discovery failed: %v",e)}
    case "finish":
     // Do not rediscover on each result poll (the host limits discovery
     // requests to 16/s). Refresh only when the signed session is aging.
