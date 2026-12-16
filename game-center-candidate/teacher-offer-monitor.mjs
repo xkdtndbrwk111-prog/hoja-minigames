@@ -3,10 +3,11 @@
 // A busy/settling player is never preempted here. No timers, storage, engine,
 // coin calls or background launch; caller schedules poll while center is open.
 const copy=x=>JSON.parse(JSON.stringify(x));
-export function createTeacherOfferMonitor({phone,bridge,clock,monotonic}){
+export function createTeacherOfferMonitor({phone,bridge,clock,monotonic,readPreparation=false}){
  if(typeof phone?.getTeacherOffer!=='function'||typeof bridge?.snapshot!=='function'||typeof bridge?.phoneEvent!=='function'||typeof clock?.sync!=='function'||typeof clock?.now!=='function'||typeof monotonic!=='function')throw Error('TEACHER_MONITOR_PORT');
- let busy=false,disposed=false,offer=null,phase='waiting',generation=0;
- const snapshot=()=>({phase,offer:offer?copy(offer):null,busy});
+ if(readPreparation&&typeof phone.getTeacherPreparation!=='function')throw Error('TEACHER_PREPARATION_PORT');
+ let busy=false,disposed=false,offer=null,preparation=null,phase='waiting',generation=0;
+ const snapshot=()=>({phase,offer:offer?copy(offer):null,preparation:preparation?copy(preparation):null,busy});
  function clearSignal(){
   const s=bridge.snapshot();
   if(s.phase==='center'&&s.teacherOffer)bridge.phoneEvent({type:'teacher-clear',offerId:s.teacherOffer.offerId});
@@ -15,7 +16,7 @@ export function createTeacherOfferMonitor({phone,bridge,clock,monotonic}){
   if(disposed||busy)return snapshot();
   busy=true;const serial=++generation;
   // A previous invitation is not actionable while a read is outstanding.
-  offer=null;phase='checking';
+  offer=null;preparation=null;phase='checking';
   try{
    const started=monotonic(),next=await phone.getTeacherOffer();
    if(disposed||serial!==generation)return snapshot();
@@ -34,14 +35,24 @@ export function createTeacherOfferMonitor({phone,bridge,clock,monotonic}){
    if(after.teacherOffer?.offerId!==next.offerId||after.teacherOffer?.gameId!==next.gameId){
     bridge.phoneEvent({type:'teacher-offer',offerId:next.offerId,gameId:next.gameId});
    }
-   offer=copy(next);phase='teacher-preparation-pending';return snapshot();
+   offer=copy(next);phase='teacher-preparation-pending';
+   if(!readPreparation)return snapshot();
+   const p=await phone.getTeacherPreparation({offerId:next.offerId});
+   if(disposed||serial!==generation)return snapshot();
+   const cur=bridge.snapshot();
+   if(cur.phase!=='center'||cur.active||cur.teacherOffer?.offerId!==next.offerId){offer=null;phase='deferred';return snapshot()}
+   if(clock.now()>=next.startBy){offer=null;clearSignal();phase='waiting';return snapshot()}
+   if(p.state==='denied')return snapshot();
+   if(p.state!=='ready'||p.offerId!==next.offerId||p.matchId!==next.matchId||p.gameId!==({bubble:'puzzle-bubble',hockey:'air-hockey'}[next.gameId])||p.expiresAt!==next.startBy||p.expiresAt<=clock.now())throw Error('TEACHER_PREPARATION_MISMATCH');
+   // Only correlation IDs. No bearer, no start request, no renderer mount.
+   preparation=copy(p);phase='teacher-preparation-ready';return snapshot();
   }catch(e){
-   if(!disposed&&serial===generation){offer=null;phase='unavailable';clearSignal()}
+   if(!disposed&&serial===generation){offer=null;preparation=null;phase='unavailable';clearSignal()}
    return snapshot();
   }finally{busy=false}
  }
- // A subsequent server preparation read must be wired before any actual
- // teacher selection; do not expose a method to turn this offer into a start.
- function dispose(){disposed=true;generation++;offer=null;phase='disposed';clearSignal();return snapshot()}
+ // The next composition must independently exchange the server-issued
+ // preparation for admission; this monitor never starts or mounts a game.
+ function dispose(){disposed=true;generation++;offer=null;preparation=null;phase='disposed';clearSignal();return snapshot()}
  return Object.freeze({poll,snapshot,dispose});
 }

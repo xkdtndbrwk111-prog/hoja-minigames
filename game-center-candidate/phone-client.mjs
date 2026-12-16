@@ -87,6 +87,11 @@ export function createPhoneClient({transport,schemas={}}){
    ids(r,['offerId','matchId','gameId']);check(r.state==='offered'&&['bubble','hockey'].includes(r.gameId)&&ms(r.serverNowMs)&&ms(r.startBy)&&ms(r.stopAt)&&r.serverNowMs<r.startBy&&r.startBy<r.stopAt&&r.stopAt-r.startBy<=3600000);return r
   }),
   listRooms:x=>{fields(x,['gameId','scope']);ids(x,['gameId']);check(x.scope==='class','PHONE_SCOPE_UNSUPPORTED');return call('listRooms',x,r=>roomList(r,x.gameId))},createRoom:x=>mutateRoom('createRoom',x),joinRoom:x=>mutateRoom('joinRoom',x),ready:x=>mutateRoom('ready',x),leaveRoom:x=>mutateRoom('leaveRoom',x),
+  getTeacherPreparation:x=>{fields(x,['offerId']);ids(x,['offerId']);return call('getTeacherPreparation',x,r=>{
+   version(r);if(r.state==='denied'){fields(r,['version','state','reason']);check(r.reason==='ADMISSION_UNAVAILABLE');return r}
+   fields(r,['version','state','offerId','attemptId','admissionId','matchId','gameId','expiresAt']);
+   ids(r,['offerId','matchId','gameId']);check(r.state==='ready'&&r.offerId===x.offerId&&['puzzle-bubble','air-hockey'].includes(r.gameId)&&/^[a-f0-9]{48}$/.test(r.attemptId)&&/^[a-f0-9]{48}$/.test(r.admissionId)&&ms(r.expiresAt)&&r.expiresAt>0,'PHONE_TEACHER_PREPARATION_MISMATCH');return r
+  })},
   getAdmissionPreparation:x=>{fields(x,['attemptId']);ids(x,['attemptId']);return call('getAdmissionPreparation',x,r=>preparationResponse(r,x))},
   getRoomPreparation:x=>{fields(x,['roomId']);ids(x,['roomId']);return call('getRoomPreparation',x,r=>{const v=preparationResponse(r,{attemptId:r?.attemptId});if(v.state==='ready')check(/^[a-f0-9]{48}$/.test(v.attemptId));return v})},
   admission:x=>{fields(x,['attemptId','admissionId']);ids(x,['attemptId','admissionId']);return call('admission',x,r=>admissionResponse(r,x))},
