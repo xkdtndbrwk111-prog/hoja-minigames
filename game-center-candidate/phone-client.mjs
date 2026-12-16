@@ -64,7 +64,7 @@ export function createPhoneClient({transport,schemas={}}){
  // Mutating operations with incomplete V0.1 schemas are intentionally not sent.
  const unconfirmed=op=>()=>fail('PHONE_SCHEMA_UNCONFIRMED:'+op);
  const mutateRoom=(op,x)=>{const create=op==='createRoom',keys=create?['requestId','gameId','capacity']:['requestId','roomId','expectedRevision',...(op==='ready'?['ready']:[])];fields(x,keys);ids(x,create?['requestId','gameId']:['requestId','roomId']);if(create)check(int(x.capacity)&&x.capacity>=2&&x.capacity<=22);else check(int(x.expectedRevision)&&x.expectedRevision>=1);if(op==='ready')check(typeof x.ready==='boolean');
- return call(op,x,r=>{version(fields(r,['version','room']));room(r.room);check(create?r.room.gameId===x.gameId&&r.room.capacity===x.capacity:r.room.roomId===x.roomId,'PHONE_ROOM_MISMATCH');check(create||r.room.revision>x.expectedRevision,'PHONE_ROOM_REVISION');return r})};
+ return call(op,x,r=>{version(fields(r,['version','room']));room(r.room);check(create?r.room.gameId===x.gameId&&r.room.capacity===x.capacity:r.room.roomId===x.roomId,'PHONE_ROOM_MISMATCH');check(create||r.room.revision>x.expectedRevision,'PHONE_ROOM_REVISION');const mine=r.room.members.some(m=>m.self);check(op==='leaveRoom'?(!mine&&r.room.members.length===0):mine,'PHONE_ROOM_MEMBERSHIP');return r})};
  return Object.freeze({
   bootstrap:()=>call('bootstrap',{},bootstrapResponse),
   registrationList:x=>{fields(x,['requestId','registrationCapability']);ids(x,['requestId']);check(typeof x.registrationCapability==='string'&&x.registrationCapability.length>0&&x.registrationCapability.length<=512);return call('registrationList',x,r=>enrollment(r,true))},
