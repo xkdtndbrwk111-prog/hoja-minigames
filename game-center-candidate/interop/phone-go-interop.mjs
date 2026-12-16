@@ -40,12 +40,12 @@ if(mode==='rooms'){
  await bridge.select({requestId:'req1',attemptId:'attempt1',gameId:'bubble',mode:'solo'});assert.equal(driver.snapshot().phase,'preparing');
  await bridge.ready();
  if(process.env.HOJA_LOST_CHARGE==='lost-charge'){assert.equal(driver.snapshot().phase,'authorizing');await bridge.reconcile()}
- assert.equal(driver.snapshot().phase,'starting');const g=driver.snapshot().active.grant;
- driver.engine({type:'engine-started',attemptId:g.attemptId,grantId:g.grantId});await bridge.started();
- driver.engine({type:'engine-end',attemptId:g.attemptId,reason:'normal'});
+ assert.equal(driver.snapshot().phase,'starting');const {attemptId,grant:g}=driver.snapshot().active;
+ driver.engine({type:'engine-started',attemptId,grantId:g.grantId});await bridge.started();
+ driver.engine({type:'engine-end',attemptId,reason:'normal'});
  assert.equal(driver.snapshot().phase,'settling');for(let i=0;i<10&&driver.snapshot().phase!=='result';i++){await bridge.reconcile();await new Promise(r=>setTimeout(r,50))}
  assert.equal(driver.snapshot().phase,'result');assert.equal(driver.snapshot().active.receipt.status,'settled');assert.equal((await phone.getContext()).coinBalance,37);
  assert.equal(calls.filter(([,op])=>op==='requestStart').length,1);
- driver.ui({type:'return',attemptId:g.attemptId});assert.equal(driver.snapshot().phase,'center');
+ driver.ui({type:'return',attemptId});assert.equal(driver.snapshot().phase,'center');
  console.log('PHONE_GO_SOLO_INTEROP_PASS '+process.env.HOJA_LOST_CHARGE+': actual coordinator, policy, worker and file ledger, one debit, trusted synthetic outcome');
 }else throw Error('mode');
