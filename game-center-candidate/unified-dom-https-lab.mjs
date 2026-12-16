@@ -1,0 +1,33 @@
+// Loopback fixture only. Existing V0.5 shell + unified owner + actual original
+// stairs engine. Other modes are exercised separately by existing native tests.
+import {createCenterOwner} from './center-owner.mjs';
+import {bindCenterDOM} from './center-dom.mjs';
+import {createRegistry} from './game-registry.mjs';
+import {createLaunchDriver} from './launch-driver.mjs';
+import {createPhoneClient,createPhoneClock} from './phone-client.mjs';
+import {createPhoneLaunchBridge} from './phone-launch-bridge.mjs';
+import {createSameOriginPhoneTransport} from './phone-https-transport.mjs';
+import {acquireSoloJournal} from './solo-browser-journal.mjs';
+import {createPhoneLobby} from './phone-lobby.mjs';
+import {createSoloDeadlineClock,createSoloRuntime} from './solo-runtime.mjs';
+if(location.hostname!=='127.0.0.1'||location.protocol!=='https:')throw Error('LAB_ONLY');
+let serial=0,mounts=0,stops=0,teacherPolls=0,errors=[],offset=0;
+const phone=createPhoneClient({transport:createSameOriginPhoneTransport()});
+const mono=()=>performance.now(),clock=createPhoneClock(mono),deadline=createSoloDeadlineClock({phoneNow:clock.now,wallNow:()=>Date.now()+offset});
+const journal=await acquireSoloJournal({scope:'a'.repeat(64)});
+const driver=createLaunchDriver({journal,clock:deadline.now});
+const requestId=()=>crypto.randomUUID().replaceAll('-','');
+const lobby=createPhoneLobby({phone,requestId});
+const teacher={async pulse(){teacherPolls++},dispose(){}}
+const review={snapshot:()=>({choiceReady:false}),dispose(){}};
+const frame=document.createElement('iframe');frame.id='soloFrame';frame.title='개인전';frame.hidden=true;frame.style.cssText='width:100%;height:65vh;border:0';document.querySelector('#scene').append(frame);
+await new Promise((resolve,reject)=>{frame.onload=resolve;frame.onerror=reject;frame.src='/original.html#solo-original-lab'});
+const port=()=>frame.contentWindow.__soloOriginalPort;
+const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:mono});
+let runtime,dom;
+runtime=createSoloRuntime({driver,bridge,visible:()=>document.visibilityState==='visible',engine:{mount:o=>{mounts++;frame.hidden=false;const x=port().mount({...o,tick:()=>runtime.tick(),onEnd:()=>runtime.end('normal')});return {stop(){stops++;x.stop();frame.hidden=true}}}}});
+const owner=createCenterOwner({lobby,review,driver,teacher,solo:runtime,doc:document,requestId,paint:()=>dom?.paint(),onError:e=>errors.push(e.message)});
+dom=bindCenterDOM({doc:document,owner,registry:createRegistry(),capabilities:()=>new Set(['touch','keyboard','mouse']),soloEnabled:true});
+await owner.bootstrap();
+window.lab={snapshot:()=>({phase:driver.snapshot().phase,engine:port().state(),mounts,stops,teacherPolls,errors,receipt:driver.snapshot().active?.receipt??null}),pulse:()=>owner.pulse(),disconnect:()=>runtime.disconnect(),journalState:()=>journal.load(),balance:async()=> (await phone.getContext()).coinBalance};
+
