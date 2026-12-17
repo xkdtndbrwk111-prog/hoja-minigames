@@ -6,32 +6,48 @@ export function createSoloRuntime({driver,bridge,engine,visible=()=>true}){
  const snapshot=()=>driver.snapshot();
  const active=()=>snapshot().active;
  const stop=()=>{const x=instance;instance=null;x?.stop()};
- const enforce=()=>{try{driver.tick()}catch(e){stop();disposed=true;throw e}if(!['starting','playing'].includes(snapshot().phase))stop()};
+ // A prepared engine is inert and belongs to exactly one attempt. Keep it
+ // through an ambiguous start reply, but never through cancellation/settlement.
+ const release=()=>{try{stop()}finally{engine.release?.()}};
+ const cleanup=()=>{const s=snapshot();if(s.active?.mode!=='solo'||!['preparing','authorizing','starting','playing'].includes(s.phase))release();else if(!['starting','playing'].includes(s.phase))stop()};
+ const enforce=()=>{try{driver.tick()}catch(e){disposed=true;release();throw e}cleanup()};
  async function run(fn){if(disposed||busy)throw Error('SOLO_BUSY');busy=true;try{await fn();return snapshot()}finally{busy=false}}
  return Object.freeze({
   snapshot,
   select:input=>run(async()=>{if(!visible()||input?.mode!=='solo'||snapshot().phase!=='center')throw Error('SOLO_LOCKED');await bridge.select(input)}),
-  consent:()=>run(async()=>{if(!visible()||active()?.mode!=='solo'||snapshot().phase!=='preparing')throw Error('SOLO_LOCKED');await bridge.ready()}),
+  consent:()=>run(async()=>{
+   if(!visible()||active()?.mode!=='solo'||snapshot().phase!=='preparing')throw Error('SOLO_LOCKED');
+   const a=active();
+   try{
+    // Loading only the chosen engine is not a start. If this step fails,
+    // requestStart has not run and the same visible consent can be retried.
+    if(engine.prepare)await engine.prepare({gameId:a.gameId,attemptId:a.attemptId});
+    if(disposed||!visible()||snapshot().phase!=='preparing'||active()?.attemptId!==a.attemptId)throw Error('SOLO_PREPARATION_STALE');
+    await bridge.ready();
+   }catch(e){if(snapshot().phase==='preparing'||disposed)release();throw e}
+   finally{cleanup()}
+  }),
   pulse:()=>run(async()=>{
    enforce();let s=snapshot();
    if(s.active?.mode!=='solo')return;
-   if(s.phase==='authorizing'||s.phase==='settling'){await bridge.reconcile();return}
+   if(s.phase==='authorizing'||s.phase==='settling'){try{await bridge.reconcile()}finally{cleanup()}return}
    if(s.phase!=='starting'||!visible())return;
    if(instance)throw Error('SOLO_ENGINE_DUPLICATE');
    const g=s.active.grant;if(!g||g.payment!=='committed')throw Error('SOLO_GRANT_REQUIRED');
    try{
     // Engine port is synchronous; no await may cross grant/visibility checks.
-    instance=engine.mount({gameId:s.active.gameId,attemptId:s.active.attemptId,stopAt:g.stopAt,allowRestart:()=>false,beforeInput:()=>{enforce();return !disposed&&snapshot().phase==='playing'&&!!instance}});
+    const attemptId=s.active.attemptId;
+    instance=engine.mount({gameId:s.active.gameId,attemptId,stopAt:g.stopAt,allowRestart:()=>false,beforeInput:()=>{if(disposed||active()?.attemptId!==attemptId)return false;enforce();return snapshot().phase==='playing'&&!!instance}});
     if(!instance||typeof instance.stop!=='function')throw Error('SOLO_ENGINE_PORT');
     enforce();if(snapshot().phase!=='starting'){stop();return}
     driver.engine({type:'engine-started',attemptId:s.active.attemptId,grantId:g.grantId});
-   }catch(e){stop();if(snapshot().phase==='starting')driver.engine({type:'start-failed',attemptId:s.active.attemptId});throw e}
+   }catch(e){try{if(snapshot().phase==='starting')driver.engine({type:'start-failed',attemptId:s.active.attemptId})}finally{release()}throw e}
    try{await bridge.started()}catch{/* ambiguous report is not a new start */}
   }),
   tick(){if(!disposed)enforce();return snapshot()},
-  disconnect(){const s=snapshot();if(s.active?.mode==='solo'&&s.phase==='playing')driver.link({type:'disconnect',attemptId:s.active.attemptId});else if(s.active?.mode==='solo'&&['preparing','authorizing','starting'].includes(s.phase)){driver.link({type:'disconnect',attemptId:s.active.attemptId});stop()}return snapshot()},
-  end(reason='normal'){enforce();const s=snapshot();if(s.active?.mode==='solo'&&s.phase==='playing')driver.engine({type:'engine-end',attemptId:s.active.attemptId,reason});stop();return snapshot()},
-  dispose(){disposed=true;stop()}
+  disconnect(){const s=snapshot();if(s.active?.mode==='solo'&&s.phase==='playing')driver.link({type:'disconnect',attemptId:s.active.attemptId});else if(s.active?.mode==='solo'&&['preparing','authorizing','starting'].includes(s.phase)){try{driver.link({type:'disconnect',attemptId:s.active.attemptId})}finally{release()}}return snapshot()},
+  end(reason='normal'){enforce();const s=snapshot();try{if(s.active?.mode==='solo'&&s.phase==='playing')driver.engine({type:'engine-end',attemptId:s.active.attemptId,reason})}finally{release()}return snapshot()},
+  dispose(){disposed=true;release()}
  });
 }
 

@@ -3,11 +3,13 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
 const [base,scenario]=process.argv.slice(2),fee=scenario==='zero'?0:3;
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 try{
- const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:800},hasTouch:true}),p=await ctx.newPage(),errors=[];
+ const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:800},hasTouch:true}),p=await ctx.newPage(),errors=[],ownerErrors=[],originalRequests=[],expectedRequests=[];
  p.on('pageerror',e=>errors.push(e.message));
+ p.on('request',r=>{const m=new URL(r.url()).pathname.match(/^\/original-([a-z]+)\.html$/);if(m)originalRequests.push(m[1])});
  await p.goto(base+'/lab');await p.waitForFunction(()=>!!window.lab);
  const s=()=>p.evaluate(()=>lab.snapshot());
  assert.equal(await p.locator('#balance').textContent(),'40 코인');
+ assert.equal((await s()).frames,0);assert.deepEqual(originalRequests,[]);
  let count=0;const receipts=new Set();
  for(const game of ['stairs','shop','bubble','hockey','dance']){
  count++;
@@ -17,10 +19,23 @@ try{
  assert.ok(await card.isVisible(),'game category missing: '+game);await card.click();
  assert.ok((await p.locator('#price').textContent()).includes(fee+'코인'));
  await p.locator('#soloStart:enabled').click();await p.locator('#consent:enabled').waitFor();assert.equal((await s()).phase,'preparing');assert.equal((await s()).mounts,count-1);
+ assert.equal((await s()).frames,0);assert.deepEqual(originalRequests,expectedRequests);
+ if(scenario==='paid'&&count===1){
+  // A failed selected-engine HTTP load must not debit or mount anything.
+  await p.route('**/original-stairs.html',route=>route.fulfill({status:503,contentType:'text/html',body:'<html><body>unavailable</body></html>'}),{times:1});
+  expectedRequests.push(game);ownerErrors.push('SOLO_ENGINE_LOAD');
+  await p.locator('#consent').click();
+  await p.waitForFunction(()=>{const v=lab.snapshot();return !v.busy&&v.errors.length===1});
+  const failed=await s();assert.equal(failed.phase,'preparing');assert.equal(failed.frames,0);assert.equal(failed.loads,1);assert.equal(failed.removals,1);assert.equal(failed.mounts,0);assert.deepEqual(failed.errors,ownerErrors);assert.equal(await p.evaluate(()=>lab.balance()),40);assert.deepEqual(originalRequests,expectedRequests);
+  console.log('SELECTED_ENGINE_LOAD_FAILURE_NO_CHARGE_PASS');
+ }
+ expectedRequests.push(game);
  await p.locator('#consent').click();await p.waitForFunction(()=>{const s=lab.snapshot();return !s.busy&&s.phase!=='preparing'}).catch(async e=>{throw Error('consent '+game+' '+JSON.stringify(await s())+' '+e.message)});assert.ok(['authorizing','starting','playing'].includes((await s()).phase),JSON.stringify(await s()));
  if(scenario==='lost-charge'&&count===1)assert.equal((await s()).phase,'authorizing');
- for(let i=0;i<8&&(await s()).phase!=='playing';i++){await p.evaluate(()=>lab.pulse());await p.waitForFunction(()=>!lab.snapshot().busy);const v=await s();assert.deepEqual(v.errors,[],'owner error '+JSON.stringify(v));}
+ const prep=await s();assert.equal(prep.frames,1);assert.equal(prep.loadedGame,game);assert.equal(prep.mounts,count-1);assert.equal(prep.engine.on,false);assert.deepEqual(originalRequests,expectedRequests);
+ for(let i=0;i<8&&(await s()).phase!=='playing';i++){await p.evaluate(()=>lab.pulse());await p.waitForFunction(()=>!lab.snapshot().busy);const v=await s();assert.deepEqual(v.errors,ownerErrors,'owner error '+JSON.stringify(v));}
  assert.equal((await s()).phase,'playing',JSON.stringify(await s()));assert.equal((await s()).mounts,count);assert.equal(await p.evaluate(()=>lab.balance()),40-count*fee);
+ assert.equal((await s()).frames,1);assert.equal((await s()).loads,expectedRequests.length);assert.equal((await s()).removals,expectedRequests.length-1);
  const f=p.frameLocator('#soloFrame');await p.locator('#soloFrame').scrollIntoViewIfNeeded();
  if(game==='stairs'){
  await f.locator('#stCanvas:visible').waitFor();await p.waitForFunction(()=>lab.snapshot().engine.phase==='run');
@@ -67,11 +82,13 @@ else if(game==="dance"){
 
  else throw Error('unknown game');
  assert.equal((await s()).stops,count);
+ assert.equal((await s()).frames,0);assert.equal((await s()).loadedGame,null);assert.equal((await s()).removals,expectedRequests.length);assert.deepEqual(originalRequests,expectedRequests);
  await ctx.setOffline(false);for(let i=0;i<5&&(await s()).phase!=='result';i++)await p.evaluate(()=>lab.pulse());
  await p.locator('#returnCenter:enabled').waitFor();const receipt=(await s()).receipt;assert.equal(receipt.status,'settled');
  const persisted=await p.evaluate(()=>lab.journalState());assert.ok(receipt.id);assert.equal(persisted.active.receipt.id,receipt.id);assert.ok(!receipts.has(receipt.id));receipts.add(receipt.id);
  await p.locator('#returnCenter').click();await p.waitForFunction(()=>{const s=lab.snapshot();return s.phase==='center'&&!s.busy});assert.equal(await p.locator('#balance').textContent(),(40-count*fee)+' 코인');assert.equal(await p.evaluate(()=>lab.balance()),40-count*fee);
- assert.equal((await s()).mounts,count);assert.deepEqual((await s()).errors,[]);assert.deepEqual(errors,[]);
+ assert.equal((await s()).mounts,count);assert.equal((await s()).frames,0);assert.deepEqual((await s()).errors,ownerErrors);assert.deepEqual(errors,[]);assert.deepEqual(originalRequests,expectedRequests);
+ console.log('SELECTED_ENGINE_LIFECYCLE_PASS '+game+' '+scenario+' zero before consent, exactly one inert prepared frame, one mount, zero after end');
  console.log('UNIFIED_DOM_HTTPS_PASS '+game+' '+scenario+' actual registered center DOM, visible consent, real original input/offline end, exact settlement and return');
  }
  assert.equal(receipts.size,5);console.log('MULTI_SOLO_SESSION_PASS');
