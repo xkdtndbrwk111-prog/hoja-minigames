@@ -48,7 +48,7 @@ try{
  else if(game==="shop"){
 await f.locator('#shCanvas:visible').waitFor();
  await p.waitForFunction(()=>lab.snapshot().engine.phase==='day',{},{timeout:10000});
- const pt=await p.evaluate(()=>lab.snapshot().engine.point);assert.ok(pt,'mold target');const b=await f.locator('#shCanvas').boundingBox();await p.touchscreen.tap(b.x+b.width*pt[0],b.y+b.height*pt[1]);await p.waitForFunction(()=>lab.snapshot().engine.active);
+ const pt=await p.evaluate(()=>lab.snapshot().engine.point);assert.ok(pt,'mold target');const b=await f.locator('#shCanvas').boundingBox();await p.touchscreen.tap(b.x+b.width*pt[0],b.y+b.height*pt[1]);try{await p.waitForFunction(()=>lab.snapshot().engine.active,{},{timeout:5000})}catch(e){throw Error('SHOP_INPUT_TIMEOUT '+JSON.stringify({point:pt,box:b,state:await s()}),{cause:e})}
  const t=(await s()).engine.time;await p.evaluate(()=>lab.retry());assert.equal((await s()).engine.phase,'day');assert.ok((await s()).engine.time>=t);
  await ctx.setOffline(true);await p.evaluate(()=>lab.disconnect());assert.equal((await s()).phase,'playing');await p.waitForFunction(t=>lab.snapshot().engine.time>t+.1,t);
  await p.evaluate(()=>lab.expire());assert.equal((await s()).phase,'settling');assert.equal((await s()).engine.on,false);assert.equal((await s()).stops,count);
