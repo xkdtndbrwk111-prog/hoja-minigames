@@ -28,7 +28,7 @@ func TestMultiSoloSession(t *testing.T){
   origin:=time.Now()
   var mu sync.Mutex
   var starts,ends int
-  allowed:=map[string]bool{"solo-runtime.mjs":true,"launch-driver.mjs":true,"launch-contract.mjs":true,"phone-client.mjs":true,"phone-launch-bridge.mjs":true,"phone-https-transport.mjs":true,"scoped-game-map.mjs":true,"solo-browser-journal.mjs":true,"unified-dom-https-lab.mjs":true,"center-owner.mjs":true,"center-dom.mjs":true,"game-registry.mjs":true,"phone-lobby.mjs":true,"phone-lobby-review.css":true,"engine-link/center-v05.css":true}
+  allowed:=map[string]bool{"solo-runtime.mjs":true,"launch-driver.mjs":true,"launch-contract.mjs":true,"phone-client.mjs":true,"phone-launch-bridge.mjs":true,"phone-https-transport.mjs":true,"scoped-game-map.mjs":true,"center-browser-journal.mjs":true,"unified-dom-https-lab.mjs":true,"center-owner.mjs":true,"center-dom.mjs":true,"game-registry.mjs":true,"phone-lobby.mjs":true,"phone-lobby-review.css":true,"engine-link/center-v05.css":true}
   h:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
    w.Header().Set("Cache-Control","no-store")
    if r.Method=="GET"&&r.URL.Path=="/lab"{

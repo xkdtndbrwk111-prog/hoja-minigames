@@ -1,7 +1,7 @@
-name: Selected-only engine five-game qualification
+name: Common recovery journal HTTPS qualification
 on:
   push:
-    branches: [candidate/game-center-selected-solo-20261217]
+    branches: [candidate/game-center-common-journal-https-20261217]
 permissions:
   contents: read
 jobs:
@@ -39,6 +39,7 @@ jobs:
           if [ -f /etc/apt/sources.list.d/microsoft-prod.list ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.list /tmp/hoja-microsoft-prod.list; fi
           if [ -f /etc/apt/sources.list.d/microsoft-prod.sources ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.sources /tmp/hoja-microsoft-prod.sources; fi
           "$RUNNER_TEMP/hoja-solo/node_modules/.bin/playwright" install chromium --with-deps
+      - run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-solo/node_modules/playwright/index.mjs" node frontend/game-center-candidate/center-browser-journal.test.mjs
       - working-directory: backend/tools/game-center-student-auth-candidate
         run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-solo/node_modules/playwright/index.mjs"
