@@ -1,0 +1,27 @@
+name: Three-mode browser recovery boundary
+on:
+  push:
+    branches: [candidate/game-center-unified-recovery-20261217]
+permissions:
+  contents: read
+jobs:
+  journal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/hoja-journal" --no-save --ignore-scripts playwright@1.51.1
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.list ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.list /tmp/hoja-microsoft-prod.list; fi
+          if [ -f /etc/apt/sources.list.d/microsoft-prod.sources ]; then sudo mv /etc/apt/sources.list.d/microsoft-prod.sources /tmp/hoja-microsoft-prod.sources; fi
+          "$RUNNER_TEMP/hoja-journal/node_modules/.bin/playwright" install chromium --with-deps
+      - run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-journal/node_modules/playwright/index.mjs"
+          node game-center-candidate/center-browser-journal.test.mjs
+          node game-center-candidate/solo-runtime.test.mjs
+          git diff --exit-code -- src index.html
