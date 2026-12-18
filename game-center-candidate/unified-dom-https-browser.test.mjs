@@ -48,7 +48,19 @@ try{
  else if(game==="shop"){
 await f.locator('#shCanvas:visible').waitFor();
  await p.waitForFunction(()=>lab.snapshot().engine.phase==='day',{},{timeout:10000});
- const pt=await p.evaluate(()=>lab.snapshot().engine.point);assert.ok(pt,'mold target');const b=await f.locator('#shCanvas').boundingBox();await p.touchscreen.tap(b.x+b.width*pt[0],b.y+b.height*pt[1]);try{await p.waitForFunction(()=>lab.snapshot().engine.active,{},{timeout:5000})}catch(e){throw Error('SHOP_INPUT_TIMEOUT '+JSON.stringify({point:pt,box:b,state:await s()}),{cause:e})}
+ const canvas=f.locator('#shCanvas');await canvas.scrollIntoViewIfNeeded();
+ // Resolve an actual visible canvas hit, not a viewport coordinate read before
+ // the iframe has finished scrolling/layout. Locator.tap sends native touch,
+ // includes the frame offset and checks event reception; no retries on a miss.
+ const input=()=>canvas.evaluate(()=>window.__soloOriginalPort.inputTarget());
+ const target=await input();assert.ok(target,'mold target');assert.equal(target.hit,target.key,JSON.stringify(target));assert.equal(target.top,'shCanvas',JSON.stringify(target));
+ const trace=()=>canvas.evaluate(()=>window.__soloOriginalPort.inputTrace());
+ try{
+  await canvas.tap({position:{x:target.x,y:target.y},timeout:5000});
+  await p.waitForFunction(()=>lab.snapshot().engine.active,{},{timeout:5000});
+  const actual=await trace();assert.equal(actual.document.id,'shCanvas');assert.equal(actual.engine.allowed,true);assert.equal(actual.engine.hit,target.key);
+  console.log('SHOP_NATIVE_TOUCH_PASS '+JSON.stringify({target,actual}));
+ }catch(e){throw Error('SHOP_INPUT_FAILURE '+JSON.stringify({target,after:await input(),trace:await trace(),state:await s()}),{cause:e})}
  const t=(await s()).engine.time;await p.evaluate(()=>lab.retry());assert.equal((await s()).engine.phase,'day');assert.ok((await s()).engine.time>=t);
  await ctx.setOffline(true);await p.evaluate(()=>lab.disconnect());assert.equal((await s()).phase,'playing');await p.waitForFunction(t=>lab.snapshot().engine.time>t+.1,t);
  await p.evaluate(()=>lab.expire());assert.equal((await s()).phase,'settling');assert.equal((await s()).engine.on,false);assert.equal((await s()).stops,count);
