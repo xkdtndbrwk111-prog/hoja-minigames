@@ -23,14 +23,35 @@ const review={snapshot:()=>({choiceReady:false}),dispose(){}};
 // No engine document or game assets are loaded at center bootstrap.
 // The selected, inert lab frame is prepared before requesting any charge.
 const games=new Set(['stairs','shop','bubble','hockey','dance']);
-let current=null,loads=0,removals=0;
+let current=null,retiring=null,loads=0,removals=0;
+const retirements=[];
 const port=()=>current?.port;
-function release(){
- const r=current;if(!r)return;current=null;removals++;
+function detach(r,reason){
+ if(r.detached)return;r.detached=true;clearTimeout(r.drainTimeout);
+ if(retiring===r)retiring=null;
+ removals++;retirements.push({game:r.gameId,reason,events:r.events??[]});
  try{r.cancel?.()}finally{r.frame.remove()}
 }
+// Finishing in pointerdown must revoke the engine immediately, but removing
+// its browsing context mid-gesture can strand Chromium's touch sequence.
+// Keep only the stopped document until the native gesture drains. Never
+// prepare another frame while it exists, even if settlement completes.
+function release(){
+ const r=current;if(!r)return;current=null;
+ if(!r.pointers?.size&&!r.touches){detach(r,'idle');return}
+ retiring=r;
+ r.drainTimeout=setTimeout(()=>detach(r,'bounded-cleanup'),750);
+}
+function trackInput(r){
+ const doc=r.frame.contentDocument;r.pointers=new Set();r.touches=0;r.events=[];
+ const record=e=>{r.events.push(e.type);if(r.events.length>20)r.events.shift()};
+ const drain=()=>{if(retiring===r&&!r.pointers.size&&!r.touches)setTimeout(()=>{if(retiring===r&&!r.pointers.size&&!r.touches)detach(r,'gesture-end')},0)};
+ doc.addEventListener('pointerdown',e=>{record(e);r.pointers.add(e.pointerId)},{capture:true,passive:true});
+ for(const name of ['pointerup','pointercancel'])doc.addEventListener(name,e=>{record(e);r.pointers.delete(e.pointerId);drain()},{capture:true,passive:true});
+ for(const name of ['touchstart','touchend','touchcancel'])doc.addEventListener(name,e=>{record(e);r.touches=e.touches.length;drain()},{capture:true,passive:true});
+}
 async function prepare({gameId,attemptId}){
- if(!games.has(gameId)||current)throw Error('SOLO_ENGINE_PREPARE_LOCKED');
+ if(!games.has(gameId)||current||retiring)throw Error('SOLO_ENGINE_PREPARE_LOCKED');
  const frame=document.createElement('iframe');
  frame.id='soloFrame';frame.title='개인전';frame.hidden=true;frame.style.cssText='width:100%;height:65vh;border:0';
  const path='/original-'+gameId+'.html',hash='#solo-original-lab';
@@ -44,7 +65,7 @@ async function prepare({gameId,attemptId}){
    frame.onload=()=>{try{
     const w=frame.contentWindow,p=w.__soloOriginalPort;
     if(current!==r||w.location.origin!==location.origin||w.location.pathname!==path||w.location.hash!==hash||typeof p?.mount!=='function'||typeof p.state!=='function'||p.state().on!==false)throw Error('SOLO_ENGINE_LOAD');
-    r.port=p;finish();
+    r.port=p;trackInput(r);finish();
    }catch{finish(Error('SOLO_ENGINE_LOAD'))}};
    frame.src=path+hash;document.querySelector('#scene').append(frame);
   });
@@ -74,5 +95,5 @@ if(restored.active&&restored.phase!=='result')driver.restart();
 await lobby.bootstrap();
 dom.paint();
 if(owner.snapshot().lobby.registration!=='registered'||!owner.snapshot().lobby.context?.available)throw Error('LAB_BOOTSTRAP_FAILED '+JSON.stringify(errors));
-window.lab={snapshot:()=>({phase:driver.snapshot().phase,busy:owner.snapshot().busy,engine:port()?.state()??{on:false},loadedGame:current?.gameId??null,loads,removals,frames:document.querySelectorAll('#scene iframe').length,mounts,stops,teacherPolls,errors,receipt:driver.snapshot().active?.receipt??null}),pulse:()=>owner.pulse(),disconnect:()=>runtime.disconnect(),expire:()=>runtime.end('normal'),retry:()=>port().retry(),journalState:()=>journal.load(),balance:async()=> (await phone.getContext()).coinBalance};
+window.lab={snapshot:()=>({phase:driver.snapshot().phase,busy:owner.snapshot().busy,engine:port()?.state()??{on:false},loadedGame:current?.gameId??null,retirements,retiring:retiring?.gameId??null,loads,removals,frames:document.querySelectorAll('#scene iframe').length,mounts,stops,teacherPolls,errors,receipt:driver.snapshot().active?.receipt??null}),pulse:()=>owner.pulse(),disconnect:()=>runtime.disconnect(),expire:()=>runtime.end('normal'),retry:()=>port().retry(),journalState:()=>journal.load(),balance:async()=> (await phone.getContext()).coinBalance};
 

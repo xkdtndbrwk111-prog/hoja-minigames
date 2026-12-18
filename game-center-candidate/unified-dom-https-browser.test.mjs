@@ -94,7 +94,10 @@ else if(game==="dance"){
 
  else throw Error('unknown game');
  assert.equal((await s()).stops,count);
- assert.equal((await s()).frames,0);assert.equal((await s()).loadedGame,null);assert.equal((await s()).removals,expectedRequests.length);assert.deepEqual(originalRequests,expectedRequests);
+ await p.waitForFunction(()=>lab.snapshot().frames===0,{},{timeout:2000});
+ const stopped=await s();assert.equal(stopped.loadedGame,null);assert.equal(stopped.retiring,null);assert.equal(stopped.removals,expectedRequests.length);
+ if(game==='stairs'){const retired=stopped.retirements.at(-1);assert.equal(retired.game,'stairs');console.log('STAIRS_TOUCH_RETIREMENT '+JSON.stringify(retired));}
+ assert.deepEqual(originalRequests,expectedRequests);
  await ctx.setOffline(false);for(let i=0;i<5&&(await s()).phase!=='result';i++)await p.evaluate(()=>lab.pulse());
  await p.locator('#returnCenter:enabled').waitFor();const receipt=(await s()).receipt;assert.equal(receipt.status,'settled');
  const persisted=await p.evaluate(()=>lab.journalState());assert.ok(receipt.id);assert.equal(persisted.active.receipt.id,receipt.id);assert.ok(!receipts.has(receipt.id));receipts.add(receipt.id);
