@@ -1,0 +1,67 @@
+name: Scoped common owner actual host qualification
+on:
+  push:
+    branches: [candidate/game-center-scoped-owner-20261219]
+permissions:
+  contents: read
+jobs:
+  actual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [ScopedBrowser, TeacherLobby]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: frontend
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: f8913285aad7ba6c17b62a99132bb8d164afb214
+          path: backend
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/hoja-minigames
+          ref: d654ee51e9a8a2a93e2eb50d8f9272af6c757e71
+          path: game-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Build actual pinned native game host
+        working-directory: game-source
+        run: |
+          test "$(git rev-parse HEAD)" = d654ee51e9a8a2a93e2eb50d8f9272af6c757e71
+          node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          node multiplayer/go-engine-probe/pack-web.mjs
+          cd multiplayer/go-engine-probe
+          go mod tidy && go mod verify
+          go build -trimpath -o engine-linux-amd64 .
+      - name: Install isolated browser runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hoja-full" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/hoja-full/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify candidate source and pinned backend
+        run: |
+          test "$(git -C backend rev-parse HEAD)" = f8913285aad7ba6c17b62a99132bb8d164afb214
+          node frontend/game-center-candidate/center-owner.test.mjs
+          node --check frontend/game-center-candidate/interop/common-owner-browser-interop.mjs
+          cp frontend/game-center-candidate/interop/full_browser_test.go backend/tools/serverpool-p5/frontend_full_browser_test.go
+      - name: Actual two browsers via common owner
+        working-directory: backend/tools/serverpool-p5
+        env:
+          HOJA_FULL_BROWSER_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/common-owner-browser-interop.mjs
+          HOJA_REAL_GAME: ${{ github.workspace }}/game-source/multiplayer/go-engine-probe/engine-linux-amd64
+          HOJA_TEST_SCOPED: '1'
+          HOJA_TEST_SUITE: ${{ matrix.suite }}
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-full/node_modules/playwright/index.mjs"
+          go test -race -tags 'hockeyclass extrascoped' -count=1 -timeout=8m -v -run "^TestFrontendActual${HOJA_TEST_SUITE}$/bubble" ./...
+      - run: git -C backend diff --exit-code

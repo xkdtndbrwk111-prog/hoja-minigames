@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
+const [phoneBase,base,game,n1,n2,feeArg,faultArg,teacherArg]=process.argv.slice(2);const fault=faultArg==='true',teacher=teacherArg==='true';const fee=Number(feeArg);assert.ok(fee===0||fee===3);const hockey=game==='hockey';
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--no-proxy-server']});
+async function poll(fn,label,ms=20000,interval=50){const end=Date.now()+ms;while(Date.now()<end){const x=await fn();if(x)return x;await new Promise(r=>setTimeout(r,interval))}throw Error('timeout '+label)}
+const names=['phone-client.mjs','phone-launch-bridge.mjs','phone-admission-review.mjs','launch-driver.mjs','launch-contract.mjs','scoped-lobby-gate.mjs','teacher-offer-monitor.mjs','teacher-foreground.mjs','center-teacher-runtime.mjs','phone-lobby.mjs','scoped-game-map.mjs','center-owner.mjs'];
+const files=Object.fromEntries(await Promise.all(names.map(async n=>[n,await readFile(new URL('../'+n,import.meta.url),'utf8')])));
+const html='<meta charset="utf-8"><link rel="stylesheet" href="/multiplayer/platform/character-picker.css"><link rel="stylesheet" href="/multiplayer/platform/hud.css"><link rel="stylesheet" href="/multiplayer/advanced/bubble-match.css"><link rel="stylesheet" href="/multiplayer/realtime-probe/match.css"><main id="scene"></main><script type="module" src="/__gc/page.mjs"></script>';
+const pageSource=`
+import {createPhoneClient,createPhoneClock} from './phone-client.mjs';
+import {createPhoneLaunchBridge} from './phone-launch-bridge.mjs';
+import {createLaunchDriver} from './launch-driver.mjs';
+import {createAdmissionReview} from './phone-admission-review.mjs';
+import {openScopedLobby} from './scoped-lobby-gate.mjs';
+import {createTeacherOfferMonitor} from './teacher-offer-monitor.mjs';
+import {createTeacherForeground,createTeacherForegroundScheduler} from './teacher-foreground.mjs';
+import {createCenterOwner} from './center-owner.mjs';
+import {createPhoneLobby} from './phone-lobby.mjs';
+const c=await fetch('/__gc/config').then(r=>r.json());
+const adapter=c.game==='bubble'?(await import('/multiplayer/advanced/bubble-adapter.mjs')).bubbleAdapter:(await import('/multiplayer/hockey-student/hockey-adapter.mjs')).hockeyAdapter;
+const clock=createPhoneClock(()=>performance.now());let saved=null,lobby;
+const driver=createLaunchDriver({journal:{load:()=>saved,save:x=>{saved=structuredClone(x)}},clock:clock.now});
+const phone=createPhoneClient({transport:async(op,q)=>{const r=await fetch('/__gc/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)});if(!r.ok)throw Error('fixture');return r.json()}});
+const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
+const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'ws://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
+const monitor=createTeacherOfferMonitor({phone,bridge,clock,monotonic:()=>performance.now(),readPreparation:true});
+let serial=0,ownerError=null;
+const requestId=()=>c.selection.requestId+'_'+(++serial);
+const studentCenter=createPhoneLobby({phone,requestId});
+const teacher=createTeacherForeground({monitor,review,driver,visible:()=>document.visibilityState==='visible'&&studentCenter.snapshot().registration==='registered',onError:e=>{ownerError=e}});
+const owner=createCenterOwner({lobby:studentCenter,review,driver,teacher,doc:document,requestId,onError:e=>{ownerError=e}});
+async function invoke(fn){ownerError=null;const value=await fn();if(ownerError)throw ownerError;return value}
+const pulse=()=>invoke(owner.pulse);
+const scheduler=createTeacherForegroundScheduler({controller:{pulse,dispose:()=>owner.dispose()},doc:document,intervalMs:200,onError:e=>{throw e}});
+window.test={prepare:async()=>{await invoke(owner.bootstrap);if(studentCenter.snapshot().registration!=='registered')throw Error('registration expected');if(c.teacher){if(studentCenter.snapshot().stage!=='closed')throw Error('teacher locked registration expected');scheduler.start()}else{await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==c.selection.roomId)throw Error('exact room required');await pulse()}},stopSchedule:()=>scheduler.stop(),pulse,snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>invoke(owner.consent),reconcile:pulse,launch:pulse,playing:pulse,pollHostEnd:pulse,returnCenter:()=>invoke(owner.returnCenter),dispose:()=>scheduler.dispose(),teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(saved)};
+
+`;
+
+const {createPhoneClient}=await import('../phone-client.mjs');
+const headers=i=>({'Content-Type':'application/json','X-Fixture-Browser':i?'b':'a'});
+const clients=[0,1].map(i=>createPhoneClient({transport:async(op,q)=>{const r=await fetch(phoneBase+'/candidate/v1/'+op,{method:'POST',headers:headers(i),body:JSON.stringify(q)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}}));
+async function stage(op,id=''){const r=await fetch(phoneBase+'/__fixture/stage',{method:'POST',headers:{'Content-Type':'application/json','X-Fixture-Driver':'test-only'},body:JSON.stringify({op,id})});assert.ok(r.ok);return (await r.json()).state}
+const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],tokens=[],attempts=[];
+async function openPages(roomId,suffix){
+ for(let i=0;i<2;i++){
+  const selection={requestId:'consent'+suffix+i,gameId:game,mode:'friends',roomId};
+  const c={game,number:Number(i?n2:n1),name:'가상',selection,teacher};
+  const ctx=await browser.newContext({viewport:{width:1024,height:768}});contexts.push(ctx);const p=await ctx.newPage();pages.push(p);
+  p.on('pageerror',e=>{errors.push(e.message);console.error('browser page error',e.message)});p.on('response',r=>{if(r.status()>=400)console.error('browser HTTP',r.status(),new URL(r.url()).pathname)});
+  await p.route(base+'/__gc/**',async route=>{
+   const k=new URL(route.request().url()).pathname.split('/').at(-1);
+   if(k==='index.html')return route.fulfill({contentType:'text/html',body:html});
+   if(k==='page.mjs'||Object.hasOwn(files,k))return route.fulfill({contentType:'text/javascript',body:k==='page.mjs'?pageSource:files[k]});
+   if(k==='config')return route.fulfill({json:c});
+   const r=await fetch(phoneBase+'/candidate/v1/'+k,{method:'POST',headers:headers(i),body:route.request().postData()});
+   const v=await r.json();if(k==='requestStart')requests[i]++;if(k==='started')started[i]++;
+   if((k==='getRoomPreparation'||k==='getTeacherPreparation')&&v.state==='ready'){assert.ok(/^[a-f0-9]{48}$/.test(v.attemptId));attempts[i]=v.attemptId}
+   if(k==='admission'&&v.state==='ready'){assert.equal(v.attemptId,attempts[i]);tokens[i]=v.playerToken}
+   return route.fulfill({status:r.status,json:v});
+  });
+  await p.goto(base+'/__gc/index.html');await p.waitForFunction(()=>!!window.test);await p.evaluate(()=>test.prepare());
+  if(teacher){await poll(()=>p.evaluate(()=>test.snapshot().admitted),'scheduled teacher admission');await p.evaluate(()=>test.stopSchedule())}
+  await p.locator('[data-character=HOJA]').click();
+  await poll(()=>p.locator('.picker-status').textContent().then(s=>s.includes('현재 선택:')&&!s.includes('랜덤')),'choice ack');
+  assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+ }
+}
+
+try{
+ if(teacher){
+  for(const c of clients){assert.equal((await c.getContext()).available,false);assert.equal((await c.getTeacherOffer()).state,'offered')}
+  await openPages('unused','teacher');
+  assert.equal(attempts.length,2);assert.notEqual(attempts[0],attempts[1]);assert.notEqual(tokens[0],tokens[1]);
+  for(let i=0;i<2;i++){
+   const p=pages[i],s=await p.evaluate(()=>test.snapshot());assert.equal(s.phase,'preparing');assert.equal(s.admitted,true);assert.equal(s.choiceReady,true);assert.equal(await p.locator('.hoja-game-viewport').count(),0);assert.ok(!(await p.evaluate(()=>test.journal())).includes(tokens[i]));
+   await assert.rejects(()=>p.evaluate(()=>test.ready()),/CENTER_CONSENT_LOCKED/);
+  }
+  assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[0,0]);
+  for(const p of pages){await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'preparing');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
+  assert.equal(await stage('teacher-start'),'started');
+  for(const p of pages){
+   await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='starting'},'teacher grant');
+   assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+   await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='playing'},'foreground teacher live view');assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');await p.locator(hockey?'canvas[aria-label="에어하키 경기장"]':'.bubble-match-canvas').waitFor();
+  }
+  assert.deepEqual(requests,[0,0]);assert.deepEqual(started,[1,1]);assert.deepEqual(errors,[]);
+  console.log('TEACHER_ACTUAL_TWO_BROWSER_FREE_START_PASS '+game+' locked leisure, exact board approval, signed barrier, original renderer, no student start request');
+  for(const p of pages){await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
+  let oldReceipts=null,oldAttempts=null,oldTokens=null;
+  if(fault){
+   oldAttempts=[...attempts];oldTokens=[...tokens];
+   assert.equal(await stage('teacher-kill'),'not-charged');
+   oldReceipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]})));
+   assert.ok(oldReceipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='not-charged'&&v.receipt.attemptId===oldAttempts[i]));
+   for(const p of pages){
+    await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
+    await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');
+    await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');
+    assert.equal((await p.evaluate(()=>test.teacherMonitor())).phase,'waiting');
+   }
+   for(const ctx of contexts)await ctx.close();contexts.length=0;pages.length=0;
+   assert.equal(await stage('teacher-rearm'),'rearmed');
+   await openPages('unused','teacher-second');
+   assert.ok(attempts.every((v,i)=>v!==oldAttempts[i]));assert.ok(tokens.every((v,i)=>v!==oldTokens[i]));
+   for(const p of pages){await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'preparing')}
+   assert.equal(await stage('teacher-start'),'started');
+   for(const p of pages){
+    await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='starting'},'second teacher grant');
+    await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='playing'},'foreground second teacher live view');assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');
+   }
+   assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]}))),oldReceipts);
+  }
+  await poll(async()=>{const x=await stage('teacher-finish');assert.ok(['pending','free'].includes(x),x);return x==='free'},'teacher signed timer result',125000,500);
+  const receipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]})));
+  assert.ok(receipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='free'&&v.receipt.attemptId===attempts[i]&&v.receipt.matchId===(fault?'teacher-match2':'teacher-match1')));
+  assert.equal(receipts[0].receipt.receiptId,receipts[1].receipt.receiptId);
+  assert.equal(await stage('teacher-terminal-restart'),'restored');
+  assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]}))),receipts);
+  for(const p of pages){
+   await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
+   await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+   await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');
+   assert.equal((await p.evaluate(()=>test.teacherMonitor())).phase,'waiting');
+  }
+  for(const c of clients){assert.equal((await c.getContext()).available,false);assert.equal((await c.getTeacherOffer()).state,'none')}
+  if(fault){assert.notEqual(receipts[0].receipt.receiptId,oldReceipts[0].receipt.receiptId);assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]}))),oldReceipts)}
+  assert.deepEqual(requests,[0,0]);assert.deepEqual(started,fault?[2,2]:[1,1]);assert.deepEqual(errors,[]);
+  console.log('TEACHER_ACTUAL_TWO_BROWSER_FREE_TERMINAL_PASS '+game+' original free receipt survives P5/API reopen, return to center, no coin operation');
+ }else{
+ for(const client of clients){const v=await client.getContext();assert.equal(v.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);assert.equal(v.coinBalance,40)}
+ const room=(await clients[0].createRoom({requestId:'create',gameId:game,capacity:2})).room,roomId=room.roomId;
+ await clients[1].joinRoom({requestId:'join',roomId,expectedRevision:1});
+ await clients[0].ready({requestId:'r1',roomId,expectedRevision:2,ready:true});
+ await clients[1].ready({requestId:'r2',roomId,expectedRevision:3,ready:true});
+ assert.equal(await stage('freeze',roomId),'frozen');
+ const before=await Promise.all(clients.map(c=>c.getRoomPreparation({roomId})));
+ assert.ok(before.every(v=>v.state==='ready'));
+ const beforeViews=await Promise.all(clients.map(c=>c.listRooms({gameId:game,scope:'class'})));
+ assert.equal(beforeViews[0].rooms[0].owner,true);
+ assert.equal(beforeViews[0].rooms[0].members[0].number,Number(n1));
+ assert.equal(await stage('restart'),'restored');
+ const after=await Promise.all(clients.map(c=>c.getRoomPreparation({roomId})));
+ assert.deepEqual(after,before,'server-assigned attempt and admission IDs must survive restart');
+ assert.deepEqual(await Promise.all(clients.map(c=>c.listRooms({gameId:game,scope:'class'}))),beforeViews,'owner and original join order must survive restart');
+ await openPages(roomId,'first');
+ assert.equal(attempts.length,2);assert.notEqual(attempts[0],attempts[1]);assert.deepEqual(attempts,before.map(v=>v.attemptId));
+ await pages[0].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
+ await pages[1].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
+ assert.equal(await stage('charge-restart'),'restored');
+ for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'authorizing');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
+ assert.equal(await stage('start'),'started');
+ // Real host can begin before the client reads its grant; keep canvas hidden.
+ await new Promise(r=>setTimeout(r,800));
+ for(const p of pages){assert.equal(await p.locator('.hoja-game-viewport').count(),0);await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'starting');await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='playing'},'owner live view');assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing');await p.locator(hockey?'canvas[aria-label="에어하키 경기장"]':'.bubble-match-canvas').waitFor();assert.ok(!(await p.evaluate(()=>test.journal())).includes(tokens[pages.indexOf(p)]))}
+ assert.deepEqual(requests,[1,1]);assert.deepEqual(started,[1,1]);
+ // No fabricated host-end event. P5 recovers the actual timer result, then
+ // exposes the verified outcome even though the first settlement reply is lost.
+ for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
+ if(fault){
+  assert.equal(await stage('kill-host'),'refunded');
+  for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
+  for(let i=0;i<2;i++){const v=await clients[i].getSettlement({attemptId:attempts[i]});assert.equal(v.receipt.status,'refunded');assert.equal((await clients[i].listRooms({gameId:game,scope:'class'})).rooms.length,0)}
+  // A new lobby is only a draft; the quarantined host cannot start it.
+  for(const p of pages){await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center')}
+  const draft=(await clients[0].createRoom({requestId:'fault-new',gameId:game,capacity:2})).room;
+  assert.notEqual(draft.roomId,roomId);
+  await clients[1].joinRoom({requestId:'fault-join',roomId:draft.roomId,expectedRevision:1});
+  assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms[0].memberCount,2);
+  assert.equal((await clients[0].getRoomPreparation({roomId:draft.roomId})).state,'denied');
+  console.log('REAL_HOST_FAULT_BROWSER_PASS '+game+' fee='+fee+' refunded, old lobby closed, new draft only');
+  const oldAttempts=[...attempts],oldReceipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]})));
+  for(const c of contexts)await c.close();contexts.length=0;pages.length=0;attempts.length=0;tokens.length=0;requests.fill(0);started.fill(0);
+  await clients[0].ready({requestId:'second-r1',roomId:draft.roomId,expectedRevision:2,ready:true});
+  await clients[1].ready({requestId:'second-r2',roomId:draft.roomId,expectedRevision:3,ready:true});
+  assert.equal(await stage('rearm'),'rearmed');
+  assert.equal(await stage('freeze',draft.roomId),'frozen');
+  await openPages(draft.roomId,'second');
+  assert.equal(attempts.length,2);assert.ok(attempts.every(id=>!oldAttempts.includes(id)));
+  await pages[0].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
+  await pages[1].evaluate(()=>test.ready());assert.equal(await stage('start'),'started');
+  await new Promise(r=>setTimeout(r,800));
+  for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'starting');await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).phase==='playing'},'owner second live view');assert.equal((await p.evaluate(()=>test.snapshot())).phase,'playing')}
+  assert.deepEqual(requests,[1,1]);assert.deepEqual(started,[1,1]);
+  await poll(async()=>{const x=await stage('finish');if(x==='settled')return true;assert.equal(x,'pending');return false},'second actual result',125000,500);
+  for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');await p.evaluate(()=>test.returnCenter())}
+  for(let i=0;i<2;i++){assert.deepEqual(await clients[i].getSettlement({attemptId:oldAttempts[i]}),oldReceipts[i]);assert.equal((await clients[i].getSettlement({attemptId:attempts[i]})).receipt.status,'settled')}
+  assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms.length,0);
+  assert.deepEqual(errors,[]);console.log('SUCCESSOR_SECOND_BROWSER_PASS '+game+' fee='+fee+' prior refund unchanged, second match settled');
+ }else{
+ await poll(async()=>{const x=await stage('finish');if(x==='result-ready')return true;assert.equal(x,'pending');return false},'real durable result',125000,500);
+ for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling')}
+ assert.equal(await stage('finish-terminal-restart'),'settled');
+ for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center')}
+ const refreshed=await clients[0].getContext();assert.equal(refreshed.available,true,'policy lease must stay live through normal game');assert.equal(refreshed.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);
+ assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms.length,0);
+ assert.equal((await clients[0].createRoom({requestId:'new',gameId:game,capacity:2})).room.state,'open');
+ assert.deepEqual(errors,[]);console.log('PHONE_P5_ACTUAL_SCOPED_BROWSER_PASS '+game+' fee='+fee+' server-assigned attempt, real registered admission, two Chromium seats, actual signed grant/barrier, original renderer, actual timer result, lost charge/settlement response, return/new room');
+ }
+}
+}finally{for(const c of contexts)await c.close();await browser.close()}
