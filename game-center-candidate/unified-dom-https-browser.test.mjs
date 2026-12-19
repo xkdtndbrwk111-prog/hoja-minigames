@@ -39,9 +39,18 @@ try{
  const f=p.frameLocator('#soloFrame');await p.locator('#soloFrame').scrollIntoViewIfNeeded();
  if(game==='stairs'){
  await f.locator('#stCanvas:visible').waitFor();await p.waitForFunction(()=>lab.snapshot().engine.phase==='run');
- const move=async turn=>{const b=await f.locator('#stCanvas').boundingBox();await p.touchscreen.tap(b.x+b.width*(turn?725:1195)/1920,b.y+b.height*.88)};
+ const canvas=f.locator('#stCanvas');await canvas.scrollIntoViewIfNeeded();
+ const stairFrame=p.frames().find(frame=>new URL(frame.url()).pathname==='/original-stairs.html');assert.ok(stairFrame);
+ const move=async turn=>{
+  // Wait for the original 45ms same-button debounce, not a retry.
+  // Consecutive levels can legitimately require the same button.
+  await stairFrame.waitForFunction(turn=>{const v=window.__soloOriginalPort.inputTarget(turn);return v?.ready&&v.top==='stCanvas'},turn,{timeout:2000});
+  const target=await canvas.evaluate((_,turn)=>window.__soloOriginalPort.inputTarget(turn),turn);
+  assert.ok(target?.ready&&target.top==='stCanvas',JSON.stringify(target));
+  await canvas.tap({position:{x:target.x,y:target.y},timeout:2000});
+ };
  let v=await s();await move(v.engine.turn);await p.waitForFunction(()=>lab.snapshot().engine.score===1);
- await ctx.setOffline(true);await p.evaluate(()=>lab.disconnect());assert.equal((await s()).phase,'playing');v=await s();await move(v.engine.turn);await p.waitForFunction(()=>lab.snapshot().engine.score===2);
+ await ctx.setOffline(true);await p.evaluate(()=>lab.disconnect());assert.equal((await s()).phase,'playing');v=await s();await move(v.engine.turn);await p.waitForFunction(()=>lab.snapshot().engine.score===2,{},{timeout:2000}).catch(async e=>{throw Error('STAIRS_SECOND_INPUT '+JSON.stringify(await s()),{cause:e})});
  v=await s();await move(!v.engine.turn);await p.waitForFunction(()=>lab.snapshot().phase==='settling');assert.equal((await s()).stops,count);
 
  }

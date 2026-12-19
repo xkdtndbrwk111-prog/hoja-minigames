@@ -40,6 +40,14 @@ def read(rel):
       return {stop(){if(!gcSoloPort)return;gcSoloPort=null;leaveStairs();stopBgm(0);$('stOverlayActions').replaceChildren()}};
     },
     state(){return {on:ST.on,phase:ST.phase,n:ST.n,score:ST.players[0]?.idx??0,turn:ST.players[0]?ST.players[0].dir!==stNextDir(ST.players[0].idx):null}},
+    // Read the real hitbox and existing anti-double-tap interval; never
+    // dispatch an input or alter the canonical debounce from this port.
+    inputTarget(turn){
+      const p=ST.players[0];if(!ST.on||ST.phase!=='run'||!p)return null;
+      const key=(turn?'t':'c')+p.i,h=ST.hits.find(x=>x.key===key);if(!h)return null;
+      const x=h.x+h.w/2,y=h.y+h.h/2,r=stCanvas.getBoundingClientRect();
+      return {key,x:x/ST.W*stCanvas.clientWidth,y:y/ST.H*stCanvas.clientHeight,ready:performance.now()-(ST.lastHit.get(key)||0)>=45,top:document.elementFromPoint(r.left+x/ST.W*r.width,r.top+y/ST.H*r.height)?.id??null};
+    },
     // Verify the original retry entry is fenced; test only.
     retry(){stNew()}
   });
