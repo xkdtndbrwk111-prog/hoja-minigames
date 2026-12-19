@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   actual:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     strategy:
       fail-fast: false
@@ -52,9 +52,9 @@ jobs:
         run: |
           test "$(git -C backend rev-parse HEAD)" = f8913285aad7ba6c17b62a99132bb8d164afb214
           node frontend/game-center-candidate/center-owner.test.mjs
-          node --check frontend/game-center-candidate/interop/common-owner-browser-interop.mjs
-          cp frontend/game-center-candidate/interop/full_browser_test.go backend/tools/serverpool-p5/frontend_full_browser_test.go
-      - name: Actual two browsers via common owner
+          node --check frontend/game-center-candidate/interop/common-owner-https-interop.mjs
+          cp frontend/game-center-candidate/interop/common_owner_https_test.go backend/tools/serverpool-p5/frontend_full_browser_test.go
+      - name: Actual two HTTPS browsers via common owner
         working-directory: backend/tools/serverpool-p5
         env:
           HOJA_FULL_BROWSER_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/common-owner-browser-interop.mjs
