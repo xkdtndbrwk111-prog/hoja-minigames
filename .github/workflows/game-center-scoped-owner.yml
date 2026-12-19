@@ -16,6 +16,10 @@ jobs:
             game: bubble
           - suite: TeacherLobby
             game: bubble
+          - suite: ScopedBrowser
+            game: hockey
+          - suite: TeacherLobby
+            game: hockey
     steps:
       - uses: actions/checkout@v4
         with:
