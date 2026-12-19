@@ -57,7 +57,7 @@ jobs:
       - name: Actual two HTTPS browsers via common owner
         working-directory: backend/tools/serverpool-p5
         env:
-          HOJA_FULL_BROWSER_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/common-owner-browser-interop.mjs
+          HOJA_FULL_BROWSER_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/common-owner-https-interop.mjs
           HOJA_REAL_GAME: ${{ github.workspace }}/game-source/multiplayer/go-engine-probe/engine-linux-amd64
           HOJA_TEST_SCOPED: '1'
           HOJA_TEST_SUITE: ${{ matrix.suite }}
