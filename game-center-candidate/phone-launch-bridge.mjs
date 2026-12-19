@@ -6,7 +6,7 @@ const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,96}$/.test(x);
 const assert=(x,m)=>{if(!x)throw Error(m)};
 export function createPhoneLaunchBridge({phone,driver,clock,monotonic,extraScopedGames=false}){
  const hostGames=scopedGameMap(extraScopedGames);
- let context=null,selection=null,teacherSelection=null,sentStart=null,reported=null,observed=null,busy=false;
+ let context=null,selection=null,teacherSelection=null,sentStart=null,reported=null,observed=null,busy=false,restoredMulti=false;
  const snapshot=()=>driver.snapshot();
  const active=()=>snapshot().active;
  const isCurrent=id=>active()?.attemptId===id;
@@ -26,7 +26,7 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic,extraScope
   assert(input.mode==='friends'?id(input.roomId)&&!input.offerId:input.mode==='teacher'?id(input.offerId)&&!input.roomId:!input.roomId&&!input.offerId,'BAD_SCOPE');
   await refreshContext();assert(canStart(input.gameId,input.mode),'PHONE_START_LOCKED');
   driver.ui({type:'select',attemptId:input.attemptId,gameId:input.gameId,mode:input.mode,...(input.offerId?{offerId:input.offerId}:{})});
-  teacherSelection=null;selection={requestId:input.requestId,attemptId:input.attemptId,gameId:input.gameId,mode:input.mode,...(input.roomId?{roomId:input.roomId}:{}),...(input.offerId?{offerId:input.offerId}:{})};sentStart=null;reported=null;observed=null;
+  restoredMulti=false;teacherSelection=null;selection={requestId:input.requestId,attemptId:input.attemptId,gameId:input.gameId,mode:input.mode,...(input.roomId?{roomId:input.roomId}:{}),...(input.offerId?{offerId:input.offerId}:{})};sentStart=null;reported=null;observed=null;
   return snapshot();
  })}
  // Teacher preparation is a server-assigned correlation, not a grant.
@@ -43,7 +43,7 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic,extraScope
   const old=snapshot().teacherOffer;if(old&&old.offerId!==v.offerId)driver.authority({type:'teacher-clear',offerId:old.offerId});
   if(snapshot().teacherOffer?.offerId!==v.offerId)driver.authority({type:'teacher-offer',offerId:v.offerId,gameId:v.gameId});
   driver.ui({type:'select',attemptId:p.attemptId,gameId:v.gameId,mode:'teacher',offerId:v.offerId});
-  teacherSelection={attemptId:p.attemptId,offerId:v.offerId,matchId:v.matchId,gameId:v.gameId,startBy:v.startBy,stopAt:v.stopAt};selection=null;sentStart=null;reported=null;observed=null;
+  restoredMulti=false;teacherSelection={attemptId:p.attemptId,offerId:v.offerId,matchId:v.matchId,gameId:v.gameId,startBy:v.startBy,stopAt:v.stopAt};selection=null;sentStart=null;reported=null;observed=null;
   return snapshot();
  })}
  function validateGrant(g,x){
@@ -109,6 +109,14 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic,extraScope
   if(r.state==='pending'){driver.engine(ev('start-failed'));return snapshot()}
   return applyAttempt(r);
  })}
+ // Registered multiplayer recovery is observation only: a reload is neither
+ // a server fault nor permission to mount, charge or send a new end hint.
+ async function restoreMultiplayer(){
+  await refreshContext();const x=active();if(!x)return snapshot();
+  assert(['friends','teacher'].includes(x.mode),'PHONE_RESTORE_MODE');
+  if(snapshot().phase==='result')return verifyRestoredResult();
+  restoredMulti=true;return driver.restart();
+ }
  // A local terminal projection is not proof of settlement. Read the exact
  // authenticated attempt and compare every known correlation before showing it.
  async function verifyRestoredResult(){return exclusive(async()=>{
@@ -124,7 +132,7 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic,extraScope
   // An old ambiguous start must be looked up before reporting an end.
   if(!x.grant&&!observed){const r=await phone.getAttempt({attemptId:x.attemptId});if(!isCurrent(x.attemptId))return snapshot();applyAttempt(r);if(snapshot().phase==='result')return snapshot()}
   const matchId=x.grant?.matchId??observed?.matchId;
-  if(matchId&&reported!==x.attemptId){reported=x.attemptId;try{const r=await phone.reportEnd({attemptId:x.attemptId,matchId,reason:x.ended.reason});if(isCurrent(x.attemptId)&&r.state==='terminal')return applyReceipt(r.receipt)}catch(e){if(e.message!=='PHONE_UNKNOWN')throw e}}
+  if(!restoredMulti&&matchId&&reported!==x.attemptId){reported=x.attemptId;try{const r=await phone.reportEnd({attemptId:x.attemptId,matchId,reason:x.ended.reason});if(isCurrent(x.attemptId)&&r.state==='terminal')return applyReceipt(r.receipt)}catch(e){if(e.message!=='PHONE_UNKNOWN')throw e}}
   const r=await phone.getSettlement({attemptId:x.attemptId});if(isCurrent(x.attemptId)&&r.state==='terminal')return applyReceipt(r.receipt);return snapshot();
  })}
  async function started(){return exclusive(async()=>{
@@ -140,6 +148,6 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic,extraScope
   if(e.type==='teacher-clear'&&snapshot().teacherOffer?.offerId!==e.offerId)return {ignored:true};
   return driver.authority(e);
  }
- return Object.freeze({refreshContext,select,selectTeacherPreparation,pollTeacherStart,ready,reconcile,verifyRestoredResult,started,phoneEvent,
+ return Object.freeze({refreshContext,select,selectTeacherPreparation,pollTeacherStart,ready,reconcile,restoreMultiplayer,verifyRestoredResult,started,phoneEvent,
   context:()=>context?JSON.parse(JSON.stringify(context)):null,snapshot});
 }

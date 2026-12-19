@@ -19,6 +19,7 @@ import {createCenterOwner} from './center-owner.mjs';
 import {createSameOriginPhoneTransport} from './phone-https-transport.mjs';
 import {acquireCenterJournal} from './center-browser-journal.mjs';
 import {createPhoneLobby} from './phone-lobby.mjs';
+async function boot(){
 const c=await fetch('/__gc/config').then(r=>r.json());
 const adapter=c.game==='bubble'?(await import('/multiplayer/advanced/bubble-adapter.mjs')).bubbleAdapter:(await import('/multiplayer/hockey-student/hockey-adapter.mjs')).hockeyAdapter;
 const clock=createPhoneClock(()=>performance.now());let lobby;
@@ -35,8 +36,12 @@ const phone=createPhoneClient({transport:async(op,q)=>{
  return v;
 }});
 const authenticated=await phone.bootstrap();if(authenticated.registration!=='registered'||authenticated.self.number!==c.number)throw Error('FIXTURE_REGISTRATION_MISMATCH');
-// Synthetic fixture namespace only, after exact cookie-authenticated registration.
-const journal=await acquireCenterJournal({scope:c.number.toString(16).padStart(64,'0')});
+// Scope is issued only by the isolated Go fixture after authentication of the
+// actual cookie. No locally inferred student number and no readable credential.
+const response=await fetch('/__fixture/recovery-scope',{method:'POST',credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store'});
+if(!response.ok)throw Error('FIXTURE_SCOPE_DENIED');
+const {scope}=await response.json();
+const journal=await acquireCenterJournal({scope});
 const driver=createLaunchDriver({journal,clock:clock.now});
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
 const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'wss://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
@@ -49,7 +54,10 @@ const owner=createCenterOwner({lobby:studentCenter,review,driver,teacher,doc:doc
 async function invoke(fn){ownerError=null;const value=await fn();if(ownerError)throw ownerError;return value}
 const pulse=()=>invoke(owner.pulse);
 const scheduler=createTeacherForegroundScheduler({controller:{pulse,dispose:()=>owner.dispose()},doc:document,intervalMs:200,onError:e=>{throw e}});
-window.test={prepare:async()=>{await invoke(owner.bootstrap);if(studentCenter.snapshot().registration!=='registered')throw Error('registration expected');if(c.teacher){if(studentCenter.snapshot().stage!=='closed')throw Error('teacher locked registration expected');scheduler.start()}else{await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==c.selection.roomId)throw Error('exact room required');await pulse()}},prepareSuccessor:async roomId=>{if(driver.snapshot().phase!=='center')throw Error('SUCCESSOR_CENTER_REQUIRED');if(!c.teacher){await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==roomId)throw Error('exact successor room required')}await pulse()},stopSchedule:()=>scheduler.stop(),pulse,snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>invoke(owner.consent),reconcile:pulse,launch:pulse,playing:pulse,pollHostEnd:pulse,returnCenter:()=>invoke(owner.returnCenter),dispose:async()=>{scheduler.dispose();await journal.close()},teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(journal.load()),evidence:()=>admissionEvidence};
+const restored=driver.snapshot();if(restored.active){await bridge.restoreMultiplayer();await studentCenter.bootstrap();if(studentCenter.snapshot().registration!=='registered')throw Error('RESTORE_REGISTRATION_REQUIRED')}
+window.test={prepare:async()=>{await invoke(owner.bootstrap);if(studentCenter.snapshot().registration!=='registered')throw Error('registration expected');if(c.teacher){if(studentCenter.snapshot().stage!=='closed')throw Error('teacher locked registration expected');scheduler.start()}else{await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==c.selection.roomId)throw Error('exact room required');await pulse()}},prepareSuccessor:async roomId=>{if(driver.snapshot().phase!=='center')throw Error('SUCCESSOR_CENTER_REQUIRED');if(!c.teacher){await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==roomId)throw Error('exact successor room required')}await pulse()},stopSchedule:()=>scheduler.stop(),pulse,snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>invoke(owner.consent),reconcile:pulse,launch:pulse,playing:pulse,pollHostEnd:pulse,returnCenter:()=>invoke(owner.returnCenter),dispose:async()=>{scheduler.dispose();await journal.close()},teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(journal.load()),evidence:()=>admissionEvidence,scope:()=>scope};
+}
+await boot().catch(()=>{const panel=document.createElement('section');panel.id='recoveryHold';panel.textContent='경기 결과를 확인하고 있어요. 잠시 후 다시 확인해 주세요.';document.body.replaceChildren(panel)});
 
 `;
 
@@ -57,7 +65,7 @@ const {createPhoneClient}=await import('../phone-client.mjs');
 const headers=i=>({'Content-Type':'application/json','X-Fixture-Browser':i?'b':'a'});
 const clients=[0,1].map(i=>createPhoneClient({transport:async(op,q)=>{const r=await fetch(phoneBase+'/candidate/v1/'+op,{method:'POST',headers:headers(i),body:JSON.stringify(q)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}}));
 async function stage(op,id=''){const r=await fetch(phoneBase+'/__fixture/stage',{method:'POST',headers:{'Content-Type':'application/json','X-Fixture-Driver':'test-only'},body:JSON.stringify({op,id})});assert.ok(r.ok);return (await r.json()).state}
-const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],tokens=[],attempts=[];
+const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],endHints=[0,0],tokens=[],attempts=[];
 // A successor stays in the original document, owner and locked recovery journal.
 async function captureAdmission(p,i,oldAttempt=null,oldToken=null){
  const v=await p.evaluate(()=>test.evidence());
@@ -78,6 +86,40 @@ async function openSuccessor(roomId,oldAttempts,oldTokens){
  }
  console.log('SAME_DOCUMENT_SUCCESSOR_PASS '+game+' old and new attempt journal, original registration and owner retained');
 }
+async function reloadActive(){
+ const scopes=await Promise.all(pages.map(p=>p.evaluate(()=>test.scope())));assert.notEqual(scopes[0],scopes[1]);
+ for(let i=0;i<2;i++){
+  const p=pages[i],before=JSON.parse(await p.evaluate(()=>test.journal()));assert.equal(before.phase,'playing');
+  await p.reload();await p.waitForFunction(()=>!!window.test||!!document.querySelector('#recoveryHold'));assert.ok(await p.evaluate(()=>!!window.test),'active reload blocked unexpectedly');
+  const after=JSON.parse(await p.evaluate(()=>test.journal()));
+  assert.equal(after.phase,'settling');assert.equal(after.active.attemptId,before.active.attemptId);assert.deepEqual(after.active.grant,before.active.grant);assert.equal(after.active.ended.reason,'unconfirmed');
+  assert.equal(await p.evaluate(()=>test.scope()),scopes[i]);assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+  await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
+  assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+  await assert.rejects(()=>p.evaluate(()=>test.ready()),/CENTER_CONSENT_LOCKED/);
+ }
+ assert.deepEqual(requests,teacher?[0,0]:[1,1]);assert.deepEqual(started,[1,1]);assert.deepEqual(endHints,[0,0]);
+ console.log('ACTIVE_RELOAD_READ_ONLY_PASS '+game+' original cookie scope, same attempt/grant, no remount/start/end hint');
+}
+async function verifyTerminalReload(){
+ const key='hoja.gc.center.recovery.v1';
+ const raws=await Promise.all(pages.map(p=>p.evaluate(k=>localStorage.getItem(k),key)));
+ for(let i=0;i<2;i++){
+  const p=pages[i],original=JSON.parse(raws[i]);assert.equal(original.state.phase,'result');
+  // Cross-student journal and forged receipt are both rejected before any action.
+  await p.evaluate(([k,v])=>localStorage.setItem(k,v),[key,raws[1-i]]);
+  await p.reload();await p.locator('#recoveryHold').waitFor();assert.equal(await p.evaluate(()=>!!window.test),false);
+  const bad=structuredClone(original);bad.state.active.receipt.id='tampered-receipt';
+  await p.evaluate(([k,v])=>localStorage.setItem(k,v),[key,JSON.stringify(bad)]);
+  await p.reload();await p.locator('#recoveryHold').waitFor();assert.equal(await p.evaluate(()=>!!window.test),false);
+  await p.evaluate(([k,v])=>localStorage.setItem(k,v),[key,raws[i]]);
+  await p.reload();await p.waitForFunction(()=>!!window.test||!!document.querySelector('#recoveryHold'));assert.ok(await p.evaluate(()=>!!window.test),'exact terminal reload blocked');
+  assert.deepEqual(JSON.parse(await p.evaluate(()=>test.journal())).active.receipt,original.state.active.receipt);assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+  await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');
+ }
+ assert.deepEqual(requests,teacher?[0,0]:[1,1]);assert.deepEqual(started,[1,1]);assert.deepEqual(endHints,[0,0]);
+ console.log('TERMINAL_RELOAD_SCOPE_RECEIPT_PASS '+game+' cross scope and tampered receipt denied, exact server receipt restored, no new start/end');
+}
 async function openPages(roomId,suffix){
  for(let i=0;i<2;i++){
   const selection={requestId:'consent'+suffix+i,gameId:game,mode:'friends',roomId};
@@ -92,7 +134,7 @@ async function openPages(roomId,suffix){
    throw Error('unexpected fixture static route '+k);
   });
   // Observe, never intercept or forge, real same-origin candidate HTTP requests.
-  p.on('request',r=>{const k=new URL(r.url()).pathname;if(k==='/candidate/v1/requestStart')requests[i]++;if(k==='/candidate/v1/started')started[i]++});
+  p.on('request',r=>{const k=new URL(r.url()).pathname;if(k==='/candidate/v1/requestStart')requests[i]++;if(k==='/candidate/v1/started')started[i]++;if(k==='/candidate/v1/reportEnd')endHints[i]++});
   await p.goto(base+'/__fixture/seat/'+(i?'b':'a'));
 
   await p.goto(base+'/__gc/index.html');await p.waitForFunction(()=>!!window.test);await p.evaluate(()=>test.prepare());
@@ -149,6 +191,7 @@ try{
    }
    assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]}))),oldReceipts);
   }
+  if(!fault)await reloadActive();
   await poll(async()=>{const x=await stage('teacher-finish');assert.ok(['pending','free'].includes(x),x);return x==='free'},'teacher signed timer result',125000,500);
   const receipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]})));
   assert.ok(receipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='free'&&v.receipt.attemptId===attempts[i]&&v.receipt.matchId===(fault?'teacher-match2':'teacher-match1')));
@@ -156,11 +199,11 @@ try{
   assert.equal(await stage('teacher-terminal-restart'),'restored');
   assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]}))),receipts);
   for(const p of pages){
-   await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');
+   if(fault){await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling')}
    await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);
-   await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');
-   assert.equal((await p.evaluate(()=>test.teacherMonitor())).phase,'waiting');
+   if(fault){await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');assert.equal((await p.evaluate(()=>test.teacherMonitor())).phase,'waiting')}
   }
+  if(!fault)await verifyTerminalReload();
   for(const c of clients){assert.equal((await c.getContext()).available,false);assert.equal((await c.getTeacherOffer()).state,'none')}
   if(fault){assert.notEqual(receipts[0].receipt.receiptId,oldReceipts[0].receipt.receiptId);assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]}))),oldReceipts)}
   assert.deepEqual(requests,[0,0]);assert.deepEqual(started,fault?[2,2]:[1,1]);assert.deepEqual(errors,[]);
@@ -226,10 +269,12 @@ try{
   assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms.length,0);
   assert.deepEqual(errors,[]);console.log('SUCCESSOR_SECOND_BROWSER_PASS '+game+' fee='+fee+' prior refund unchanged, second match settled');
  }else{
+ await reloadActive();
  await poll(async()=>{const x=await stage('finish');if(x==='result-ready')return true;assert.equal(x,'pending');return false},'real durable result',125000,500);
- for(const p of pages){await p.evaluate(()=>test.pollHostEnd());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling');await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling')}
+ for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling')}
  assert.equal(await stage('finish-terminal-restart'),'settled');
- for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0);await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center')}
+ for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'result');assert.equal(await p.locator('.hoja-game-viewport').count(),0)}
+ await verifyTerminalReload();
  const refreshed=await clients[0].getContext();assert.equal(refreshed.available,true,'policy lease must stay live through normal game');assert.equal(refreshed.quotes.find(q=>q.gameId===game&&q.mode==='friends')?.coins,fee);
  assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms.length,0);
  assert.equal((await clients[0].createRoom({requestId:'new',gameId:game,capacity:2})).room.state,'open');

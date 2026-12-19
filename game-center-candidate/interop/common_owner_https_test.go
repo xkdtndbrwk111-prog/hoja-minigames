@@ -9,6 +9,7 @@ import (
  "crypto/elliptic"
  "crypto/rand"
  "crypto/sha256"
+ "crypto/hmac"
  "crypto/x509"
  "crypto/x509/pkix"
  "encoding/base64"
@@ -145,8 +146,17 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  proxy:=httputil.NewSingleHostReverseProxy(target)
  direct:=proxy.Director
  proxy.Director=func(r *http.Request){direct(r);r.Host=target.Host;r.Header.Del("Cookie");r.Header["X-Forwarded-For"]=nil;if r.Header.Get("Origin")!=""{r.Header.Set("Origin",target.String())}}
+ scopeKey:=make([]byte,32);if _,e=rand.Read(scopeKey);e!=nil{t.Fatal(e)}
  wire.Config.Handler=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   w.Header().Set("Cache-Control","no-store")
+  // Fixture-only scope, derived from a verified registered session cookie.
+  // No student name/number, token, or reusable authorization is returned.
+  if r.URL.Path=="/__fixture/recovery-scope"{
+   if r.Method!="POST"||r.Header.Get("Origin")!=admissionOrigin{w.WriteHeader(403);return}
+   ck,err:=r.Cookie("__Host-hoja-student");if err!=nil{w.WriteHeader(403);return}
+   if _,_,err=s.Authenticate(ck.Value);err!=nil{w.WriteHeader(403);return}
+   mac:=hmac.New(sha256.New,scopeKey);_,_=mac.Write([]byte("fixture-recovery-scope-v1:"+ck.Value));w.Header().Set("Content-Type","application/json");_=json.NewEncoder(w).Encode(map[string]string{"scope":hex.EncodeToString(mac.Sum(nil))});return
+  }
   if strings.HasPrefix(r.URL.Path,"/candidate/v1/"){endpointMu.RLock();defer endpointMu.RUnlock();h.ServeHTTP(w,r);return}
   if r.Method=="GET"&&(r.URL.Path=="/__fixture/seat/a"||r.URL.Path=="/__fixture/seat/b"){
    i:=0;if strings.HasSuffix(r.URL.Path,"/b"){i=1};http.SetCookie(w,&http.Cookie{Name:"__Host-hoja-student",Value:tokens[i],Path:"/",Secure:true,HttpOnly:true,SameSite:http.SameSiteStrictMode});w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write([]byte("<!doctype html><title>Isolated registration</title>"));return

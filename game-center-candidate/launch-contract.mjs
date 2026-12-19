@@ -67,7 +67,7 @@ export function launchTransition(previous,event){
  case "teacher-offer":assert(id(e.offerId)&&id(e.gameId),"BAD_OFFER");s.teacherOffer={offerId:e.offerId,gameId:e.gameId};if(s.active&&isFree(s.active.mode)){if(s.phase==="preparing")cancel();else if(["authorizing","starting",...live].includes(s.phase))finish("teacher-priority","controller")}break;
  case "teacher-clear":assert(s.teacherOffer?.offerId===e.offerId,"BAD_OFFER");s.teacherOffer=null;break;
  case "effect-ack":assert(id(e.effectId),"BAD_EFFECT");s.outbox=s.outbox.filter(x=>x.effectId!==e.effectId);break;
- case "restart":if(s.active&&s.phase!=="result"){clearEffects("prepare-engine","request-start","mount-engine","started","pause-engine","resume-engine","warning","query-host");if(s.phase==="preparing")cancel();else{if(s.phase!=="settling"){s.phase="settling";s.active.ended={reason:"unconfirmed",source:"controller",at:s.now}}effect("reconcile",{matchId:s.active.grant?.matchId??null});}}break;
+ case "restart":if(s.active&&s.phase!=="result"){clearEffects("prepare-engine","request-start","mount-engine","started","pause-engine","resume-engine","warning","query-host");if(s.phase==="preparing"&&s.active.mode!=="teacher")cancel();else{if(s.phase!=="settling"){s.phase="settling";s.active.ended={reason:"unconfirmed",source:"controller",at:s.now}}effect("reconcile",{matchId:s.active.grant?.matchId??null});}}break;
  case "tick":break;
  default:assert(false,"UNKNOWN_EVENT");
  }
