@@ -34,4 +34,13 @@ for(const mode of ['friends','teacher']){
 }
 const t=setup('teacher','preparing');await t.bridge.restoreMultiplayer();assert.equal(t.driver.snapshot().phase,'settling');await t.bridge.reconcile();assert.deepEqual(t.calls,['attempt','settlement']);
 const f=setup('friends','preparing');await f.bridge.restoreMultiplayer();assert.equal(f.driver.snapshot().phase,'center');
+for(const mode of ['friends','teacher']){
+ const r=setup(mode,'playing');now=60000;await r.bridge.restoreMultiplayer();
+ assert.equal(r.driver.snapshot().phase,'settling');
+ assert.equal(r.driver.snapshot().active.ended.reason,'unconfirmed','reload must not infer a host end');
+ assert.ok(!r.driver.effects().some(e=>['report-end','request-start','mount-engine','started'].includes(e.kind)));
+ await r.bridge.reconcile();assert.deepEqual(r.calls,['settlement']);
+ now=1000;
+}
 console.log('MULTIPLAYER_RESTORE_PASS: exact receipt, read-only pending, teacher pre-grant retained, unconsented friends cancelled');
+
