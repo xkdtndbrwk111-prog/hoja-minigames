@@ -144,7 +144,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
  target,e:=url.Parse("http://"+student);if e!=nil{t.Fatal(e)}
  proxy:=httputil.NewSingleHostReverseProxy(target)
  direct:=proxy.Director
- proxy.Director=func(r *http.Request){direct(r);r.Host=target.Host;r.Header.Del("Cookie");if r.Header.Get("Origin")!=""{r.Header.Set("Origin",target.String())}}
+ proxy.Director=func(r *http.Request){direct(r);r.Host=target.Host;r.Header.Del("Cookie");r.Header["X-Forwarded-For"]=nil;if r.Header.Get("Origin")!=""{r.Header.Set("Origin",target.String())}}
  wire.Config.Handler=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   w.Header().Set("Cache-Control","no-store")
   if strings.HasPrefix(r.URL.Path,"/candidate/v1/"){endpointMu.RLock();defer endpointMu.RUnlock();h.ServeHTTP(w,r);return}
@@ -152,6 +152,11 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
    i:=0;if strings.HasSuffix(r.URL.Path,"/b"){i=1};http.SetCookie(w,&http.Cookie{Name:"__Host-hoja-student",Value:tokens[i],Path:"/",Secure:true,HttpOnly:true,SameSite:http.SameSiteStrictMode});w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write([]byte("<!doctype html><title>Isolated registration</title>"));return
   }
   if r.Method!="GET"||(r.Header.Get("Origin")!=""&&r.Header.Get("Origin")!=admissionOrigin)||(r.Header.Get("Upgrade")!=""&&r.Header.Get("Origin")!=admissionOrigin){w.WriteHeader(403);return}
+  // The native hockey listener forbids proxy-identity headers. This isolated
+  // TLS fixture rejects every incoming forwarding header, never identifies a
+  // student to the native host, and suppresses ReverseProxy auto-added XFF.
+  // It does not change or relax the real listener or establish production TLS support.
+  for k:=range r.Header{n:=strings.ToLower(k);if n=="forwarded"||strings.HasPrefix(n,"x-forwarded-")||strings.HasPrefix(n,"proxy-")||n=="x-real-ip"||n=="via"||n=="authorization"{w.WriteHeader(403);return}}
   // Test-only TLS termination for the original HTTP host; student cookie never forwarded.
   proxy.ServeHTTP(w,r)
  })
