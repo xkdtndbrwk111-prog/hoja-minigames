@@ -1,7 +1,7 @@
 name: Scoped common owner actual host qualification
 on:
   push:
-    branches: [candidate/game-center-scoped-owner-20261219]
+    branches: [candidate/game-center-scoped-owner-fault-20261219]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [ScopedBrowser, TeacherLobby]
+        include:
+          - suite: ScopedBrowser
+            game: hockey
+          - suite: TeacherLobby
+            game: hockey
+          - suite: HostFault
+            game: bubble
+          - suite: HostFault
+            game: hockey
+          - suite: TeacherFault
+            game: bubble
+          - suite: TeacherFault
+            game: hockey
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,7 +73,8 @@ jobs:
           HOJA_REAL_GAME: ${{ github.workspace }}/game-source/multiplayer/go-engine-probe/engine-linux-amd64
           HOJA_TEST_SCOPED: '1'
           HOJA_TEST_SUITE: ${{ matrix.suite }}
+          HOJA_TEST_GAME: ${{ matrix.game }}
         run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-full/node_modules/playwright/index.mjs"
-          go test -race -tags 'hockeyclass extrascoped' -count=1 -timeout=8m -v -run "^TestFrontendActual${HOJA_TEST_SUITE}$/bubble" ./...
+          go test -race -tags 'hockeyclass extrascoped' -count=1 -timeout=8m -v -run "^TestFrontendActual${HOJA_TEST_SUITE}$/${HOJA_TEST_GAME}$" ./...
       - run: git -C backend diff --exit-code

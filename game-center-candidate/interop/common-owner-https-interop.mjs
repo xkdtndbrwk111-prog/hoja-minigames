@@ -38,7 +38,7 @@ const owner=createCenterOwner({lobby:studentCenter,review,driver,teacher,doc:doc
 async function invoke(fn){ownerError=null;const value=await fn();if(ownerError)throw ownerError;return value}
 const pulse=()=>invoke(owner.pulse);
 const scheduler=createTeacherForegroundScheduler({controller:{pulse,dispose:()=>owner.dispose()},doc:document,intervalMs:200,onError:e=>{throw e}});
-window.test={prepare:async()=>{await invoke(owner.bootstrap);if(studentCenter.snapshot().registration!=='registered')throw Error('registration expected');if(c.teacher){if(studentCenter.snapshot().stage!=='closed')throw Error('teacher locked registration expected');scheduler.start()}else{await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==c.selection.roomId)throw Error('exact room required');await pulse()}},stopSchedule:()=>scheduler.stop(),pulse,snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>invoke(owner.consent),reconcile:pulse,launch:pulse,playing:pulse,pollHostEnd:pulse,returnCenter:()=>invoke(owner.returnCenter),dispose:async()=>{scheduler.dispose();await journal.close()},teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(journal.load())};
+window.test={prepare:async()=>{await invoke(owner.bootstrap);if(studentCenter.snapshot().registration!=='registered')throw Error('registration expected');if(c.teacher){if(studentCenter.snapshot().stage!=='closed')throw Error('teacher locked registration expected');scheduler.start()}else{await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==c.selection.roomId)throw Error('exact room required');await pulse()}},prepareSuccessor:async roomId=>{if(driver.snapshot().phase!=='center')throw Error('SUCCESSOR_CENTER_REQUIRED');if(!c.teacher){await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==roomId)throw Error('exact successor room required')}await pulse()},stopSchedule:()=>scheduler.stop(),pulse,snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>invoke(owner.consent),reconcile:pulse,launch:pulse,playing:pulse,pollHostEnd:pulse,returnCenter:()=>invoke(owner.returnCenter),dispose:async()=>{scheduler.dispose();await journal.close()},teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(journal.load())};
 
 `;
 
@@ -47,6 +47,21 @@ const headers=i=>({'Content-Type':'application/json','X-Fixture-Browser':i?'b':'
 const clients=[0,1].map(i=>createPhoneClient({transport:async(op,q)=>{const r=await fetch(phoneBase+'/candidate/v1/'+op,{method:'POST',headers:headers(i),body:JSON.stringify(q)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}}));
 async function stage(op,id=''){const r=await fetch(phoneBase+'/__fixture/stage',{method:'POST',headers:{'Content-Type':'application/json','X-Fixture-Driver':'test-only'},body:JSON.stringify({op,id})});assert.ok(r.ok);return (await r.json()).state}
 const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],tokens=[],attempts=[];
+// A successor stays in the original document, owner and locked recovery journal.
+async function openSuccessor(roomId,oldAttempts,oldTokens){
+ for(let i=0;i<pages.length;i++){
+  const p=pages[i];assert.equal(await p.evaluate(()=>test.snapshot().phase),'center');
+  const previous=JSON.parse(await p.evaluate(()=>test.journal()));assert.ok(previous.seen.includes(oldAttempts[i]));
+  await p.evaluate(id=>test.prepareSuccessor(id),roomId);
+  if(teacher)await poll(async()=>{await p.evaluate(()=>test.pulse());return p.evaluate(()=>test.snapshot().admitted)},'successor teacher admission');
+  await poll(()=>attempts[i]&&attempts[i]!==oldAttempts[i]&&tokens[i]&&tokens[i]!==oldTokens[i],'successor HTTPS admission');
+  const current=JSON.parse(await p.evaluate(()=>test.journal()));assert.ok(current.seen.includes(oldAttempts[i])&&current.seen.includes(attempts[i]));assert.ok(!JSON.stringify(current).includes(oldTokens[i])&&!JSON.stringify(current).includes(tokens[i]));
+  await p.locator('[data-character=HOJA]').click();
+  await poll(()=>p.locator('.picker-status').textContent().then(s=>s.includes('현재 선택:')&&!s.includes('랜덤')),'successor choice ack');
+  assert.equal(await p.locator('.hoja-game-viewport').count(),0);
+ }
+ console.log('SAME_DOCUMENT_SUCCESSOR_PASS '+game+' old and new attempt journal, original registration and owner retained');
+}
 async function openPages(roomId,suffix){
  for(let i=0;i<2;i++){
   const selection={requestId:'consent'+suffix+i,gameId:game,mode:'friends',roomId};
@@ -114,9 +129,8 @@ try{
     await p.evaluate(()=>test.returnCenter());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'center');
     assert.equal((await p.evaluate(()=>test.teacherMonitor())).phase,'waiting');
    }
-   for(const ctx of contexts)await ctx.close();contexts.length=0;pages.length=0;
    assert.equal(await stage('teacher-rearm'),'rearmed');
-   await openPages('unused','teacher-second');
+   await openSuccessor('unused',oldAttempts,oldTokens);
    assert.ok(attempts.every((v,i)=>v!==oldAttempts[i]));assert.ok(tokens.every((v,i)=>v!==oldTokens[i]));
    for(const p of pages){await p.evaluate(()=>test.pulse());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'preparing')}
    assert.equal(await stage('teacher-start'),'started');
@@ -184,13 +198,13 @@ try{
   assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms[0].memberCount,2);
   assert.equal((await clients[0].getRoomPreparation({roomId:draft.roomId})).state,'denied');
   console.log('REAL_HOST_FAULT_BROWSER_PASS '+game+' fee='+fee+' refunded, old lobby closed, new draft only');
-  const oldAttempts=[...attempts],oldReceipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]})));
-  for(const c of contexts)await c.close();contexts.length=0;pages.length=0;attempts.length=0;tokens.length=0;requests.fill(0);started.fill(0);
+  const oldAttempts=[...attempts],oldTokens=[...tokens],oldReceipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]})));
+  requests.fill(0);started.fill(0);
   await clients[0].ready({requestId:'second-r1',roomId:draft.roomId,expectedRevision:2,ready:true});
   await clients[1].ready({requestId:'second-r2',roomId:draft.roomId,expectedRevision:3,ready:true});
   assert.equal(await stage('rearm'),'rearmed');
   assert.equal(await stage('freeze',draft.roomId),'frozen');
-  await openPages(draft.roomId,'second');
+  await openSuccessor(draft.roomId,oldAttempts,oldTokens);
   assert.equal(attempts.length,2);assert.ok(attempts.every(id=>!oldAttempts.includes(id)));
   await pages[0].evaluate(()=>test.ready());assert.equal(await stage('start'),'pending');
   await pages[1].evaluate(()=>test.ready());assert.equal(await stage('start'),'started');
