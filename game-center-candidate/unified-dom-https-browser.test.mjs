@@ -101,11 +101,54 @@ else if(game==="dance"){
  await ctx.setOffline(false);for(let i=0;i<5&&(await s()).phase!=='result';i++)await p.evaluate(()=>lab.pulse());
  await p.locator('#returnCenter:enabled').waitFor();const receipt=(await s()).receipt;assert.equal(receipt.status,'settled');
  const persisted=await p.evaluate(()=>lab.journalState());assert.ok(receipt.id);assert.equal(persisted.active.receipt.id,receipt.id);assert.ok(!receipts.has(receipt.id));receipts.add(receipt.id);
+ if(count===5){
+  // Result reload: a valid storage projection alone is not authority.
+  const storageKey='hoja.gc.center.recovery.v1';
+  const raw=await p.evaluate(key=>localStorage.getItem(key),storageKey);
+  await p.route('**/candidate/v1/getSettlement',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({state:'pending',attemptId:persisted.active.attemptId})}),{times:1});
+  await p.reload();await p.locator('#recoveryHold').waitFor();
+  assert.equal(await p.evaluate(()=>!!window.lab),false);assert.equal(await p.locator('#returnCenter').count(),0);
+  assert.equal(await p.evaluate(key=>localStorage.getItem(key),storageKey),raw);
+  assert.deepEqual(originalRequests,expectedRequests);
+  // Against the real authenticated endpoint, an altered receipt must fail.
+  await p.evaluate(({key,raw})=>{const x=JSON.parse(raw);x.state.active.receipt.id='tampered-receipt';localStorage.setItem(key,JSON.stringify(x))},{key:storageKey,raw});
+  await p.reload();await p.locator('#recoveryHold').waitFor();
+  assert.equal(await p.evaluate(()=>!!window.lab),false);assert.equal(await p.locator('#returnCenter').count(),0);
+  await p.evaluate(({key,raw})=>localStorage.setItem(key,raw),{key:storageKey,raw});
+  const received=p.waitForResponse(r=>new URL(r.url()).pathname==='/candidate/v1/getSettlement'&&r.status()===200);
+  await p.reload();await received;await p.waitForFunction(()=>!!window.lab);
+  assert.equal((await s()).phase,'result');assert.deepEqual((await s()).receipt,receipt);
+  assert.equal((await s()).mounts,0);assert.equal((await s()).frames,0);assert.deepEqual(originalRequests,expectedRequests);
+  console.log('RELOADED_TERMINAL_RECEIPT_PASS '+scenario+' pending locked, tamper locked, actual server receipt verified, no reload of engine');
+  ownerErrors.length=0;
+ }
  await p.locator('#returnCenter').click();await p.waitForFunction(()=>{const s=lab.snapshot();return s.phase==='center'&&!s.busy});assert.equal(await p.locator('#balance').textContent(),(40-count*fee)+' 코인');assert.equal(await p.evaluate(()=>lab.balance()),40-count*fee);
- assert.equal((await s()).mounts,count);assert.equal((await s()).frames,0);assert.deepEqual((await s()).errors,ownerErrors);assert.deepEqual(errors,[]);assert.deepEqual(originalRequests,expectedRequests);
+ assert.equal((await s()).mounts,count===5?0:count);assert.equal((await s()).frames,0);assert.deepEqual((await s()).errors,ownerErrors);assert.deepEqual(errors,[]);assert.deepEqual(originalRequests,expectedRequests);
  console.log('SELECTED_ENGINE_LIFECYCLE_PASS '+game+' '+scenario+' zero before consent, exactly one inert prepared frame, one mount, zero after end');
  console.log('UNIFIED_DOM_HTTPS_PASS '+game+' '+scenario+' actual registered center DOM, visible consent, real original input/offline end, exact settlement and return');
  }
  assert.equal(receipts.size,5);console.log('MULTI_SOLO_SESSION_PASS');
+ // Sixth attempt: paid/zero mount a live engine. lost-charge loses the
+ // sixth reply after the actual server commits; it must never mount.
+ await p.getByRole('button',{name:'혼자 하기',exact:true}).click();
+ await p.locator('[data-game=stairs]').click();await p.locator('#soloStart:enabled').click();
+ expectedRequests.push('stairs');await p.locator('#consent:enabled').click();
+ await p.waitForFunction(()=>!lab.snapshot().busy&&lab.snapshot().phase!=='preparing');
+ if(scenario==='lost-charge')assert.equal((await s()).phase,'authorizing');
+ else{
+  for(let i=0;i<8&&(await s()).phase!=='playing';i++)await p.evaluate(()=>lab.pulse());
+  assert.equal((await s()).phase,'playing');assert.equal((await s()).mounts,1);
+ }
+ const before=await p.evaluate(()=>lab.journalState());assert.equal(await p.evaluate(()=>lab.balance()),40-6*fee);
+ assert.deepEqual(originalRequests,expectedRequests);
+ await p.reload();await p.waitForFunction(()=>!!window.lab);
+ const restored=await p.evaluate(()=>lab.journalState());
+ assert.equal(restored.phase,'settling');assert.equal(restored.active.attemptId,before.active.attemptId);assert.equal(restored.active.ended.reason,'unconfirmed');
+ assert.deepEqual(restored.active.grant,before.active.grant);assert.deepEqual((await s()).errors,[]);
+ for(let i=0;i<3;i++)await p.evaluate(()=>lab.pulse());
+ assert.equal((await s()).phase,'settling');assert.equal((await s()).mounts,0);assert.equal((await s()).loads,0);assert.equal((await s()).frames,0);
+ assert.equal(await p.locator('#returnCenter').isVisible(),false);assert.equal(await p.locator('#center').isVisible(),false);
+ assert.equal(await p.evaluate(()=>lab.balance()),40-6*fee);assert.deepEqual(originalRequests,expectedRequests);assert.deepEqual((await s()).errors,[]);assert.deepEqual(errors,[]);
+ console.log('RELOAD_PENDING_NO_RESTART_NO_RECHARGE_PASS '+scenario+' unresolved remains locked; no automatic refund');
  await ctx.close();
 }finally{await browser.close()}

@@ -109,6 +109,15 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic,extraScope
   if(r.state==='pending'){driver.engine(ev('start-failed'));return snapshot()}
   return applyAttempt(r);
  })}
+ // A local terminal projection is not proof of settlement. Read the exact
+ // authenticated attempt and compare every known correlation before showing it.
+ async function verifyRestoredResult(){return exclusive(async()=>{
+  const x=active();assert(snapshot().phase==='result'&&x?.receipt,'BAD_PHASE');
+  const r=await phone.getSettlement({attemptId:x.attemptId});
+  assert(isCurrent(x.attemptId)&&snapshot().phase==='result','STALE_ATTEMPT');
+  assert(r.state==='terminal','PHONE_RECEIPT_UNCONFIRMED');
+  return applyReceipt(r.receipt);
+ })}
  async function reconcile(){return exclusive(async()=>{
   const x=active(),phase=snapshot().phase;if(!x||!['authorizing','settling'].includes(phase))return snapshot();
   if(phase==='authorizing'){const r=await phone.getAttempt({attemptId:x.attemptId});if(isCurrent(x.attemptId))return applyAttempt(r);return snapshot()}
@@ -131,6 +140,6 @@ export function createPhoneLaunchBridge({phone,driver,clock,monotonic,extraScope
   if(e.type==='teacher-clear'&&snapshot().teacherOffer?.offerId!==e.offerId)return {ignored:true};
   return driver.authority(e);
  }
- return Object.freeze({refreshContext,select,selectTeacherPreparation,pollTeacherStart,ready,reconcile,started,phoneEvent,
+ return Object.freeze({refreshContext,select,selectTeacherPreparation,pollTeacherStart,ready,reconcile,verifyRestoredResult,started,phoneEvent,
   context:()=>context?JSON.parse(JSON.stringify(context)):null,snapshot});
 }

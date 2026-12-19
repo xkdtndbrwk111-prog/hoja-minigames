@@ -85,15 +85,26 @@ runtime=createSoloRuntime({driver,bridge,visible:()=>document.visibilityState===
  }catch(e){release();throw e}
 }}});
 const owner=createCenterOwner({lobby,review,driver,teacher,solo:runtime,doc:document,requestId,paint:()=>dom?.paint(),onError:e=>errors.push(e.message)});
-dom=bindCenterDOM({doc:document,owner,registry:createRegistry(),capabilities:()=>new Set(['touch','keyboard','mouse']),soloEnabled:true});
-// Authenticate and synchronize before touching a restored launch state.
-await bridge.refreshContext();
-const restored=driver.snapshot();
-if(restored.active&&restored.phase!=='result')driver.restart();
-// Bootstrap registration independently of the launch lock. Never remount a
-// restored attempt; the owner routes settling to the existing readback port.
-await lobby.bootstrap();
-dom.paint();
-if(owner.snapshot().lobby.registration!=='registered'||!owner.snapshot().lobby.context?.available)throw Error('LAB_BOOTSTRAP_FAILED '+JSON.stringify(errors));
-window.lab={snapshot:()=>({phase:driver.snapshot().phase,busy:owner.snapshot().busy,engine:port()?.state()??{on:false},loadedGame:current?.gameId??null,retirements,retiring:retiring?.gameId??null,loads,removals,frames:document.querySelectorAll('#scene iframe').length,mounts,stops,teacherPolls,errors,receipt:driver.snapshot().active?.receipt??null}),pulse:()=>owner.pulse(),disconnect:()=>runtime.disconnect(),expire:()=>runtime.end('normal'),retry:()=>port().retry(),journalState:()=>journal.load(),balance:async()=> (await phone.getContext()).coinBalance};
-
+// Authenticate, recover, and verify before binding any actionable result DOM.
+async function bootstrap(){
+ try{
+  await bridge.refreshContext();
+  const restored=driver.snapshot();
+  if(restored.active&&restored.phase==='result')await bridge.verifyRestoredResult();
+  else if(restored.active)driver.restart();
+  await lobby.bootstrap();
+  if(owner.snapshot().lobby.registration!=='registered'||!owner.snapshot().lobby.context?.available)throw Error('LAB_BOOTSTRAP_FAILED');
+ }catch(e){
+  // Fail closed without deleting the local correlation or allowing return.
+  // A fresh authenticated reload is the only retry, not a new start.
+  const panel=document.createElement('section');panel.id='recoveryHold';panel.setAttribute('role','alert');
+  const heading=document.createElement('h1');heading.textContent='지금은 게임을 이용할 수 없어요.';
+  const message=document.createElement('p');message.textContent='경기 결과를 확인하고 있어요. 잠시 후 다시 확인해 주세요.';
+  const retry=document.createElement('button');retry.type='button';retry.textContent='다시 확인';retry.onclick=()=>location.reload();
+  panel.append(heading,message,retry);document.body.replaceChildren(panel);
+  return;
+ }
+ dom=bindCenterDOM({doc:document,owner,registry:createRegistry(),capabilities:()=>new Set(['touch','keyboard','mouse']),soloEnabled:true});
+ window.lab={snapshot:()=>({phase:driver.snapshot().phase,busy:owner.snapshot().busy,engine:port()?.state()??{on:false},loadedGame:current?.gameId??null,retirements,retiring:retiring?.gameId??null,loads,removals,frames:document.querySelectorAll('#scene iframe').length,mounts,stops,teacherPolls,errors,receipt:driver.snapshot().active?.receipt??null}),pulse:()=>owner.pulse(),disconnect:()=>runtime.disconnect(),expire:()=>runtime.end('normal'),retry:()=>port().retry(),journalState:()=>journal.load(),balance:async()=> (await phone.getContext()).coinBalance};
+}
+await bootstrap();
