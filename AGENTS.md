@@ -18,3 +18,5 @@
 - 승인된 배포 외 운영 브랜치/실제 게임 파일 변경 금지. 병행 작업은 별도 후보, 검증된 핀 보호. 작업 시작/종료 시 [공통 CURRENT](https://github.com/xkdtndbrwk111-prog/teacher-tools/blob/main/docs/CURRENT.md)에 담당·핀·상태·다음 작업을 갱신하고, SHA·시험·미완료 근거는 공통 변경 이력에 기록한다. CURRENT에는 최신 상태만 교체하고 과거 상세 기록은 [공통 HISTORY](https://github.com/xkdtndbrwk111-prog/teacher-tools/blob/main/docs/HOJA_MULTIGAME_HANDOFF.md)에 연결한다.
 - 교사 전광판은 학생 HUD와 별개이며 [공통 V3 디자인](https://github.com/xkdtndbrwk111-prog/teacher-tools/blob/main/docs/HOJA_COMMON_SCOREBOARD_V3.md)을 참조한다(디자인 승인, 실제 연동/배포와 구분).
 - 게임센터 상세 확정 규격은 위 설계서, 그 외 상세 규격은 [Notion 통합 개발 계획](https://app.notion.com/p/433db6acf1ea81bd9bfbc8d0b4d0f985)에 둔다. 이 파일은 간결한 규칙만 유지한다.
+
+- GitHub Actions 결과물 보관은 [공통 AGENTS.md](https://github.com/xkdtndbrwk111-prog/teacher-tools/blob/main/AGENTS.md)의 1/3/7일 정책을 준수한다. 정식 배포 및 22인 실기 고정 후보 보호, 자동시험 축소 금지.
