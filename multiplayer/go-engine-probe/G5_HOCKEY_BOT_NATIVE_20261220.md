@@ -1,0 +1,16 @@
+# G5 native socket probe, 2026-12-20
+Status: **candidate fixture, not a production signed P5+host bot integration**.
+
+- Base `2b3268b000ef592ec74077932b66eb34bf94de75`, existing frozen host source untouched.
+- Correction: original 50570621580 did not build or run G5NativeClassProbe. CI [50588691714](https://github.com/xkdtndbrwk111-prog/hoja-minigames/actions/runs/50588691714), pin 65936e5, actually executed Node and Goja G5ClassScenario. Go race test log: 21 humans, 1 bot, 11 duels, 21 human rows, 489 distinct CPU mallet states and final mixed duel; 22 humans, 0 bots, 11 duels, 22 human rows. Canonical difficulty 2 is test configuration only, no product difficulty decision.
+- New test-only native socket dispatcher exercises real `matchHost.servePeer`, scoped AdmissionRoster, canonical HockeyMatch, and distinct WebSocket connections. The synthetic controller supplies one prevalidated human roster and uses trusted scopedSeat/prepare calls. Test checks 21 and 22 admissions, rejects missing connection, rejects unregistered seat and bot token, same identity on socket replacement, simulation advances, pending projected human results exclude bot. It does not call a P5 coordinator nor actual ledger or native durable result ACK.
+- Separate existing signed HTTP control regression tests reject 21 human-only capacity, unknown bot config, and padded fake human with bot marker before reservation. Existing signed 2-seat control remains preserved. Old signed contract has no representation for a non-human seat; testing refusal is not successful odd signed setup.
+
+## Native production-candidate contract needed before physical execution
+1. P5 setup must negotiate a versioned explicit bot capability. Human roster count remains 21; total duel capacity is 22; a separately typed server-owned bot identity is created only for the missing seat. Keep old requests and 22-human operation unchanged. Fail closed with old host/P5.
+2. Signed host must permit one human in a bot-specific duel while still authenticating all 21 humans, require connected humans exactly once, and preserve existing real WS reconnect identity. Bot has no student number, admission ticket/token, browser peer, P5 student row, or coin transaction.
+3. Canonical engine already supports existing CPU behavior. Explicit approved level/selection rule required; fixture's level is not an operational default. Host needs human/bot projection in game view and teacher monitor. A result involving a bot may not be treated as ranked/coin-rewarded until PO rules are confirmed.
+4. Versioned manifest/result validator and aggregate must track exact 21 human bindings plus non-human match side, signed digest and recovery ACK without extra human row. Current board/P5 parser accepts two human rows and rejects odd/non-human schema; no weakening or fabricated 22nd student.
+5. Actual signed P5->host integration and 21+bot / 22-human browser/physical trial remain HOLD until both contracts and evidence are complete. No operational manifests, APK, original physics, existing result/ledger storage or other frozen pins modified here.
+
+Final CI [50588910648](https://github.com/xkdtndbrwk111-prog/hoja-minigames/actions/runs/50588910648), source pin 71f917d; this run's final outcome must be confirmed separately.
