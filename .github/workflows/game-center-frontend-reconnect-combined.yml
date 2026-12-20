@@ -1,0 +1,141 @@
+name: Game Center combined frontend reconnect qualification (isolated)
+on:
+  push:
+    branches: [candidate/game-center-frontend-reconnect-combined-20261220]
+permissions:
+  contents: read
+jobs:
+  composition:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Single registered owner, journal and synthetic authority across all modes
+        working-directory: game-center-candidate
+        run: |
+          node three-mode-composition.test.mjs
+          node center-owner.test.mjs
+          node phone-client.test.mjs
+          node solo-runtime.test.mjs
+          node multiplayer-restore.test.mjs
+          node phone-admission-review.test.mjs
+          node scoped-lobby-gate.test.mjs
+  generation_fence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: frontend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: ba14bf7962f9fe5e1fa8bbaffdb5e5a12e0d66b0
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Exact candidate pin and transport regression
+        run: |
+          test "$(git -C backend rev-parse HEAD)" = ba14bf7962f9fe5e1fa8bbaffdb5e5a12e0d66b0
+          node frontend/game-center-candidate/phone-client.test.mjs
+          node frontend/game-center-candidate/phone-generation-fence.test.mjs
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hoja-fence" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/hoja-fence/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Real HTTPS stale document boundary
+        env:
+          HOJA_FENCE_BROWSER: ${{ github.workspace }}/frontend/game-center-candidate/interop/generation-fence-browser.mjs
+          HOJA_FENCE_TRANSPORT: ${{ github.workspace }}/frontend/game-center-candidate/phone-https-transport.mjs
+        run: |
+          cp frontend/game-center-candidate/interop/generation_fence_browser_test.go backend/tools/serverpool-p5/generation_fence_browser_interop_test.go
+          cd backend/tools/serverpool-p5
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-fence/node_modules/playwright/index.mjs"
+          go test -race -count=1 -timeout=4m -tags 'hockeyclass extrascoped' -run '^TestStudentGenerationFenceChromium$' -v .
+          git diff --exit-code
+  fenced_actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: ScopedBrowser
+            game: bubble
+          - suite: TeacherLobby
+            game: bubble
+          - suite: ScopedBrowser
+            game: hockey
+          - suite: TeacherLobby
+            game: hockey
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: frontend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: ba14bf7962f9fe5e1fa8bbaffdb5e5a12e0d66b0
+          path: backend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/hoja-minigames
+          ref: d654ee51e9a8a2a93e2eb50d8f9272af6c757e71
+          path: game-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Build actual pinned native game host
+        working-directory: game-source
+        run: |
+          test "$(git rev-parse HEAD)" = d654ee51e9a8a2a93e2eb50d8f9272af6c757e71
+          node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          node multiplayer/go-engine-probe/pack-web.mjs
+          cd multiplayer/go-engine-probe
+          go mod tidy && go mod verify
+          go build -trimpath -o engine-linux-amd64 .
+      - name: Install isolated browser runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hoja-full" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/hoja-full/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify candidate source and pinned backend
+        run: |
+          test "$(git -C backend rev-parse HEAD)" = ba14bf7962f9fe5e1fa8bbaffdb5e5a12e0d66b0
+          node frontend/game-center-candidate/center-owner.test.mjs
+          node frontend/game-center-candidate/phone-client.test.mjs
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-full/node_modules/playwright/index.mjs" node frontend/game-center-candidate/center-browser-journal.test.mjs
+          node frontend/game-center-candidate/multiplayer-restore.test.mjs
+          node --check frontend/game-center-candidate/interop/common-owner-https-interop.mjs
+          cp frontend/game-center-candidate/interop/common_owner_https_test.go backend/tools/serverpool-p5/frontend_full_browser_test.go
+      - name: Actual two HTTPS browsers via common owner
+        working-directory: backend/tools/serverpool-p5
+        env:
+          HOJA_FULL_BROWSER_INTEROP: ${{ github.workspace }}/frontend/game-center-candidate/interop/common-owner-https-interop.mjs
+          HOJA_REAL_GAME: ${{ github.workspace }}/game-source/multiplayer/go-engine-probe/engine-linux-amd64
+          HOJA_TEST_SCOPED: '1'
+          HOJA_TEST_SUITE: ${{ matrix.suite }}
+          HOJA_TEST_GAME: ${{ matrix.game }}
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-full/node_modules/playwright/index.mjs"
+          go test -race -tags 'hockeyclass extrascoped' -count=1 -timeout=8m -v -run "^TestFrontendActual${HOJA_TEST_SUITE}$/${HOJA_TEST_GAME}$" ./...
+      - run: git -C backend diff --exit-code
