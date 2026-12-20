@@ -4,17 +4,18 @@ import {createPhoneClient,createPhoneClock} from './phone-client.mjs';
 import {createPhoneLaunchBridge} from './phone-launch-bridge.mjs';
 import {createLaunchDriver} from './launch-driver.mjs';
 import {createAdmissionReview} from './phone-admission-review.mjs';
+import {openScopedLobby} from './scoped-lobby-gate.mjs';
 const F=JSON.parse(readFileSync(new URL('./phone-api-v01-fixtures.json',import.meta.url),'utf8'));
 const clone=x=>JSON.parse(JSON.stringify(x));const eq=assert.deepEqual;let count=0;
 const test=async(n,fn)=>{await fn();count++;console.log('ADMISSION_CASE_PASS '+n)};
-function rig({game='bubble',teacher=false,admission={},grant={},pending=false,barrier=null,lose=false,lookup=false,preparation={},loseLookup=false,openLobby}={}){
+function rig({game='bubble',teacher=false,admission={},grant={},pending=false,barrier=null,lose=false,lookup=false,preparation={},loseLookup=false,openLobby,recoveryScope=null,resume={}}={}){
  const g={...(teacher?F.teacherGrant:game==='hockey'?F.zeroFeeGrant:F.requestStart.granted.grant),...grant};
  const req={requestId:'review-request',attemptId:g.attemptId,gameId:game,mode:teacher?'teacher':'friends',...(teacher?{offerId:F.teacherOffer.offerId}:{roomId:'fixture-room-1'})};
  const ad={version:1,state:'ready',attemptId:req.attemptId,admissionId:lookup?'a'.repeat(48):'admission-fixture',matchId:g.matchId,sessionId:game==='hockey'?'duel-fixture':g.matchId,playerToken:'fixture-sensitive-token',...admission};
  let mono=0,saved=null,mounts=0,destroys=0,pickerDestroyed=0,choice,params=null;const calls=[];
- const phone=createPhoneClient({transport:async(op,q)=>{calls.push({op,q:clone(q)});if(op==='getContext')return clone(F.getContext.ready);if(op==='getAdmissionPreparation'||op==='getRoomPreparation'){if(loseLookup)throw Error('lost');return clone({version:1,state:'ready',attemptId:req.attemptId,admissionId:ad.admissionId,matchId:g.matchId,gameId:game==='hockey'?'air-hockey':'puzzle-bubble',expiresAt:F.getContext.ready.serverNowMs+60000,...preparation})}if(op==='admission'){if(lose)throw Error('lost');return clone(ad)}if(op==='requestStart')return pending?{state:'pending',attemptId:g.attemptId}:{state:'granted',grant:clone(g)};if(op==='getAttempt')return {state:'granted',grant:clone(g)};if(op==='started')return {ok:true};if(op==='reportEnd'||op==='getSettlement')return {state:'terminal',receipt:{receiptId:'fixture-receipt',attemptId:g.attemptId,matchId:g.matchId,status:teacher?'free':'refunded'}};throw Error('unexpected')}});
+ const phone=createPhoneClient({transport:async(op,q)=>{calls.push({op,q:clone(q)});if(op==='getContext')return clone(F.getContext.ready);if(op==='getAdmissionPreparation'||op==='getRoomPreparation'){if(loseLookup)throw Error('lost');return clone({version:1,state:'ready',attemptId:req.attemptId,admissionId:ad.admissionId,matchId:g.matchId,gameId:game==='hockey'?'air-hockey':'puzzle-bubble',expiresAt:F.getContext.ready.serverNowMs+60000,...preparation})}if(op==='admission'){if(lose)throw Error('lost');return clone(ad)}if(op==='requestStart')return pending?{state:'pending',attemptId:g.attemptId}:{state:'granted',grant:clone(g)};if(op==='getRecoveryScope')return {version:1,scope:resume.scope?.()??recoveryScope};if(op==='getHostOutcome')return resume.outcome?.(q)??{version:1,state:'pending',attemptId:g.attemptId};if(op==='getAttempt')return resume.attempt?.(q,g)??{state:'granted',grant:clone(g)};if(op==='started')return {ok:true};if(op==='reportEnd'||op==='getSettlement')return {state:'terminal',receipt:{receiptId:'fixture-receipt',attemptId:g.attemptId,matchId:g.matchId,status:teacher?'free':'refunded'}};throw Error('unexpected')}});
  const clock=createPhoneClock(()=>mono),driver=createLaunchDriver({journal:{load:()=>saved,save:x=>{saved=clone(x)}},clock:clock.now}),bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>mono});
- const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby,preparePicker:x=>{eq(Object.keys(x).sort(),['gameId','onReady']);choice=x.onReady;return {destroy(){pickerDestroyed++}}},verifyHostBarrier:barrier??(async x=>({...x,ready:true})),mountRenderer:x=>{mounts++;params=x;return {destroy(){destroys++}}}});
+ const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby,recoveryScope,preparePicker:x=>{eq(Object.keys(x).sort(),['gameId','onReady']);choice=x.onReady;return {destroy(){pickerDestroyed++}}},verifyHostBarrier:barrier??(async x=>({...x,ready:true})),mountRenderer:x=>{mounts++;params=x;return {destroy(){destroys++}}}});
  return {review,driver,bridge,phone,req,ad,g,calls,advance:ms=>{mono+=ms},choose:()=>choice(true),mounts:()=>mounts,destroys:()=>destroys,pickerDestroyed:()=>pickerDestroyed,params:()=>params,saved:()=>saved,prepare:async()=>{if(teacher){await bridge.refreshContext();bridge.phoneEvent(F.teacherOffer)}return review.prepare(req,lookup?undefined:{attemptId:req.attemptId,admissionId:ad.admissionId})}}
 }
 const phase=r=>r.review.snapshot().phase;
@@ -55,4 +56,38 @@ await test('room preparation rejects injected attempt and malformed server assig
  const r=rig({lookup:true});await rejects(()=>r.review.prepareRoom(r.req),/ROOM_PREPARATION_REQUIRED/);eq(r.calls.length,0);
  const {attemptId,...selection}=r.req;await rejects(()=>r.review.prepareRoom(selection),/PHONE_SCHEMA/);eq(phase(r),'center');eq(countOp(r,'admission'),0);
 });
+
+const namespace='b'.repeat(64);
+async function reconnectRig({resume={},recoveryScope=namespace,game='hockey'}={}){
+ let t,s,l,inputs=0,closes=0,ad;
+ const v=(phase,revision,extra={})=>({phase,round:1,revision,sessionId:ad.sessionId,selection:{waiting:phase==='waiting',choice:null},...extra});
+ const r=rig({game,lookup:true,grant:{grantId:'a'.repeat(64)},resume,recoveryScope,openLobby:({admission})=>{
+  ad=admission;l=openScopedLobby({host:{},adapter:{},connect:'wss://fixture.invalid',admission,makeScene:(_,args)=>{s=args;return {setConnection(){},update(){},destroy(){}}},makeTransport:args=>{t=args;return {start(){},close(){closes++},choose:async()=>v('waiting',2),input:async()=>{inputs++;return {accepted:true}}}}});
+  t.onStatus('connected');t.onView(v('waiting',1));return l
+ }});
+ await r.prepare();await r.review.ready();t.onView(v('playing',3));await r.review.launch();await r.review.playing({attemptId:r.req.attemptId,grantId:r.g.grantId});assert.equal((await s.sendInput({round:1})).accepted,true);
+ t.onStatus('reconnecting');assert.equal(await s.sendInput({round:1}),false);t.onStatus('connected');assert.equal(l.snapshot().connected,false);
+ t.onView(v('playing',4,{sessionId:'foreign'}));assert.equal(l.snapshot().connected,false);
+ t.onView(v('playing',4));assert.equal(l.snapshot().playing,true);assert.equal(l.snapshot().inputEnabled,false);assert.equal(await s.sendInput({round:1}),false);
+ return {...r,l,t,s,v,inputs:()=>inputs,closes:()=>closes}
+}
+await test('same-document reconnect only fresh playing + exact active grant and unchanged scope; no second start/started',async()=>{
+ for(const game of ['hockey','bubble']){
+  const r=await reconnectRig({game});r.advance(20000); // past original StartBy, before StopAt
+  await r.review.pollHostEnd();eq(r.l.snapshot().inputEnabled,true);eq((await r.s.sendInput({round:1})).accepted,true);eq(r.inputs(),2);eq(countOp(r,'requestStart'),1);eq(countOp(r,'started'),1);eq(countOp(r,'admission'),1);eq(countOp(r,'getRecoveryScope'),2);eq(countOp(r,'getAttempt'),1);eq(countOp(r,'reportEnd'),0);
+ }
+});
+await test('same-document reconnect wrong scope / wrong grant / missing scope / terminal deny',async()=>{
+ for(const opts of [{resume:{scope:()=> 'c'.repeat(64)}},{resume:{attempt:(_,g)=>({state:'granted',grant:{...g,matchId:'other'}})}},{recoveryScope:null},{resume:{attempt:()=>({state:'pending',attemptId:F.zeroFeeGrant.attemptId})}}]){
+  const r=await reconnectRig(opts);await r.review.pollHostEnd();eq(r.l.snapshot().inputEnabled,false);eq(await r.s.sendInput({round:1}),false);eq(countOp(r,'started'),1)
+ }
+ const r=await reconnectRig({resume:{outcome:q=>({version:1,state:'confirmed',...q,reason:'normal'})}}); // versioned exact outcome
+ await r.review.pollHostEnd();eq(phase(r),'settling');eq(r.closes(),1);eq(await r.s.sendInput({round:1}),false)
+});
+await test('same-document reconnect scope changes, second disconnect and deadline during reads deny',async()=>{
+ let n=0;const r=await reconnectRig({resume:{scope:()=>++n===1?namespace:'c'.repeat(64)}});await r.review.pollHostEnd();eq(r.l.snapshot().inputEnabled,false);
+ let v;const next=await reconnectRig({resume:{attempt:(_,g)=>{v.t.onStatus('reconnecting');v.t.onStatus('connected');v.t.onView(v.v('playing',5));return {state:'granted',grant:clone(g)}}}});v=next;await next.review.pollHostEnd();eq(next.l.snapshot().inputEnabled,false);
+ let d;const due=await reconnectRig({resume:{attempt:(_,g)=>{d.advance(200000);return {state:'granted',grant:clone(g)}}}});d=due;await due.review.pollHostEnd();eq(phase(due),'settling');eq(due.closes(),1);
+});
+
 console.log('PHONE_ADMISSION_REVIEW_PASS '+count+' cases');
