@@ -8,9 +8,9 @@ export function openScopedLobby({host,adapter,connect,admission,identity,require
  if(typeof requiresChoice!=='boolean'||!requiresChoice&&adapter?.cards)reject();
  if(typeof connect!=='string'||!admission?.sessionId||!admission?.playerToken||!admission?.attemptId||!admission?.matchId)reject();
  const binding={attemptId:admission.attemptId,matchId:admission.matchId,sessionId:admission.sessionId};
- let closed=false,online=false,fresh=false,latest=null,grant=null,playing=false,scene,transport;
+ let closed=false,online=false,fresh=false,latest=null,grant=null,playing=false,connectionEpoch=0,status=null,scene,transport;
  const valid=v=>v?.sessionId===binding.sessionId&&v.round===1&&Number.isSafeInteger(v.revision)&&acceptMatchSnapshot(latest,v);
- const state=()=>({connected:online&&fresh,choiceReady:online&&fresh&&latest?.phase==='waiting'&&(!requiresChoice||latest.selection?.waiting===true),playing:online&&fresh&&!!grant&&latest?.phase==='playing',finished:!!grant&&latest?.phase==='finished',authorized:!!grant});
+ const state=()=>({connected:online&&fresh,choiceReady:online&&fresh&&latest?.phase==='waiting'&&(!requiresChoice||latest.selection?.waiting===true),playing:online&&fresh&&!!grant&&latest?.phase==='playing',finished:!!grant&&latest?.phase==='finished',authorized:!!grant,inputEnabled:online&&fresh&&!!grant&&playing&&latest?.phase==='playing',connectionEpoch});
  const notify=()=>{if(!closed)onChange(state())};
  function observe(v){
   if(closed||!valid(v))return false;
@@ -32,7 +32,7 @@ export function openScopedLobby({host,adapter,connect,admission,identity,require
   }});
   scene.setConnection('connecting');
   transport=makeTransport({url:connect,sessionId:binding.sessionId,playerToken:admission.playerToken,onView:observe,onStatus:s=>{
-   if(closed)return;online=s==='connected';if(!online){fresh=false;playing=false}scene.setConnection(online&&!fresh?'connecting':s);notify()
+   if(closed)return;if(status!==s){status=s;connectionEpoch++}online=s==='connected';if(!online){fresh=false;playing=false}scene.setConnection(online&&!fresh?'connecting':s);notify()
   }});
   transport.start();
  }catch(e){closed=true;transport?.close();scene?.destroy();throw e}
