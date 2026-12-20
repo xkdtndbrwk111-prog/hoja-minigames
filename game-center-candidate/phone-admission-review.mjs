@@ -111,12 +111,13 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
  // again (StartBy may have passed), start/started/admission, or replay input.
  async function resumeSameDocument(key,g){
   const original=lobby,first=original?.snapshot();
-  if(!mounted||!started||!original||first?.inputEnabled!==false||!first.playing||!Number.isSafeInteger(first.connectionEpoch)||!same(key,'playing')||!recoveryScope||typeof phone.getRecoveryScope!=='function')return;
-  const epoch=first.connectionEpoch,match=()=>same(key,'playing')&&lobby===original&&mounted&&started&&original.snapshot().playing&&original.snapshot().inputEnabled===false&&original.snapshot().connectionEpoch===epoch;
+  if(!mounted||!started||!original||first?.inputEnabled!==false||!first.playing||!Number.isSafeInteger(first.connectionEpoch)||!same(key,'playing')||typeof recoveryScope!=='string'||!(/^[a-f0-9]{64}$/).test(recoveryScope)||typeof phone.getRecoveryScope!=='function')return;
+  const keys=['grantId','matchId','startBy','warningAt','stopAt','payment'];
+  const epoch=first.connectionEpoch,match=()=>same(key,'playing')&&keys.every(k=>active().grant?.[k]===g[k])&&lobby===original&&mounted&&started&&original.snapshot().playing&&original.snapshot().inputEnabled===false&&original.snapshot().connectionEpoch===epoch;
   const scope=await phone.getRecoveryScope();if(!match()||scope.scope!==recoveryScope)return;
   const reply=await phone.getAttempt({attemptId:key});if(!match()||reply.state!=='granted')return;
   const grant=reply.grant,x=active();
-  if(grant.attemptId!==key||grant.mode!==x.mode||grant.gameId!==x.gameId||['grantId','matchId','startBy','warningAt','stopAt','payment'].some(k=>grant[k]!==g[k]))return;
+  if(grant.attemptId!==key||grant.mode!==x.mode||grant.gameId!==x.gameId||keys.some(k=>grant[k]!==g[k]))return;
   const again=await phone.getRecoveryScope();if(again.scope!==recoveryScope||!match())return;
   driver.tick();clean();if(match())original.enableInput(g.grantId);
  }
