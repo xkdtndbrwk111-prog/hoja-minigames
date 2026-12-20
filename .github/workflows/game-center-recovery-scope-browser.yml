@@ -1,7 +1,7 @@
-name: Registered recovery scope actual browser qualification
+name: Same-document reconnect real browser qualification
 on:
   push:
-    branches: [candidate/game-center-recovery-scope-20261220]
+    branches: [candidate/game-center-samedoc-reconnect-20261220]
 permissions:
   contents: read
 jobs:
@@ -16,20 +16,27 @@ jobs:
             game: bubble
           - suite: TeacherLobby
             game: bubble
+          - suite: ScopedBrowser
+            game: hockey
+          - suite: TeacherLobby
+            game: hockey
     steps:
       - uses: actions/checkout@v4
         with:
           path: frontend
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: xkdtndbrwk111-prog/teacher-tools
           ref: c64153436800e6ee3f1b02b12971049cfd29f49f
           path: backend
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: xkdtndbrwk111-prog/hoja-minigames
           ref: d654ee51e9a8a2a93e2eb50d8f9272af6c757e71
           path: game-source
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -56,6 +63,8 @@ jobs:
         run: |
           test "$(git -C backend rev-parse HEAD)" = c64153436800e6ee3f1b02b12971049cfd29f49f
           node frontend/game-center-candidate/center-owner.test.mjs
+          node frontend/game-center-candidate/phone-admission-review.test.mjs
+          node frontend/game-center-candidate/scoped-lobby-gate.test.mjs
           node frontend/game-center-candidate/phone-client.test.mjs
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-full/node_modules/playwright/index.mjs" node frontend/game-center-candidate/center-browser-journal.test.mjs
           node frontend/game-center-candidate/multiplayer-restore.test.mjs
