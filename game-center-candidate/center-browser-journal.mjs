@@ -1,6 +1,7 @@
 // Candidate only. A shared, minimal recovery projection for the three student
 // modes. It stores correlation IDs, not credentials, host results or authority.
-// A future registered, non-secret namespace and migration are mandatory.
+// Scope must be issued by an authenticated registration authority. Migration
+// after revocation/re-registration remains explicit and fail-closed.
 const key='hoja.gc.center.recovery.v1',legacyKey='hoja.gc.solo.recovery.v1';
 // Share the legacy lock, so both journal owners cannot run at the same origin.
 const lockName=legacyKey;
@@ -79,4 +80,19 @@ export async function acquireCenterJournal({scope}){
   await hold;
  }).catch(e=>failed(e));
  return acquired;
+}
+
+// Candidate boot wrapper: acquire only an authenticated registration namespace,
+// then check once more before handing a journal to the driver. Re-registration
+// rotates the scope and causes HOLD; do not clear or migrate unresolved data.
+// This local check is not a server-side generation fence for later mutations.
+export async function acquireRegisteredCenterJournal({phone}){
+ require(typeof phone?.getRecoveryScope==='function');
+ const {scope}=await phone.getRecoveryScope();
+ const journal=await acquireCenterJournal({scope});
+ try{
+  const current=await phone.getRecoveryScope();
+  require(current.scope===scope);
+  return Object.freeze({scope,journal});
+ }catch(e){await journal.close();throw e}
 }
