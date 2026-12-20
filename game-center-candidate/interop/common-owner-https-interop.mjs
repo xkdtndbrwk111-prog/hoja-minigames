@@ -16,7 +16,7 @@ import {openScopedLobby} from './scoped-lobby-gate.mjs';
 import {createTeacherOfferMonitor} from './teacher-offer-monitor.mjs';
 import {createTeacherForeground,createTeacherForegroundScheduler} from './teacher-foreground.mjs';
 import {createCenterOwner} from './center-owner.mjs';
-import {createSameOriginPhoneTransport} from './phone-https-transport.mjs';
+import {createGenerationFencedPhoneTransport} from './phone-https-transport.mjs';
 import {acquireRegisteredCenterJournal} from './center-browser-journal.mjs';
 import {createPhoneLobby} from './phone-lobby.mjs';
 async function boot(){
@@ -25,20 +25,21 @@ const adapter=c.game==='bubble'?(await import('/multiplayer/advanced/bubble-adap
 const clock=createPhoneClock(()=>performance.now());let lobby;
 // Test-only in-memory observer of the exact real HTTPS response delivered to
 // PhoneClient. No network interception/retry or persistent credential storage.
-const wire=createSameOriginPhoneTransport();let admissionEvidence=null;
+const wire=createGenerationFencedPhoneTransport();let admissionEvidence=null;
 const phone=createPhoneClient({transport:async(op,q)=>{
  const v=await wire(op,q);
- if((op==='getRoomPreparation'||op==='getTeacherPreparation')&&v.state==='ready')admissionEvidence={attemptId:v.attemptId,token:null};
+ if((op==='getRoomPreparation'||op==='getTeacherPreparation')&&v.state==='ready')admissionEvidence={attemptId:v.attemptId,admissionId:v.admissionId,token:null};
  if(op==='admission'&&v.state==='ready'){
   if(!admissionEvidence||admissionEvidence.attemptId!==q.attemptId)throw Error('FIXTURE_ADMISSION_CORRELATION');
-  admissionEvidence={attemptId:q.attemptId,token:v.playerToken};
+  admissionEvidence={attemptId:q.attemptId,admissionId:q.admissionId,token:v.playerToken};
  }
  return v;
 }});
+const {scope:boundScope}=await phone.getRecoveryScope();
 const authenticated=await phone.bootstrap();if(authenticated.registration!=='registered'||authenticated.self.number!==c.number)throw Error('FIXTURE_REGISTRATION_MISMATCH');
 // The candidate registered phone endpoint, not a fixture-only HMAC route,
 // issues the stable non-bearer journal namespace for the current cookie.
-const {scope,journal}=await acquireRegisteredCenterJournal({phone});
+const {scope,journal}=await acquireRegisteredCenterJournal({phone});if(scope!==boundScope)throw Error('FIXTURE_SCOPE_MISMATCH');
 const driver=createLaunchDriver({journal,clock:clock.now});
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
 const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'wss://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
@@ -51,15 +52,26 @@ const owner=createCenterOwner({lobby:studentCenter,review,driver,teacher,doc:doc
 async function invoke(fn){ownerError=null;const value=await fn();if(ownerError)throw ownerError;return value}
 const pulse=()=>invoke(owner.pulse);
 const scheduler=createTeacherForegroundScheduler({controller:{pulse,dispose:()=>owner.dispose()},doc:document,intervalMs:200,onError:e=>{throw e}});
+// Test-only probe: read the exact old preparation and retry the original seat request.
+// Do not expose a new endpoint or mint a new token; no secrets are persisted or printed.
+async function activeAdmissionBoundary(q){
+ const preparation=await phone.getAdmissionPreparation({attemptId:q.attemptId});
+ const init={method:'POST',credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({version:1,attemptId:q.attemptId,admissionId:q.admissionId})};
+  const unbound=await fetch('/candidate/v1/admission',init);const denied=await unbound.json();
+  const r=await fetch('/candidate/v1/admission',{...init,headers:{...init.headers,'X-Hoja-Recovery-Scope':scope}});
+ const body=await r.json();
+ return {preparation:preparation.state,status:r.status,state:body.state,unboundStatus:unbound.status,credential:Object.hasOwn(body,'playerToken')||Object.hasOwn(body,'sessionId')||Object.hasOwn(denied,'playerToken')||Object.hasOwn(denied,'sessionId')};
+}
 const restored=driver.snapshot();if(restored.active){await bridge.restoreMultiplayer();await studentCenter.bootstrap();if(studentCenter.snapshot().registration!=='registered')throw Error('RESTORE_REGISTRATION_REQUIRED')}
-window.test={prepare:async()=>{await invoke(owner.bootstrap);if(studentCenter.snapshot().registration!=='registered')throw Error('registration expected');if(c.teacher){if(studentCenter.snapshot().stage!=='closed')throw Error('teacher locked registration expected');scheduler.start()}else{await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==c.selection.roomId)throw Error('exact room required');await pulse()}},prepareSuccessor:async roomId=>{if(driver.snapshot().phase!=='center')throw Error('SUCCESSOR_CENTER_REQUIRED');if(!c.teacher){await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==roomId)throw Error('exact successor room required')}await pulse()},stopSchedule:()=>scheduler.stop(),pulse,snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>invoke(owner.consent),reconcile:pulse,launch:pulse,playing:pulse,pollHostEnd:pulse,returnCenter:()=>invoke(owner.returnCenter),dispose:async()=>{scheduler.dispose();await journal.close()},teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(journal.load()),evidence:()=>admissionEvidence,scope:()=>scope};
+window.test={prepare:async()=>{await invoke(owner.bootstrap);if(studentCenter.snapshot().registration!=='registered')throw Error('registration expected');if(c.teacher){if(studentCenter.snapshot().stage!=='closed')throw Error('teacher locked registration expected');scheduler.start()}else{await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==c.selection.roomId)throw Error('exact room required');await pulse()}},prepareSuccessor:async roomId=>{if(driver.snapshot().phase!=='center')throw Error('SUCCESSOR_CENTER_REQUIRED');if(!c.teacher){await invoke(()=>owner.list(c.game));if(studentCenter.snapshot().room?.roomId!==roomId)throw Error('exact successor room required')}await pulse()},stopSchedule:()=>scheduler.stop(),pulse,snapshot:()=>({...review.snapshot(),lobby:lobby?.snapshot()}),ready:()=>invoke(owner.consent),reconcile:pulse,launch:pulse,playing:pulse,pollHostEnd:pulse,returnCenter:()=>invoke(owner.returnCenter),dispose:async()=>{scheduler.dispose();await journal.close()},teacherMonitor:()=>monitor.poll(),journal:()=>JSON.stringify(journal.load()),evidence:()=>admissionEvidence,scope:()=>scope,activeAdmissionBoundary};
 }
 await boot().catch(()=>{const panel=document.createElement('section');panel.id='recoveryHold';panel.textContent='경기 결과를 확인하고 있어요. 잠시 후 다시 확인해 주세요.';document.body.replaceChildren(panel)});
 
 `;
 
 const {createPhoneClient}=await import('../phone-client.mjs');
-const headers=i=>({'Content-Type':'application/json','X-Fixture-Browser':i?'b':'a'});
+const driverScopes=[null,null];
+const headers=i=>({'Content-Type':'application/json','X-Fixture-Browser':i?'b':'a',...(driverScopes[i]?{'X-Hoja-Recovery-Scope':driverScopes[i]}:{})});
 const clients=[0,1].map(i=>createPhoneClient({transport:async(op,q)=>{const r=await fetch(phoneBase+'/candidate/v1/'+op,{method:'POST',headers:headers(i),body:JSON.stringify(q)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}}));
 async function stage(op,id=''){const r=await fetch(phoneBase+'/__fixture/stage',{method:'POST',headers:{'Content-Type':'application/json','X-Fixture-Driver':'test-only'},body:JSON.stringify({op,id})});assert.ok(r.ok);return (await r.json()).state}
 const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],endHints=[0,0],tokens=[],attempts=[];
@@ -85,6 +97,21 @@ async function openSuccessor(roomId,oldAttempts,oldTokens){
 }
 async function reloadActive(){
  const scopes=await Promise.all(pages.map(p=>p.evaluate(()=>test.scope())));assert.notEqual(scopes[0],scopes[1]);
+ const bindings=await Promise.all(pages.map(p=>p.evaluate(()=>{const {attemptId,admissionId}=test.evidence();return {attemptId,admissionId}})));
+ assert.ok(bindings.every(x=>/^[a-f0-9]{48}$/.test(x.admissionId)));
+ // Old preparation cannot be used as a reconnect endpoint during an active match.
+ // Exact own and foreign attempts both denied. Same live journal and renderer unchanged.
+ for(let i=0;i<2;i++){
+  const p=pages[i],before=JSON.parse(await p.evaluate(()=>test.journal()));assert.equal(before.phase,'playing');
+  for(const binding of [bindings[i],bindings[1-i]]){
+   const r=await p.evaluate(q=>test.activeAdmissionBoundary(q),binding);
+   assert.equal(r.preparation,'denied');assert.equal(r.credential,false);assert.equal(r.unboundStatus,401);
+   assert.ok(r.status===403||r.status===200&&r.state==='denied','active admission must be denied');
+  }
+  const after=JSON.parse(await p.evaluate(()=>test.journal()));assert.equal(after.phase,'playing');assert.deepEqual(after.active,before.active);
+  assert.equal(await p.locator('.hoja-game-viewport').count(),1);
+ }
+ console.log('ACTIVE_READMISSION_DENIED_PASS '+game+' own and foreign original IDs, missing generation header denied, no credential, existing renderer unchanged');
  for(let i=0;i<2;i++){
   const p=pages[i],before=JSON.parse(await p.evaluate(()=>test.journal()));assert.equal(before.phase,'playing');
   await p.reload();await p.waitForFunction(()=>!!window.test||!!document.querySelector('#recoveryHold'));assert.ok(await p.evaluate(()=>!!window.test),'active reload blocked unexpectedly');
@@ -134,7 +161,7 @@ async function openPages(roomId,suffix){
   p.on('request',r=>{const k=new URL(r.url()).pathname;if(k==='/candidate/v1/requestStart')requests[i]++;if(k==='/candidate/v1/started')started[i]++;if(k==='/candidate/v1/reportEnd')endHints[i]++});
   await p.goto(base+'/__fixture/seat/'+(i?'b':'a'));
 
-  await p.goto(base+'/__gc/index.html');await p.waitForFunction(()=>!!window.test);await p.evaluate(()=>test.prepare());
+  await p.goto(base+'/__gc/index.html');await p.waitForFunction(()=>!!window.test);assert.equal(await p.evaluate(()=>test.scope()),driverScopes[i]);await p.evaluate(()=>test.prepare());
   if(teacher){await poll(()=>p.evaluate(()=>test.snapshot().admitted),'scheduled teacher admission');await p.evaluate(()=>test.stopSchedule())}
   await poll(()=>captureAdmission(p,i),'observed real HTTPS admission');
   assert.equal(await p.evaluate(()=>document.cookie.includes('__Host-hoja-student')),false);
@@ -146,6 +173,8 @@ async function openPages(roomId,suffix){
 }
 
 try{
+ for(let i=0;i<clients.length;i++){driverScopes[i]=(await clients[i].getRecoveryScope()).scope;assert.match(driverScopes[i],/^[a-f0-9]{64}$/)}
+ assert.notEqual(driverScopes[0],driverScopes[1]);
  if(teacher){
   for(const c of clients){assert.equal((await c.getContext()).available,false);assert.equal((await c.getTeacherOffer()).state,'offered')}
   await openPages('unused','teacher');
