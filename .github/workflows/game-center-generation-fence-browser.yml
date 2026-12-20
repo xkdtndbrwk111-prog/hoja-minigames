@@ -1,0 +1,46 @@
+name: Registered generation fence real browser
+on:
+  push:
+    branches: [candidate/game-center-generation-fence-20261220]
+permissions:
+  contents: read
+jobs:
+  actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: frontend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xkdtndbrwk111-prog/teacher-tools
+          ref: ba14bf7962f9fe5e1fa8bbaffdb5e5a12e0d66b0
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Exact candidate pin and transport regression
+        run: |
+          test "$(git -C backend rev-parse HEAD)" = ba14bf7962f9fe5e1fa8bbaffdb5e5a12e0d66b0
+          node frontend/game-center-candidate/phone-client.test.mjs
+          node frontend/game-center-candidate/phone-generation-fence.test.mjs
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hoja-fence" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/hoja-fence/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Real HTTPS stale document boundary
+        env:
+          HOJA_FENCE_BROWSER: ${{ github.workspace }}/frontend/game-center-candidate/interop/generation-fence-browser.mjs
+          HOJA_FENCE_TRANSPORT: ${{ github.workspace }}/frontend/game-center-candidate/phone-https-transport.mjs
+        run: |
+          cp frontend/game-center-candidate/interop/generation_fence_browser_test.go backend/tools/serverpool-p5/generation_fence_browser_interop_test.go
+          cd backend/tools/serverpool-p5
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/hoja-fence/node_modules/playwright/index.mjs"
+          go test -race -count=1 -timeout=4m -tags 'hockeyclass extrascoped' -run '^TestStudentGenerationFenceChromium$' -v .
+          git diff --exit-code
