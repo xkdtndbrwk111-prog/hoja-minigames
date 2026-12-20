@@ -73,4 +73,13 @@ await test('teacher server assignment waits read-only for exact free grant despi
  await r.bridge().pollTeacherStart();eq(phase(r),'starting');eq(r.driver().snapshot().active.grant.payment,'free');
  ok(!r.calls.some(([op])=>op==='requestStart'||op==='getContext'));ok(!r.driver().effects().some(e=>e.kind==='request-start'));
 });
+await test('recovery scope is a strict authenticated read-only projection',async()=>{
+ const scope='a'.repeat(64),r=rig({getRecoveryScope:[{version:1,scope}]});
+ eq(await r.phone.getRecoveryScope(),{version:1,scope});
+ eq(r.calls,[['getRecoveryScope',{version:1}]]);
+ for(const malformed of [{version:1,scope,studentId:'s1'},{version:1,scope,playerToken:'secret'},{version:1,scope,registrationGeneration:scope},{version:1,scope:'A'.repeat(64)},{version:1,scope:'a'.repeat(63)},{version:2,scope},{scope}]){
+  r.queue('getRecoveryScope',malformed);await rejects(()=>r.phone.getRecoveryScope(),'PHONE_SCHEMA');
+ }
+ r.queue('getRecoveryScope',Error('revoked/unavailable'));await rejects(()=>r.phone.getRecoveryScope(),'PHONE_UNKNOWN');
+});
 console.log('PHONE_V01_INTEGRATION_PASS '+count+' cases');
