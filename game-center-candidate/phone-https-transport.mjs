@@ -1,7 +1,7 @@
 // Registered-only phone transport. The browser document's HTTPS origin is
 // the only authority address. No bearer in JavaScript, no URL override,
 // no redirects, no automatic retry (including failed or ambiguous mutations).
-const operations=new Set(['bootstrap','getContext','listRooms','createRoom','joinRoom','ready','leaveRoom','requestStart','getAttempt','getSettlement','started','reportEnd','getTeacherOffer','getTeacherPreparation','getRoomPreparation','getAdmissionPreparation','admission','getHostBarrier','getHostOutcome']);
+const operations=new Set(['bootstrap','getRecoveryScope','getContext','listRooms','createRoom','joinRoom','ready','leaveRoom','requestStart','getAttempt','getSettlement','started','reportEnd','getTeacherOffer','getTeacherPreparation','getRoomPreparation','getAdmissionPreparation','admission','getHostBarrier','getHostOutcome']);
 const maxBytes=128*1024;
 function denied(){return Error('PHONE_WIRE_UNAVAILABLE')}
 export function createSameOriginPhoneTransport(){
