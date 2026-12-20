@@ -1,7 +1,7 @@
-name: Scoped common owner actual host qualification
+name: Combined deadline and multiplayer reload qualification
 on:
   push:
-    branches: [candidate/game-center-multi-reload-20261219]
+    branches: [candidate/game-center-hockey-reload-20261220]
 permissions:
   contents: read
 jobs:
@@ -16,6 +16,10 @@ jobs:
             game: bubble
           - suite: TeacherLobby
             game: bubble
+          - suite: ScopedBrowser
+            game: hockey
+          - suite: TeacherLobby
+            game: hockey
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,6 +61,7 @@ jobs:
           test "$(git -C backend rev-parse HEAD)" = f8913285aad7ba6c17b62a99132bb8d164afb214
           node frontend/game-center-candidate/center-owner.test.mjs
           node frontend/game-center-candidate/multiplayer-restore.test.mjs
+          node frontend/game-center-candidate/phone-client.test.mjs
           node --check frontend/game-center-candidate/interop/common-owner-https-interop.mjs
           cp frontend/game-center-candidate/interop/common_owner_https_test.go backend/tools/serverpool-p5/frontend_full_browser_test.go
       - name: Actual two HTTPS browsers via common owner
