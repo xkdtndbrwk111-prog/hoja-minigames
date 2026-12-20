@@ -134,9 +134,9 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
   },consent:func(p auth.Principal,q api.Start)error{return bridge.consent(room,p,q,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)})}}
   if teacher{
    teacherAuth.studentProjectionAuthority=authority
-   return newStudentPhoneEndpointParts(s,teacherAuth,preparationAuthority{m,func(p auth.Principal,r Room)bool{return teacherAuth.teacherFresh(r)&&registered(p,r)}},m,admissionOrigin,time.Now)
+   return newFencedStudentPhoneEndpointParts(s,teacherAuth,preparationAuthority{m,func(p auth.Principal,r Room)bool{return teacherAuth.teacherFresh(r)&&registered(p,r)}},m,admissionOrigin,time.Now)
   }
-  return newStudentPhoneEndpointParts(s,authority,preparationAuthority{m,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)}},m,admissionOrigin,time.Now)
+  return newFencedStudentPhoneEndpointParts(s,authority,preparationAuthority{m,func(p auth.Principal,r Room)bool{return fresh(r)&&registered(p,r)}},m,admissionOrigin,time.Now)
  }
  h,lobby,e:=makeEndpoint();if e!=nil{t.Fatal(e)}
  bridge=frozenStudentLobby{m,lobby};gate.bridge=bridge
@@ -190,6 +190,7 @@ func fullScopedBrowserMode(t *testing.T,hockey bool,fee int,fault,teacher bool){
   switch r.Header.Get("X-Fixture-Browser"){case "a":token=tokens[0];case "b":token=tokens[1];default:w.WriteHeader(403);return}
   if !strings.HasPrefix(r.URL.Path,"/candidate/v1/"){w.WriteHeader(404);return}
   q:=httptest.NewRequest("POST",admissionOrigin+r.URL.Path,r.Body);q.Header.Set("Origin",admissionOrigin);q.Header.Set("Content-Type","application/json");q.AddCookie(&http.Cookie{Name:"__Host-hoja-student",Value:token})
+   for _,v:=range r.Header.Values(recoveryScopeHeader){q.Header.Add(recoveryScopeHeader,v)}
   endpointMu.RLock();defer endpointMu.RUnlock();h.ServeHTTP(w,q)
  }));defer func(){cancel();srv.Close()}()
  browserCmd:=exec.CommandContext(ctx,"node",os.Getenv("HOJA_FULL_BROWSER_INTEROP"),srv.URL,wire.URL,frozenGameID(game),fmt.Sprint(n1),fmt.Sprint(n2),fmt.Sprint(fee),fmt.Sprint(fault),fmt.Sprint(teacher))
