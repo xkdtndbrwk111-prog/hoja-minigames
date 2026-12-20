@@ -44,6 +44,8 @@ export class G5HockeyClassProbe{
     if(!this.#started)this.#admission.ready(p.playerToken);
     return p;
   }
+  get sessionId(){return this.#admission.sessionId}
+  authenticateHuman(token){return this.#admission.self(token)}
   joined(){return this.#admission.publicRoster()}
   start(){
     if(this.#started||this.joined().length!==this.#expected)fail('all registered humans required');
