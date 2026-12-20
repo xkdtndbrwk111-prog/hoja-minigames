@@ -17,7 +17,7 @@ import {createTeacherOfferMonitor} from './teacher-offer-monitor.mjs';
 import {createTeacherForeground,createTeacherForegroundScheduler} from './teacher-foreground.mjs';
 import {createCenterOwner} from './center-owner.mjs';
 import {createSameOriginPhoneTransport} from './phone-https-transport.mjs';
-import {acquireCenterJournal} from './center-browser-journal.mjs';
+import {acquireRegisteredCenterJournal} from './center-browser-journal.mjs';
 import {createPhoneLobby} from './phone-lobby.mjs';
 async function boot(){
 const c=await fetch('/__gc/config').then(r=>r.json());
@@ -36,12 +36,9 @@ const phone=createPhoneClient({transport:async(op,q)=>{
  return v;
 }});
 const authenticated=await phone.bootstrap();if(authenticated.registration!=='registered'||authenticated.self.number!==c.number)throw Error('FIXTURE_REGISTRATION_MISMATCH');
-// Scope is issued only by the isolated Go fixture after authentication of the
-// actual cookie. No locally inferred student number and no readable credential.
-const response=await fetch('/__fixture/recovery-scope',{method:'POST',credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store'});
-if(!response.ok)throw Error('FIXTURE_SCOPE_DENIED');
-const {scope}=await response.json();
-const journal=await acquireCenterJournal({scope});
+// The candidate registered phone endpoint, not a fixture-only HMAC route,
+// issues the stable non-bearer journal namespace for the current cookie.
+const {scope,journal}=await acquireRegisteredCenterJournal({phone});
 const driver=createLaunchDriver({journal,clock:clock.now});
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
 const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'wss://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
