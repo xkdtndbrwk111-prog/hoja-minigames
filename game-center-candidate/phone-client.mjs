@@ -77,6 +77,10 @@ export function createPhoneClient({transport,schemas={},extraScopedGames=false})
  return call(op,x,r=>{version(fields(r,['version','room']));room(r.room);check(create?r.room.gameId===x.gameId&&r.room.capacity===x.capacity:r.room.roomId===x.roomId,'PHONE_ROOM_MISMATCH');check(create||r.room.revision>x.expectedRevision,'PHONE_ROOM_REVISION');const mine=r.room.members.some(m=>m.self);check(op==='leaveRoom'?(!mine&&r.room.members.length===0):mine,'PHONE_ROOM_MEMBERSHIP');return r})};
  return Object.freeze({
   bootstrap:()=>call('bootstrap',{},bootstrapResponse),
+  // Candidate authenticated, non-bearer journal namespace. Never a launch
+  // authority or request credential; only the current registered HTTPS session
+  // can obtain its stable namespace.
+  getRecoveryScope:()=>call('getRecoveryScope',{},r=>{version(fields(r,['version','scope']));check(typeof r.scope==='string'&&/^[a-f0-9]{64}$/.test(r.scope));return r}),
   registrationList:x=>{fields(x,['requestId','registrationCapability']);ids(x,['requestId']);check(typeof x.registrationCapability==='string'&&x.registrationCapability.length>0&&x.registrationCapability.length<=512);return call('registrationList',x,r=>enrollment(r,true))},
   registrationConfirm:x=>{fields(x,['requestId','selectionId','rosterRevision','confirmed']);ids(x,['requestId','selectionId','rosterRevision']);check(x.confirmed===true);return call('registrationConfirm',x,r=>enrollment(r,false))},
   getContext:()=>call('getContext',{},context),
