@@ -20,7 +20,7 @@ import(
 
 func TestHockeyClassSignedControlCandidate(t *testing.T){
  boot,res,other:=hostToken(),hostToken(),hostToken()
- root:=t.TempDir();x,e:=newHockeyClassControl(boot,20,root);if e!=nil{t.Fatal(e)};defer x.close()
+ root:=t.TempDir();x,e:=newHockeyClassControl(boot,22,root);if e!=nil{t.Fatal(e)};defer x.close()
  receipts,e:=openControlReceipts(filepath.Join(t.TempDir(),"receipts"));if e!=nil{t.Fatal(e)}
  key:=[]byte(strings.Repeat("h",32));nonces,_:=poolcontrol.NewNonceCache(100)
  // Existing control TLS + signature handler, with a separate class backend.
@@ -40,6 +40,14 @@ func TestHockeyClassSignedControlCandidate(t *testing.T){
  raw:=call("status",res,hostToken(),map[string]any{},"ok");var status struct{SessionID string;Joined,Connected int;Phase string;AdmissionOpen bool}
  if json.Unmarshal(raw,&status)!=nil||status.SessionID!=x.prior||!status.AdmissionOpen{t.Fatal("bad pre-setup status")}
  call("prepare",res,hostToken(),map[string]any{"sessionId":x.prior,"delayMs":600},"rejected")
+ // Existing signed protocol has no bot contract: neither odd roster nor a bot padded as human may silently become a reservation.
+ oddRoster:=make([]map[string]any,21);for i:=range oddRoster{oddRoster[i]=map[string]any{"number":i+1,"name":fmt.Sprintf("T%d",i+1)}}
+ odd:=map[string]any{"sessionId":x.prior,"reservationId":res,"gameId":"air-hockey","mode":"individual","classes":[]any{map[string]any{"label":"5학년 4반","capacity":21,"roster":oddRoster}},"durationMs":90000,"expected":21}
+ call("setup",res,hostToken(),odd,"rejected")
+ odd["botLevel"]=2;call("setup",res,hostToken(),odd,"rejected");delete(odd,"botLevel")
+ fake:=append(oddRoster,map[string]any{"number":22,"name":"BOT","bot":true});odd["classes"]=[]any{map[string]any{"label":"5학년 4반","capacity":22,"roster":fake}};odd["expected"]=22
+ call("setup",res,hostToken(),odd,"rejected")
+ if x.active!=nil||x.reservation!=nil{t.Fatal("unsupported bot setup reserved a class")}
  setup:=map[string]any{"sessionId":x.prior,"reservationId":res,"gameId":"air-hockey","mode":"individual","classes":[]any{map[string]any{"label":"5학년 4반","capacity":2}},"durationMs":90000,"expected":nil}
  cmd:=hostToken();first:=call("setup",res,cmd,setup,"ok");again:=call("setup",res,cmd,setup,"ok");if !bytes.Equal(first,again){t.Fatal("setup receipt changed")}
  var binding struct{SessionID,PriorSessionID,ReservationID,SetupDigest,HostBoot string};if json.Unmarshal(first,&binding)!=nil||binding.SessionID==x.prior||binding.HostBoot!=boot||binding.ReservationID!=res||binding.PriorSessionID!=x.prior{t.Fatal("bad class binding")}
