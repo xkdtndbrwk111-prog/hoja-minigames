@@ -5,7 +5,7 @@ import {scopedGameMap} from './scoped-game-map.mjs';
 // The original launch driver is the sole state machine; do not drain mount-engine elsewhere.
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,96}$/.test(x);
 const check=(v,m)=>{if(!v)throw Error(m)};
-export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyHostBarrier,mountRenderer,openLobby,now,extraScopedGames=false}){
+export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyHostBarrier,mountRenderer,openLobby,now,recoveryScope=null,extraScopedGames=false}){
  const HOST_GAME=scopedGameMap(extraScopedGames);
  check((typeof verifyHostBarrier==='function'||typeof phone?.getHostBarrier==='function')&&(typeof openLobby==='function'||[preparePicker,mountRenderer].every(f=>typeof f==='function')),'MISSING_REVIEW_PORT');
  let retrySelection=null,preparation=null,credential=null,picker=null,lobby=null,renderer=null,busy=false,mounted=false,choiceReady=false,started=false;
@@ -104,13 +104,29 @@ export function createAdmissionReview({phone,bridge,driver,preparePicker,verifyH
   driver.engine(event('engine-started',{grantId:e.grantId}));clean();
   if(state().phase==='playing'){if(lobby)lobby.enableInput(e.grantId);started=true;await bridge.started()}return snapshot()
  })}
+ // Same document only. The original lobby retains the initial proven seat
+ // session and live in-memory WS token. A fresh authenticated playing view
+ // is necessary but not sufficient: current registration scope and the exact
+ // existing active grant must also match. Do not call the pre-start barrier
+ // again (StartBy may have passed), start/started/admission, or replay input.
+ async function resumeSameDocument(key,g){
+  const original=lobby,first=original?.snapshot();
+  if(!mounted||!started||!original||first?.inputEnabled!==false||!first.playing||!Number.isSafeInteger(first.connectionEpoch)||!same(key,'playing')||!recoveryScope||typeof phone.getRecoveryScope!=='function')return;
+  const epoch=first.connectionEpoch,match=()=>same(key,'playing')&&lobby===original&&mounted&&started&&original.snapshot().playing&&original.snapshot().inputEnabled===false&&original.snapshot().connectionEpoch===epoch;
+  const scope=await phone.getRecoveryScope();if(!match()||scope.scope!==recoveryScope)return;
+  const reply=await phone.getAttempt({attemptId:key});if(!match()||reply.state!=='granted')return;
+  const grant=reply.grant,x=active();
+  if(grant.attemptId!==key||grant.mode!==x.mode||grant.gameId!==x.gameId||['grantId','matchId','startBy','warningAt','stopAt','payment'].some(k=>grant[k]!==g[k]))return;
+  const again=await phone.getRecoveryScope();if(again.scope!==recoveryScope||!match())return;
+  driver.tick();clean();if(match())original.enableInput(g.grantId);
+ }
  function pollHostEnd(){return exclusive(async()=>{
   const s=state();check(['playing','recovering'].includes(s.phase)&&s.active?.grant,'HOST_OUTCOME_NOT_READY');
   const {attemptId,grant}=s.active;
   const r=await phone.getHostOutcome({attemptId,matchId:grant.matchId,grantId:grant.grantId});
   if(r.state==='confirmed'&&active()?.attemptId===attemptId&&['playing','recovering'].includes(state().phase)){
    driver.authority({type:'host-end',attemptId,matchId:r.matchId,reason:r.reason});clean()
-  }
+  }else if(r.state==='pending')await resumeSameDocument(attemptId,grant);
  })}
  function cancel(){check(!busy,'ADMISSION_BUSY');if(['preparing','authorizing'].includes(state().phase))driver.ui(event('cancel'));else if(state().phase==='starting')failStart();clean();return snapshot()}
  function tick(){driver.tick();clean();return snapshot()}
