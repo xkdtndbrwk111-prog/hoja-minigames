@@ -1,7 +1,7 @@
-name: Registered recovery scope actual browser qualification
+name: Active reattach fail-closed real browser boundary
 on:
   push:
-    branches: [candidate/game-center-recovery-scope-20261220]
+    branches: [candidate/game-center-active-reattach-boundary-20261220]
 permissions:
   contents: read
 jobs:
@@ -16,10 +16,15 @@ jobs:
             game: bubble
           - suite: TeacherLobby
             game: bubble
+          - suite: ScopedBrowser
+            game: hockey
+          - suite: TeacherLobby
+            game: hockey
     steps:
       - uses: actions/checkout@v4
         with:
           path: frontend
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: xkdtndbrwk111-prog/teacher-tools
