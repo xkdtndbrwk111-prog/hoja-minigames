@@ -14,11 +14,17 @@ try{
  const ctx=await browser.newContext(),p=await ctx.newPage(),other=await ctx.newPage(),url='http://127.0.0.1:'+server.address().port;
  await p.goto(url);await other.goto(url);
  await p.evaluate(async()=>{
-  const {acquireCenterJournal,projectCenterRecovery}=await import('/center-browser-journal.mjs');
+  const {acquireCenterJournal,acquireRegisteredCenterJournal,projectCenterRecovery}=await import('/center-browser-journal.mjs');
   const {createLaunchDriver}=await import('/launch-driver.mjs');
   const check=(v,m)=>{if(!v)throw Error(m)};
   const scope='a'.repeat(64),key='hoja.gc.center.recovery.v1';
-  let j=await acquireCenterJournal({scope}),time=1000,d=createLaunchDriver({journal:j,clock:()=>time});
+  let reads=0;
+  const rotated={getRecoveryScope:async()=>({version:1,scope:reads++===0?scope:'b'.repeat(64)})};
+  try{await acquireRegisteredCenterJournal({phone:rotated});throw Error('rotated session accepted')}catch(e){check(e.message==='CENTER_JOURNAL_LOCKED','rotation rejection')}
+  check(localStorage.getItem(key)===null,'rotation modified journal');
+  const authenticated={getRecoveryScope:async()=>({version:1,scope})};
+  const bound=await acquireRegisteredCenterJournal({phone:authenticated});check(bound.scope===scope,'scope mismatch');
+  let j=bound.journal,time=1000,d=createLaunchDriver({journal:j,clock:()=>time});
   check(j.load()===null,'empty');
   for(const mode of ['solo','friends','teacher']){
    const teacher=mode==='teacher',attemptId='attempt-'+mode,offerId='offer-test';
