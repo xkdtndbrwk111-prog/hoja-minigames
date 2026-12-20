@@ -41,7 +41,7 @@ const authenticated=await phone.bootstrap();if(authenticated.registration!=='reg
 const {scope,journal}=await acquireRegisteredCenterJournal({phone});
 const driver=createLaunchDriver({journal,clock:clock.now});
 const bridge=createPhoneLaunchBridge({phone,driver,clock,monotonic:()=>performance.now()});
-const review=createAdmissionReview({phone,bridge,driver,now:clock.now,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'wss://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
+const review=createAdmissionReview({phone,bridge,driver,now:clock.now,recoveryScope:scope,openLobby:({admission})=>lobby=openScopedLobby({host:document.querySelector('#scene'),adapter,connect:'wss://'+location.host+'/match',admission,identity:()=>({number:c.number,name:c.name})})});
 const monitor=createTeacherOfferMonitor({phone,bridge,clock,monotonic:()=>performance.now(),readPreparation:true});
 let serial=0,ownerError=null;
 const requestId=()=>c.selection.requestId+'_'+(++serial);
@@ -62,7 +62,7 @@ const {createPhoneClient}=await import('../phone-client.mjs');
 const headers=i=>({'Content-Type':'application/json','X-Fixture-Browser':i?'b':'a'});
 const clients=[0,1].map(i=>createPhoneClient({transport:async(op,q)=>{const r=await fetch(phoneBase+'/candidate/v1/'+op,{method:'POST',headers:headers(i),body:JSON.stringify(q)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}}));
 async function stage(op,id=''){const r=await fetch(phoneBase+'/__fixture/stage',{method:'POST',headers:{'Content-Type':'application/json','X-Fixture-Driver':'test-only'},body:JSON.stringify({op,id})});assert.ok(r.ok);return (await r.json()).state}
-const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],endHints=[0,0],tokens=[],attempts=[];
+const contexts=[],pages=[],errors=[],requests=[0,0],started=[0,0],endHints=[0,0],admissions=[0,0],tokens=[],attempts=[];
 // A successor stays in the original document, owner and locked recovery journal.
 async function captureAdmission(p,i,oldAttempt=null,oldToken=null){
  const v=await p.evaluate(()=>test.evidence());
@@ -82,6 +82,33 @@ async function openSuccessor(roomId,oldAttempts,oldTokens){
   assert.equal(await p.locator('.hoja-game-viewport').count(),0);
  }
  console.log('SAME_DOCUMENT_SUCCESSOR_PASS '+game+' old and new attempt journal, original registration and owner retained');
+}
+async function verifySameDocumentReconnect(){
+ // Work in one original document. Close one actual native seat socket.
+ const p=pages[0],before=JSON.parse(await p.evaluate(()=>test.journal())),scope=await p.evaluate(()=>test.scope()),oldEvidence=await p.evaluate(()=>test.evidence());
+ const counters=JSON.stringify({requests,started,endHints,admissions});
+ assert.equal(before.phase,'playing');assert.equal((await p.evaluate(()=>test.snapshot())).lobby.inputEnabled,true);
+ await p.evaluate(()=>{window.__fixtureCanvas=document.querySelector('.hoja-game-viewport');if(!window.__fixtureCanvas)throw Error('MISSING_MOUNT');window.__fixtureReconnect.close()});
+ await poll(async()=>{const x=await p.evaluate(()=>({w:window.__fixtureReconnect.state(),s:test.snapshot()}));return x.w.count===2&&x.w.active===1&&x.w.lastPhase==='playing'&&x.w.sameSeat&&x.w.lastRevision>x.w.initialRevision&&x.s.lobby.playing===true&&x.s.lobby.inputEnabled===false},'fresh same-seat playing view with input still fenced');
+ const fence=await p.evaluate(()=>window.__fixtureReconnect.state());assert.equal(fence.inputs,0,'no replay after reconnect');
+ assert.equal(await p.evaluate(()=>window.__fixtureCanvas===document.querySelector('.hoja-game-viewport')),true,'renderer must not remount');
+ assert.equal(await p.evaluate(()=>test.scope()),scope);
+ assert.deepEqual(JSON.parse(await p.evaluate(()=>test.journal())).active,before.active);
+ assert.deepEqual(await p.evaluate(()=>test.evidence()),oldEvidence);
+ await poll(async()=>{await p.evaluate(()=>test.pulse());return (await p.evaluate(()=>test.snapshot())).lobby.inputEnabled===true},'verified current grant and scope unlock input');
+ const canvas=p.locator(hockey?'canvas[aria-label="에어하키 경기장"]':'.bubble-match-canvas');
+ if(hockey)await poll(()=>canvas.getAttribute('data-state').then(x=>x==='live'),'hockey host resumes real live state');
+ const box=await canvas.boundingBox();assert.ok(box&&box.width>0&&box.height>0);
+ await p.mouse.move(box.x+box.width*.3,box.y+box.height*.4);await p.mouse.down();
+ if(hockey){await p.mouse.move(box.x+box.width*.3,box.y+box.height*.6,{steps:4});await p.waitForTimeout(150)}
+ await p.mouse.up();
+ await poll(()=>p.evaluate(()=>window.__fixtureReconnect.state().acks>0),'real post-reconnect accepted input');
+ const after=await p.evaluate(()=>window.__fixtureReconnect.state());
+ assert.equal(after.count,2);assert.equal(after.active,1);assert.equal(after.sameSeat,true);assert.ok(after.inputs>0);
+ assert.equal(JSON.stringify({requests,started,endHints,admissions}),counters,'no new start/started/terminal/admission request');
+ assert.deepEqual(JSON.parse(await p.evaluate(()=>test.journal())).active,before.active);
+ assert.equal(await p.evaluate(()=>window.__fixtureCanvas===document.querySelector('.hoja-game-viewport')),true);
+ console.log('SAME_DOCUMENT_REAL_RECONNECT_PASS '+game+' same authenticated seat and active grant, new server playing view, input ACK, single socket, original renderer, no re-admission or start');
 }
 async function reloadActive(){
  const scopes=await Promise.all(pages.map(p=>p.evaluate(()=>test.scope())));assert.notEqual(scopes[0],scopes[1]);
@@ -121,7 +148,37 @@ async function openPages(roomId,suffix){
  for(let i=0;i<2;i++){
   const selection={requestId:'consent'+suffix+i,gameId:game,mode:'friends',roomId};
   const c={game,number:Number(i?n2:n1),name:'가상',selection,teacher};
-  const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1024,height:768}});contexts.push(ctx);const p=await ctx.newPage();pages.push(p);
+  const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1024,height:768}});contexts.push(ctx);
+  // Test-only observer. It sends no forged views, inputs, or hello messages.
+  // An explicit close exercises the real native socket and existing reconnect path.
+  await ctx.addInitScript(()=>{
+   const Native=window.WebSocket,records=[];
+   window.WebSocket=class extends Native{
+    constructor(...args){
+     super(...args);
+     if(new URL(args[0],location.href).pathname!=='/match')return;
+     const row={socket:this,hello:null,self:null,session:null,round:null,revision:-1,phase:null,inputs:0,acks:0,inputIds:new Set()};
+     records.push(row);this.__fixtureRow=row;
+     this.addEventListener('message',e=>{
+      let m;try{m=JSON.parse(String(e.data))}catch{return}
+      if(m.type==='ack'&&row.inputIds.has(m.requestId)&&m.accepted===true)row.acks++;
+      if(m.view&&Number.isSafeInteger(m.view.revision)&&m.view.revision>row.revision){
+       row.self=m.view.selfId??row.self;row.session=m.view.sessionId;row.round=m.view.round;row.revision=m.view.revision;row.phase=m.view.phase;
+      }
+     });
+    }
+    send(raw){
+     const row=this.__fixtureRow;
+     if(row&&typeof raw==='string')try{const m=JSON.parse(raw);if(m.type==='hello')row.hello={sessionId:m.sessionId,playerToken:m.playerToken};if(m.type==='input'){row.inputs++;row.inputIds.add(m.requestId)}}catch{}
+     return super.send(raw);
+    }
+   };
+   window.__fixtureReconnect={
+    close:()=>{if(records.length!==1||records[0].socket.readyState!==Native.OPEN)throw Error('EXPECTED_ONE_LIVE_SOCKET');records[0].socket.close()},
+    state:()=>{const a=records[0],b=records.at(-1);return {count:records.length,active:records.filter(r=>r.socket.readyState===Native.OPEN).length,lastPhase:b?.phase,lastRevision:b?.revision,initialRevision:a?.revision,inputs:b?.inputs,acks:b?.acks,sameSeat:!!(a&&b&&a.hello&&b.hello&&a.hello.sessionId===b.hello.sessionId&&a.hello.playerToken===b.hello.playerToken&&a.self&&a.self===b.self&&a.session===b.session&&a.round===b.round)}}
+   };
+  });
+  const p=await ctx.newPage();pages.push(p);
   p.on('pageerror',e=>{errors.push(e.message);console.error('browser page error',e.message)});p.on('response',r=>{if(r.status()>=400)console.error('browser HTTP',r.status(),new URL(r.url()).pathname)});
   await p.route(base+'/__gc/**',async route=>{
    const k=new URL(route.request().url()).pathname.split('/').at(-1);
@@ -131,7 +188,7 @@ async function openPages(roomId,suffix){
    throw Error('unexpected fixture static route '+k);
   });
   // Observe, never intercept or forge, real same-origin candidate HTTP requests.
-  p.on('request',r=>{const k=new URL(r.url()).pathname;if(k==='/candidate/v1/requestStart')requests[i]++;if(k==='/candidate/v1/started')started[i]++;if(k==='/candidate/v1/reportEnd')endHints[i]++});
+  p.on('request',r=>{const k=new URL(r.url()).pathname;if(k==='/candidate/v1/requestStart')requests[i]++;if(k==='/candidate/v1/started')started[i]++;if(k==='/candidate/v1/reportEnd')endHints[i]++;if(k==='/candidate/v1/admission')admissions[i]++});
   await p.goto(base+'/__fixture/seat/'+(i?'b':'a'));
 
   await p.goto(base+'/__gc/index.html');await p.waitForFunction(()=>!!window.test);await p.evaluate(()=>test.prepare());
@@ -188,7 +245,7 @@ try{
    }
    assert.deepEqual(await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:oldAttempts[i]}))),oldReceipts);
   }
-  if(!fault)await reloadActive();
+  if(!fault){await verifySameDocumentReconnect();await reloadActive();}
   await poll(async()=>{const x=await stage('teacher-finish');assert.ok(['pending','free'].includes(x),x);return x==='free'},'teacher signed timer result',125000,500);
   const receipts=await Promise.all(clients.map((c,i)=>c.getSettlement({attemptId:attempts[i]})));
   assert.ok(receipts.every((v,i)=>v.state==='terminal'&&v.receipt.status==='free'&&v.receipt.attemptId===attempts[i]&&v.receipt.matchId===(fault?'teacher-match2':'teacher-match1')));
@@ -266,7 +323,7 @@ try{
   assert.equal((await clients[0].listRooms({gameId:game,scope:'class'})).rooms.length,0);
   assert.deepEqual(errors,[]);console.log('SUCCESSOR_SECOND_BROWSER_PASS '+game+' fee='+fee+' prior refund unchanged, second match settled');
  }else{
- await reloadActive();
+ await verifySameDocumentReconnect();await reloadActive();
  await poll(async()=>{const x=await stage('finish');if(x==='result-ready')return true;assert.equal(x,'pending');return false},'real durable result',125000,500);
  for(const p of pages){await p.evaluate(()=>test.reconcile());assert.equal((await p.evaluate(()=>test.snapshot())).phase,'settling')}
  assert.equal(await stage('finish-terminal-restart'),'settled');
