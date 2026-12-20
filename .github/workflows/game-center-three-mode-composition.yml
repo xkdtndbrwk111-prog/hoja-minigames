@@ -1,0 +1,25 @@
+name: Three-mode frontend owner composition candidate
+on:
+  push:
+    branches: [candidate/game-center-three-mode-composition-20261220]
+permissions:
+  contents: read
+jobs:
+  composition:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Single registered owner, journal and synthetic authority across all modes
+        working-directory: game-center-candidate
+        run: |
+          node three-mode-composition.test.mjs
+          node center-owner.test.mjs
+          node phone-client.test.mjs
+          node solo-runtime.test.mjs
+          node multiplayer-restore.test.mjs
