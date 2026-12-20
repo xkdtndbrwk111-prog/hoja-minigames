@@ -1,7 +1,7 @@
 name: G5 hockey bot feasibility probe (not release)
 on:
   push:
-    branches: ['candidate/game-center-g5-hockey-bot-probe-20261220']
+    branches: ['candidate/game-center-g5-bot-native-20261220']
 permissions:
   contents: read
 jobs:
@@ -13,7 +13,7 @@ jobs:
         with:
           node-version: '22'
       - run: node multiplayer/go-engine-probe/generate-hockey-canonical.mjs
-      - run: node --test multiplayer/go-engine-probe/hockey-canonical-bot-probe.test.mjs multiplayer/go-engine-probe/hockey-portable.test.mjs
+      - run: node --test multiplayer/go-engine-probe/hockey-canonical-bot-probe.test.mjs multiplayer/go-engine-probe/hockey-portable.test.mjs multiplayer/go-engine-probe/g5-hockey-class-probe.test.mjs
   native-human-boundaries:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -31,6 +31,7 @@ jobs:
           npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/hockey-portable-entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/hockey-portable.bundle.js
           npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/entry.mjs --bundle --format=iife --target=es2017 --outfile=multiplayer/go-engine-probe/engine.bundle.js
           npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/host-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/host.bundle.js
+          npx --yes esbuild@0.25.5 multiplayer/go-engine-probe/g5-hockey-class-probe-entry.mjs --bundle --format=iife --target=es2017 --alias:node:crypto=./multiplayer/go-engine-probe/crypto-shim.mjs --outfile=multiplayer/go-engine-probe/g5-hockey-class-probe.bundle.js
           node multiplayer/go-engine-probe/pack-web.mjs
-      - run: go mod tidy && go mod verify && go test -race -v -run 'Test(Class22CapacityBoundary|G5HockeyHumanRosterBoundary)$' .
+      - run: go mod tidy && go mod verify && go test -race -v -run 'Test(Class22CapacityBoundary|G5HockeyHumanRosterBoundary|G5NativeClassProbe)$' .
         working-directory: multiplayer/go-engine-probe
