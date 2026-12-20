@@ -1,7 +1,7 @@
-name: Game Center combined frontend reconnect qualification (isolated)
+name: Game Center reload boot fence qualification (isolated)
 on:
   push:
-    branches: [candidate/game-center-frontend-reconnect-combined-20261220]
+    branches: [candidate/game-center-reload-boot-fence-20261221]
 permissions:
   contents: read
 jobs:
