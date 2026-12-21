@@ -1,7 +1,7 @@
 name: Reusable linked Bubble and Hockey host candidate
 on:
   push:
-    branches: ['candidate/reusable-linked-hosts-20261214']
+    branches: ['candidate/reusable-linked-hosts-20261214', 'candidate/game-host-join-diag-20261221']
 permissions:
   contents: read
 jobs:

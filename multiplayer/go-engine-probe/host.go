@@ -34,7 +34,7 @@ var webFiles embed.FS
 type hostFrame struct { Key string `json:"key"`; Message string `json:"message"` }
 type hostReply struct { OK bool `json:"ok"`; Error string `json:"error"`; Body json.RawMessage `json:"body"`; Frames []hostFrame `json:"frames"`; Close []string `json:"close"`; Completed []completedRound `json:"completed"`; Revoked []string `json:"revoked"`; LagMS float64 `json:"lagMs"` }
 type outbound struct { kind int; data []byte; close bool }
-type hostPeer struct { socket *websocket.Conn; queue chan outbound; done chan struct{}; once sync.Once }
+type hostPeer struct { socket *websocket.Conn; queue chan outbound; done chan struct{}; once sync.Once; diagID uint64 }
 func(p *hostPeer) stop(){p.once.Do(func(){close(p.done);p.socket.Close()})}
 type matchHost struct { gameID string; profile hostProfile; mu sync.Mutex; vm *goja.Runtime; dispatch goja.Callable; peers map[string]*hostPeer; start time.Time; admin string; boot string; pool *poolDiscovery; fault bool; stop chan struct{}; capacity int; store *resultStore; sentFrames atomic.Uint64; sentBytes atomic.Uint64; slow atomic.Uint64; maxLag float64; hockeyClock duelClockStats }
 func hostToken()string{b:=make([]byte,24);if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b)}
@@ -52,14 +52,14 @@ func newMatchHostWithRoster(n,duration int,gameID string,duelNumbers []int,seed 
  boot:=hostToken(); raw,err:=json.Marshal(map[string]any{"hostBoot":boot,"gameId":gameID,"classes":classes,"capacity":n,"options":map[string]any{"mode":"class","stage":"fast","seed":seed,"durationMs":duration}});if err!=nil{return nil,err};v,err:=create(goja.Undefined(),vm.ToValue(string(raw)));if err!=nil{return nil,err};d,ok:=goja.AssertFunction(v);if !ok{return nil,errors.New("missing dispatch")}
  profile,err:=profileFor(gameID,0);if err!=nil{return nil,err};return &matchHost{gameID:gameID,profile:profile,vm:vm,dispatch:d,peers:map[string]*hostPeer{},start:time.Now(),admin:hostToken(),boot:boot,stop:make(chan struct{}),capacity:n},nil
 }
-func(h *matchHost) closePeer(key string,code int,reason string){if p:=h.peers[key];p!=nil{delete(h.peers,key);select{case p.queue<-outbound{kind:websocket.CloseMessage,data:websocket.FormatCloseMessage(code,reason),close:true}:default:p.stop()}}}
+func(h *matchHost) closePeer(key string,code int,reason string){if p:=h.peers[key];p!=nil{diag("ws close conn=%d cause=host code=%d reason=%s",p.diagID,code,diagErrorClass(reason));delete(h.peers,key);select{case p.queue<-outbound{kind:websocket.CloseMessage,data:websocket.FormatCloseMessage(code,reason),close:true}:default:p.stop()}}}
 func(h *matchHost) callLocked(op,key string,message json.RawMessage)(hostReply,error){
  if h.fault{return hostReply{},errors.New("match fault")}
  c:=map[string]any{"op":op,"key":key,"now":float64(time.Since(h.start))/float64(time.Millisecond)};if message!=nil{c["message"]=message};if op=="setup"{c["setupDigest"]=fmt.Sprintf("%x",sha256.Sum256(message))};raw,err:=json.Marshal(c);if err!=nil{return hostReply{},err}
  v,err:=h.dispatch(goja.Undefined(),h.vm.ToValue(string(raw)));if err!=nil{return hostReply{},err};var reply hostReply;if err=json.Unmarshal([]byte(v.String()),&reply);err!=nil{return hostReply{},err}
  if reply.LagMS>h.maxLag{h.maxLag=reply.LagMS};for _,c:=range reply.Completed{if h.store==nil{return hostReply{},errors.New("result store not configured")};if err=h.store.save(c);err!=nil{return hostReply{},err}}
  for _,k:=range reply.Revoked{h.closePeer(k,4003,"seat revoked")};for _,k:=range reply.Close{h.closePeer(k,4001,"replaced")}
- for _,f:=range reply.Frames{if p:=h.peers[f.Key];p!=nil{select{case p.queue<-outbound{kind:websocket.TextMessage,data:[]byte(f.Message)}:default:h.slow.Add(1);p.stop();delete(h.peers,f.Key); // reader cleanup removes JS peer
+ for _,f:=range reply.Frames{if p:=h.peers[f.Key];p!=nil{select{case p.queue<-outbound{kind:websocket.TextMessage,data:[]byte(f.Message)}:default:h.slow.Add(1);diag("ws close conn=%d cause=slow-peer-queue-full",p.diagID);p.stop();delete(h.peers,f.Key); // reader cleanup removes JS peer
  }}}
  return reply,nil
 }
@@ -68,22 +68,24 @@ func(h *matchHost) loop(){if h.profile.isolatedDuels{h.loopHockey(0);return};tic
 func(h *matchHost) shutdown(){close(h.stop);h.mu.Lock();defer h.mu.Unlock();for _,p:=range h.peers{p.stop()}}
 func sameOrigin(r *http.Request)bool{return r.Header.Get("Origin")=="http://"+r.Host}
 func(h *matchHost) ws(w http.ResponseWriter,r *http.Request){
- if !sameOrigin(r){http.Error(w,"origin",403);return}
- h.mu.Lock();if len(h.peers)>=h.capacity+20||h.fault{h.mu.Unlock();http.Error(w,"unavailable",503);return};h.mu.Unlock()
+ if !sameOrigin(r){diag("ws refused reason=origin from=%s",diagPrefix(r.RemoteAddr));http.Error(w,"origin",403);return}
+ h.mu.Lock();if len(h.peers)>=h.capacity+20||h.fault{peers,fault:=len(h.peers),h.fault;h.mu.Unlock();diag("ws refused reason=%s peers=%d from=%s",map[bool]string{true:"match-fault",false:"peer-cap"}[fault],peers,diagPrefix(r.RemoteAddr));http.Error(w,"unavailable",503);return};h.mu.Unlock()
  up:=websocket.Upgrader{CheckOrigin:sameOrigin};conn,e:=up.Upgrade(w,r,nil);if e!=nil{return};h.servePeer(conn,nil)
 }
 // The class router may already have read the authenticated hello to select a duel.
 func(h *matchHost) servePeer(conn *websocket.Conn,first []byte){
- key:=hostToken();p:=&hostPeer{socket:conn,queue:make(chan outbound,8),done:make(chan struct{})};h.mu.Lock();select{case <-h.stop:h.mu.Unlock();p.stop();return;default:};if len(h.peers)>=h.capacity+20||h.fault{h.mu.Unlock();p.stop();return};h.peers[key]=p;h.mu.Unlock()
- defer func(){p.stop();h.mu.Lock();delete(h.peers,key);h.mu.Unlock();h.call("disconnect",key,nil)}()
+ key:=hostToken();p:=&hostPeer{socket:conn,queue:make(chan outbound,8),done:make(chan struct{}),diagID:diagConn.Add(1)};h.mu.Lock();select{case <-h.stop:h.mu.Unlock();p.stop();return;default:};if len(h.peers)>=h.capacity+20||h.fault{peers:=len(h.peers);h.mu.Unlock();diag("ws refused conn=%d reason=peer-cap-or-fault peers=%d",p.diagID,peers);p.stop();return};h.peers[key]=p;peers:=len(h.peers);h.mu.Unlock()
+ diag("ws open conn=%d peers=%d from=%s",p.diagID,peers,diagPrefix(conn.RemoteAddr().String()))
+ cause:="ended"
+ defer func(){diag("ws end conn=%d cause=%s",p.diagID,cause);p.stop();h.mu.Lock();delete(h.peers,key);h.mu.Unlock();h.call("disconnect",key,nil)}()
  go func(){ping:=time.NewTicker(10*time.Second);defer ping.Stop();defer p.stop();for{select{case <-p.done:return;case o:=<-p.queue:conn.SetWriteDeadline(time.Now().Add(2*time.Second));if conn.WriteMessage(o.kind,o.data)!=nil||o.close{return};if o.kind==websocket.TextMessage{h.sentFrames.Add(1);h.sentBytes.Add(uint64(len(o.data)))};case <-ping.C:conn.SetWriteDeadline(time.Now().Add(2*time.Second));if conn.WriteMessage(websocket.PingMessage,nil)!=nil{return}}}}()
  conn.SetReadLimit(4096);conn.SetReadDeadline(time.Now().Add(5*time.Second));conn.SetPongHandler(func(string)error{return conn.SetReadDeadline(time.Now().Add(25*time.Second))})
  authenticated:=false;count:=0;window:=time.Now()
- for {var kind int;var data []byte;var e error;if first!=nil{kind=websocket.TextMessage;data=first;first=nil}else{kind,data,e=conn.ReadMessage();if e!=nil{return}};if time.Since(window)>=time.Second{window=time.Now();count=0};count++;if kind!=websocket.TextMessage||count>h.profile.maxMessagesPerSecond{return}
-  var object map[string]json.RawMessage;if json.Unmarshal(data,&object)!=nil||object==nil{return}
+ for {var kind int;var data []byte;var e error;if first!=nil{kind=websocket.TextMessage;data=first;first=nil}else{kind,data,e=conn.ReadMessage();if e!=nil{cause=diagReadCause(e);if !authenticated{cause="before-hello "+cause};return}};if time.Since(window)>=time.Second{window=time.Now();count=0};count++;if kind!=websocket.TextMessage||count>h.profile.maxMessagesPerSecond{cause="rate-or-binary";return}
+  var object map[string]json.RawMessage;if json.Unmarshal(data,&object)!=nil||object==nil{cause="bad-json";return}
   op:="message";if !authenticated{op="hello"}
-  reply,e:=h.call(op,key,data);if e!=nil{return};if !reply.OK{if !authenticated{select{case p.queue<-outbound{kind:websocket.TextMessage,data:[]byte(`{"type":"fatal"}`)}:default:return};select{case p.queue<-outbound{kind:websocket.CloseMessage,data:websocket.FormatCloseMessage(1008,"unauthorized"),close:true}:default:return};select{case <-p.done:case <-time.After(2*time.Second):};return};return}
-  if !authenticated{authenticated=true;conn.SetReadDeadline(time.Now().Add(25*time.Second))}
+  reply,e:=h.call(op,key,data);if e!=nil{cause="host-call-error";return};if !reply.OK&&!authenticated{cause="hello-rejected";diag("ws hello conn=%d ok=false error=%s",p.diagID,diagErrorClass(reply.Error))}else if !reply.OK{cause="message-rejected "+diagErrorClass(reply.Error)};if !reply.OK{if !authenticated{select{case p.queue<-outbound{kind:websocket.TextMessage,data:[]byte(`{"type":"fatal"}`)}:default:return};select{case p.queue<-outbound{kind:websocket.CloseMessage,data:websocket.FormatCloseMessage(1008,"unauthorized"),close:true}:default:return};select{case <-p.done:case <-time.After(2*time.Second):};return};return}
+  if !authenticated{authenticated=true;conn.SetReadDeadline(time.Now().Add(25*time.Second));diag("ws hello conn=%d ok=true",p.diagID)}
  }
 }
 func jsonReply(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");w.WriteHeader(status);json.NewEncoder(w).Encode(v)}
@@ -102,7 +104,9 @@ func(h *matchHost) handler()http.Handler{
   limit:=int64(4096);if op=="setup"{limit=65536};r.Body=http.MaxBytesReader(w,r.Body,limit);raw,e:=io.ReadAll(r.Body);var object map[string]json.RawMessage;if e!=nil||json.Unmarshal(raw,&object)!=nil||object==nil{jsonReply(w,400,map[string]string{"error":"invalid request"});return}
   if op=="metrics"||op=="results"||op=="resultAck"{h.nativeAdmin(w,op,raw);return}
   if op=="setup"&&h.pool!=nil{var q struct{ReservationID string `json:"reservationId"`};if json.Unmarshal(raw,&q)!=nil||!safeSessionID.MatchString(q.ReservationID){jsonReply(w,400,map[string]string{"error":"pool reservation required"});return}}
-  reply,e:=h.call(op,"",raw);if e!=nil{jsonReply(w,503,map[string]string{"error":"match fault"});return};if !reply.OK{jsonReply(w,400,map[string]string{"error":reply.Error});return};jsonReply(w,200,reply.Body)
+  reply,e:=h.call(op,"",raw)
+  if op=="join"||op=="invitation"{switch{case e!=nil:diag("api %s ok=false error=match-fault from=%s",op,diagPrefix(r.RemoteAddr));case !reply.OK:diag("api %s ok=false error=%s from=%s",op,diagErrorClass(reply.Error),diagPrefix(r.RemoteAddr));default:diag("api %s ok=true from=%s",op,diagPrefix(r.RemoteAddr))}}
+  if e!=nil{jsonReply(w,503,map[string]string{"error":"match fault"});return};if !reply.OK{jsonReply(w,400,map[string]string{"error":reply.Error});return};jsonReply(w,200,reply.Body)
  })
 }
 func(h *matchHost) nativeAdmin(w http.ResponseWriter,op string,raw []byte){

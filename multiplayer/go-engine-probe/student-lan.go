@@ -35,7 +35,10 @@ func studentRoute(method,p string)bool{
 
 func(h *matchHost) studentHandler(host string)http.Handler {
  inner:=h.handler()
- return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ return http.HandlerFunc(func(rw http.ResponseWriter,r *http.Request){
+  // Diagnostic only: record the outcome of each student request (pool display polling excluded).
+  w:=&diagWriter{ResponseWriter:rw}
+  if !strings.HasPrefix(r.URL.Path,"/pool/"){defer func(){class:=diagPathClass(r.URL.Path);if class!="asset"||w.status!=200&&w.status!=304{diag("http %s %s status=%d from=%s",r.Method,class,w.status,diagPrefix(r.RemoteAddr))}}()}
   // Do not accept arbitrary Host, forwarded headers, cross-origin requests, or admin credentials.
   w.Header().Set("Cache-Control","no-store");w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Referrer-Policy","no-referrer")
   if r.Host!=host||r.Header.Get("Authorization")!=""||r.Header.Get("Forwarded")!=""||r.Header.Get("X-Forwarded-Host")!=""||r.Header.Get("X-Forwarded-Proto")!=""||r.Header.Get("Sec-Fetch-Site")=="cross-site"||(r.Header.Get("Origin")!=""&&!sameOrigin(r)){http.Error(w,"forbidden",403);return}
